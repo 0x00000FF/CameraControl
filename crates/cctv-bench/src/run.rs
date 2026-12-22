@@ -103,13 +103,19 @@ pub struct Outcome {
 
 /// A fixed day, in summer time and across no change of it.
 pub fn start_time() -> DateTime<Utc> {
-    Utc.timestamp_millis_opt(1_780_000_000_250).single().unwrap_or_default()
+    Utc.timestamp_millis_opt(1_780_000_000_250)
+        .single()
+        .unwrap_or_default()
 }
 
 pub fn config(clip: &Clip, o: &Options, data: &Path) -> Result<Config> {
     let boot = BootConfig {
-        database: Database { url: "postgresql:///unused".into() },
-        models: Models { dir: o.models.clone() },
+        database: Database {
+            url: "postgresql:///unused".into(),
+        },
+        models: Models {
+            dir: o.models.clone(),
+        },
         key_file: "/unused".into(),
         storage_roots: vec![],
         server: Server::default(),
@@ -148,12 +154,16 @@ impl Notes {
                 VisionEvent::Tracks(u) => {
                     for t in u.tracks {
                         if let Some(body) = t.body {
-                            self.tracks.entry(t.track_id).or_default().push(Seen { frame: u.seq - 1, body });
+                            self.tracks.entry(t.track_id).or_default().push(Seen {
+                                frame: u.seq - 1,
+                                body,
+                            });
                         }
                     }
                 }
                 VisionEvent::Passage(p) => {
-                    self.passages.insert(p.track_id, (p.direction, p.started_at, p.ended_at));
+                    self.passages
+                        .insert(p.track_id, (p.direction, p.started_at, p.ended_at));
                 }
             }
         }
@@ -189,36 +199,61 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
         input.extend(["-stream_loop".into(), (n - 1).to_string().into()]);
     }
     input.extend(["-i".into(), o.footage.join(&clip.file).into()]);
-    let stepper = Arc::new(Mutex::new(Stepper::new(engine.clone(), &cfg, gallery.clone())));
+    let stepper = Arc::new(Mutex::new(Stepper::new(
+        engine.clone(),
+        &cfg,
+        gallery.clone(),
+    )));
     if let Some(f) = cache_file.as_ref().filter(|f| f.exists())
         && let Some(p) = lock(&stepper)?.pipeline.probe.as_mut()
     {
         let rows: Vec<(u64, Vec<[f32; 5]>)> = serde_json::from_slice(&std::fs::read(f)?)?;
         let rect = |v: [f32; 5]| (Rect::new(v[0], v[1], v[2], v[3]), v[4]);
-        p.persons = rows.into_iter().map(|(n, v)| (n, v.into_iter().map(rect).collect())).collect();
+        p.persons = rows
+            .into_iter()
+            .map(|(n, v)| (n, v.into_iter().map(rect).collect()))
+            .collect();
     }
     let on_frame: replay::OnFrame = {
         let (notes, stepper, real) = (notes.clone(), stepper.clone(), o.real_time);
         Box::new(move |frame, motion| {
-            let (Ok(mut n), Ok(mut s)) = (notes.lock(), stepper.lock()) else { return };
+            let (Ok(mut n), Ok(mut s)) = (notes.lock(), stepper.lock()) else {
+                return;
+            };
             n.motion(since(frame.captured_at), motion.active);
             if real {
                 return;
             }
             let t = Instant::now();
             if let Some(events) = s.offer(frame, motion) {
-                let spent = s.pipeline.probe.as_ref().map(|p| p.spent).unwrap_or_default();
-                n.spent.push([t.elapsed().as_secs_f32() * 1e3, spent[0], spent[1], spent[2]]);
+                let spent = s
+                    .pipeline
+                    .probe
+                    .as_ref()
+                    .map(|p| p.spent)
+                    .unwrap_or_default();
+                n.spent.push([
+                    t.elapsed().as_secs_f32() * 1e3,
+                    spent[0],
+                    spent[1],
+                    spent[2],
+                ]);
                 n.steps.push(frame.seq - 1);
                 n.events(events);
             }
         })
     };
-    let lose = clip.lose_every.map(|k| Box::new(move |n: u64| n % k == k - 1) as Box<dyn FnMut(u64) -> bool + Send>);
+    let lose = clip
+        .lose_every
+        .map(|k| Box::new(move |n: u64| n % k == k - 1) as Box<dyn FnMut(u64) -> bool + Send>);
     let replay = Replay {
         input,
         filter: clip.filter.clone(),
-        pace: if o.real_time { Pace::RealTime } else { Pace::Fast },
+        pace: if o.real_time {
+            Pace::RealTime
+        } else {
+            Pace::Fast
+        },
         start_at,
         clock_steps: vec![],
         lose,
@@ -235,7 +270,15 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
         // The very worker the server runs, on live channels.
         let (tx, mut rx) = mpsc::channel(256);
         let stop = CancellationToken::new();
-        let task = cctv_vision::start(engine, &cfg, handle.frames.clone(), handle.motion.clone(), gallery, tx, stop.clone());
+        let task = cctv_vision::start(
+            engine,
+            &cfg,
+            handle.frames.clone(),
+            handle.motion.clone(),
+            gallery,
+            tx,
+            stop.clone(),
+        );
         let notes = notes.clone();
         let listen = tokio::spawn(async move {
             while let Some(e) = rx.recv().await {
@@ -279,8 +322,16 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
     if let Some(p) = &mut s.pipeline.probe {
         if let Some(f) = cache_file.filter(|f| !f.exists() && !o.real_time) {
             std::fs::create_dir_all(f.parent().context("cache")?)?;
-            let mut rows: Vec<(u64, Vec<[f32; 5]>)> =
-                p.persons.iter().map(|(n, v)| (*n, v.iter().map(|(r, s)| [r.x, r.y, r.w, r.h, *s]).collect())).collect();
+            let mut rows: Vec<(u64, Vec<[f32; 5]>)> = p
+                .persons
+                .iter()
+                .map(|(n, v)| {
+                    (
+                        *n,
+                        v.iter().map(|(r, s)| [r.x, r.y, r.w, r.h, *s]).collect(),
+                    )
+                })
+                .collect();
             rows.sort_by_key(|r| r.0);
             std::fs::write(f, serde_json::to_vec(&rows)?)?;
         }
@@ -288,7 +339,15 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
             if o.keep {
                 keep_crops(&o.out.join("crops").join(&name), f.track_id, &f.faces.items)?;
             }
-            let faces = f.faces.items.iter().map(|x| Face { embedding: x.embedding.to_vec(), quality: x.quality }).collect();
+            let faces = f
+                .faces
+                .items
+                .iter()
+                .map(|x| Face {
+                    embedding: x.embedding.to_vec(),
+                    quality: x.quality,
+                })
+                .collect();
             finished.insert(f.track_id, (f.real, faces));
         }
     }
@@ -313,14 +372,21 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
         })
         .collect();
     let stamps = check_stamps(&cfg, &segments, start_at)?;
-    let recorded = segments.iter().map(|s| [since(s.started_at), since(s.ended_at)]).collect();
+    let recorded = segments
+        .iter()
+        .map(|s| [since(s.started_at), since(s.ended_at)])
+        .collect();
     if !o.keep {
         let _ = std::fs::remove_dir_all(&data);
     }
     let two = |k: usize| {
         let mut v: Vec<f32> = n.spent.iter().map(|s| s[k]).collect();
         v.sort_by(f32::total_cmp);
-        if v.is_empty() { [0.0; 2] } else { [v[v.len() / 2], v[v.len() * 95 / 100]] }
+        if v.is_empty() {
+            [0.0; 2]
+        } else {
+            [v[v.len() / 2], v[v.len() * 95 / 100]]
+        }
     };
     let load = Load {
         step_ms: two(0),
@@ -334,11 +400,22 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
         encoder,
         peak_rss_mb: peak_rss_mb(),
     };
-    Ok(Outcome { clip: clip.clone(), seconds, truth, tracks, steps: n.steps, motion: n.motion, recorded, stamps, load })
+    Ok(Outcome {
+        clip: clip.clone(),
+        seconds,
+        truth,
+        tracks,
+        steps: n.steps,
+        motion: n.motion,
+        recorded,
+        stamps,
+        load,
+    })
 }
 
 fn lock<T>(m: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> {
-    m.lock().map_err(|_| anyhow::anyhow!("an earlier step panicked"))
+    m.lock()
+        .map_err(|_| anyhow::anyhow!("an earlier step panicked"))
 }
 
 /// Raw 112x112 BGR faces one after another, best kept order.
@@ -347,7 +424,10 @@ fn keep_crops(dir: &Path, track: u64, faces: &[cctv_vision::identity::Observatio
         return Ok(());
     }
     std::fs::create_dir_all(dir)?;
-    let all: Vec<u8> = faces.iter().flat_map(|f| f.aligned.data.iter().copied()).collect();
+    let all: Vec<u8> = faces
+        .iter()
+        .flat_map(|f| f.aligned.data.iter().copied())
+        .collect();
     std::fs::write(dir.join(format!("{track}.bgr")), all)?;
     Ok(())
 }
@@ -355,38 +435,72 @@ fn keep_crops(dir: &Path, track: u64, faces: &[cctv_vision::identity::Observatio
 /// Reads the burned-in time of recorded frames and compares it with their
 /// place in the file: about one frame per second.
 fn check_stamps(cfg: &Config, segments: &[SegmentClosed], start: DateTime<Utc>) -> Result<Stamps> {
-    let (w, h, fps) = (cfg.camera.width as usize, cfg.camera.height as usize, i64::from(cfg.camera.fps));
+    let (w, h, fps) = (
+        cfg.camera.width as usize,
+        cfg.camera.height as usize,
+        i64::from(cfg.camera.fps),
+    );
     let mut reader = TimestampReader::new(cfg)?;
-    let mut stamps = Stamps { weakest: 1.0, ..Default::default() };
+    let mut stamps = Stamps {
+        weakest: 1.0,
+        ..Default::default()
+    };
     let every = fps.unsigned_abs() as usize + 1;
     for s in segments {
         let out = Command::new("ffprobe")
-            .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0"])
+            .args([
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "packet=pts_time",
+                "-of",
+                "csv=p=0",
+            ])
             .arg(&s.path)
             .output()?;
         let text = String::from_utf8_lossy(&out.stdout);
-        let mut times: Vec<f64> = text.lines().filter_map(|l| l.trim_end_matches(',').parse().ok()).collect();
+        let mut times: Vec<f64> = text
+            .lines()
+            .filter_map(|l| l.trim_end_matches(',').parse().ok())
+            .collect();
         times.sort_by(f64::total_cmp);
         let mut child = Command::new("ffmpeg")
             .args(["-nostdin", "-loglevel", "error", "-i"])
             .arg(&s.path)
-            .args(["-vf", &format!("select=not(mod(n\\,{every})),format=nv12"), "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"])
+            .args([
+                "-vf",
+                &format!("select=not(mod(n\\,{every})),format=nv12"),
+                "-fps_mode",
+                "passthrough",
+                "-f",
+                "rawvideo",
+                "pipe:1",
+            ])
             .stdout(Stdio::piped())
             .spawn()?;
         let mut pixels = child.stdout.take().context("no stdout")?;
         let mut picture = vec![0; w * h * 3 / 2];
         for t in times.iter().step_by(every) {
-            pixels.read_exact(&mut picture).with_context(|| format!("decoding {}", s.path.display()))?;
+            pixels
+                .read_exact(&mut picture)
+                .with_context(|| format!("decoding {}", s.path.display()))?;
             let at = s.started_at + chrono::TimeDelta::microseconds((t * 1e6).round() as i64);
             let us = (at - start).num_microseconds().unwrap_or(0);
             let n = (us * fps + 500_000).div_euclid(1_000_000);
             // As capture computes it: whole microseconds since the start.
             let candidate = |k: i64| {
                 let us = (n + k) * 1_000_000 / fps;
-                (start + chrono::TimeDelta::microseconds(us), (n + k + 1).unsigned_abs())
+                (
+                    start + chrono::TimeDelta::microseconds(us),
+                    (n + k + 1).unsigned_abs(),
+                )
             };
             let candidates: Vec<_> = (-2..=2).filter(|k| n + k >= 0).map(candidate).collect();
-            let right = candidates.iter().position(|c| c.1 == (n + 1).unsigned_abs());
+            let right = candidates
+                .iter()
+                .position(|c| c.1 == (n + 1).unsigned_abs());
             let best = reader.best(&picture[..w * h], &candidates)?;
             stamps.checked += 1;
             if best.map(|b| b.0) != right {
@@ -395,7 +509,11 @@ fn check_stamps(cfg: &Config, segments: &[SegmentClosed], start: DateTime<Utc>) 
             stamps.weakest = stamps.weakest.min(best.map_or(0.0, |b| b.1));
         }
         drop(pixels);
-        ensure!(child.wait()?.success(), "ffmpeg cannot decode {}", s.path.display());
+        ensure!(
+            child.wait()?.success(),
+            "ffmpeg cannot decode {}",
+            s.path.display()
+        );
     }
     Ok(stamps)
 }
@@ -421,6 +539,12 @@ pub fn peak_rss_mb() -> u64 {
 
 pub fn status(field: &str) -> u64 {
     let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let kb = text.lines().find_map(|l| l.strip_prefix(field)?.trim().trim_end_matches(" kB").parse::<u64>().ok());
+    let kb = text.lines().find_map(|l| {
+        l.strip_prefix(field)?
+            .trim()
+            .trim_end_matches(" kB")
+            .parse::<u64>()
+            .ok()
+    });
     kb.unwrap_or(0) / 1024
 }

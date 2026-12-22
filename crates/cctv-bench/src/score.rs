@@ -25,7 +25,11 @@ impl Rate {
         if self.of == 0 {
             return (0.0, 1.0);
         }
-        let (n, p, z) = (f64::from(self.of), f64::from(self.hits) / f64::from(self.of), 1.96f64);
+        let (n, p, z) = (
+            f64::from(self.of),
+            f64::from(self.hits) / f64::from(self.of),
+            1.96f64,
+        );
         let mid = (p + z * z / (2.0 * n)) / (1.0 + z * z / n);
         let half = z / (1.0 + z * z / n) * (p * (1.0 - p) / n + z * z / (4.0 * n * n)).sqrt();
         ((mid - half).max(0.0), (mid + half).min(1.0))
@@ -39,7 +43,14 @@ impl std::fmt::Display for Rate {
         }
         let (a, b) = self.interval();
         let p = 100.0 * f64::from(self.hits) / f64::from(self.of);
-        write!(f, "{p:.1} % ({:.1}-{:.1}; {}/{})", 100.0 * a, 100.0 * b, self.hits, self.of)
+        write!(
+            f,
+            "{p:.1} % ({:.1}-{:.1}; {}/{})",
+            100.0 * a,
+            100.0 * b,
+            self.hits,
+            self.of
+        )
     }
 }
 
@@ -89,9 +100,14 @@ fn fits(truth: &Passed, r: &NormRect, body: &NormRect) -> Option<f32> {
         return (v >= 0.3).then_some(v);
     }
     let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-    let inside = x >= body.x && x <= body.x + body.w && y >= body.y - 0.05 * body.h && y <= body.y + 0.6 * body.h;
+    let inside = x >= body.x
+        && x <= body.x + body.w
+        && y >= body.y - 0.05 * body.h
+        && y <= body.y + 0.6 * body.h;
     // Closest to the middle of the top.
-    inside.then(|| 1.0 - (x - body.x - body.w / 2.0).abs() / body.w - 0.5 * (y - body.y).abs() / body.h)
+    inside.then(|| {
+        1.0 - (x - body.x - body.w / 2.0).abs() / body.w - 0.5 * (y - body.y).abs() / body.h
+    })
 }
 
 pub fn matches(o: &Outcome) -> Matches {
@@ -103,7 +119,9 @@ pub fn matches(o: &Outcome) -> Matches {
     }
     let mut on = vec![vec![]; o.truth.passed.len()];
     for frame in &o.steps {
-        let Some(bodies) = at.get(frame) else { continue };
+        let Some(bodies) = at.get(frame) else {
+            continue;
+        };
         let mut pairs = vec![];
         for (i, p) in o.truth.passed.iter().enumerate() {
             let Some(r) = p.at(*frame, 3) else { continue };
@@ -129,17 +147,32 @@ pub fn matches(o: &Outcome) -> Matches {
 /// Tracks that cover a substantial part of one ground-truth passage.
 fn substantial(on: &[(u64, u64)]) -> Vec<(u64, u32)> {
     let mut count: BTreeMap<u64, u32> = BTreeMap::new();
-    on.iter().for_each(|(_, t)| *count.entry(*t).or_default() += 1);
+    on.iter()
+        .for_each(|(_, t)| *count.entry(*t).or_default() += 1);
     let all = on.len() as f32;
-    let mut v: Vec<_> = count.into_iter().filter(|(_, n)| *n >= 3.min(on.len() as u32) && *n as f32 >= 0.15 * all).collect();
+    let mut v: Vec<_> = count
+        .into_iter()
+        .filter(|(_, n)| *n >= 3.min(on.len() as u32) && *n as f32 >= 0.15 * all)
+        .collect();
     v.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
     v
 }
 
 /// The logged track that best covers each ground-truth passage.
 pub fn best_tracks<'a>(o: &'a Outcome, m: &Matches) -> Vec<Option<&'a Track>> {
-    let logged: HashMap<u64, &Track> = o.tracks.iter().filter(|t| t.logged).map(|t| (t.id, t)).collect();
-    m.on.iter().map(|on| substantial(on).iter().find_map(|(t, _)| logged.get(t).copied())).collect()
+    let logged: HashMap<u64, &Track> = o
+        .tracks
+        .iter()
+        .filter(|t| t.logged)
+        .map(|t| (t.id, t))
+        .collect();
+    m.on.iter()
+        .map(|on| {
+            substantial(on)
+                .iter()
+                .find_map(|(t, _)| logged.get(t).copied())
+        })
+        .collect()
 }
 
 fn covered(parts: &[[f64; 2]], from: f64, to: f64) -> bool {
@@ -156,14 +189,17 @@ fn covered(parts: &[[f64; 2]], from: f64, to: f64) -> bool {
 /// Whether an annotated passage starts or ends at the configured door, so
 /// that the door rule can be judged by it.
 fn at_the_door(o: &Outcome, p: &Passed) -> bool {
-    let Some([x, y, w, h]) = o.clip.door else { return false };
+    let Some([x, y, w, h]) = o.clip.door else {
+        return false;
+    };
     let end = match p.direction {
         Some(Direction::In) => p.boxes.values().next(),
         Some(Direction::Out) => p.boxes.values().next_back(),
         _ => None,
     };
     end.is_some_and(|r| {
-        let both = ((r.x + r.w).min(x + w) - r.x.max(x)).max(0.0) * ((r.y + r.h).min(y + h) - r.y.max(y)).max(0.0);
+        let both = ((r.x + r.w).min(x + w) - r.x.max(x)).max(0.0)
+            * ((r.y + r.h).min(y + h) - r.y.max(y)).max(0.0);
         both >= 0.5 * r.w * r.h
     })
 }
@@ -172,7 +208,12 @@ impl Score {
     pub fn add(&mut self, o: &Outcome) {
         let fps = f64::from(o.clip.fps);
         let m = matches(o);
-        let logged: HashMap<u64, &Track> = o.tracks.iter().filter(|t| t.logged).map(|t| (t.id, t)).collect();
+        let logged: HashMap<u64, &Track> = o
+            .tracks
+            .iter()
+            .filter(|t| t.logged)
+            .map(|t| (t.id, t))
+            .collect();
         self.clips += 1;
         self.minutes += o.seconds / 60.0;
         self.stamps_checked += o.stamps.checked;
@@ -183,8 +224,12 @@ impl Score {
             self.empty_hours += o.seconds / 3600.0;
             self.empty_triggers += o.motion.len() as u32;
             self.empty_logged += logged.len() as u32;
-            o.motion.iter().for_each(|m| fail(m[0], "motion in an empty scene"));
-            logged.values().for_each(|t| fail(t.start_s, "logged in an empty scene"));
+            o.motion
+                .iter()
+                .for_each(|m| fail(m[0], "motion in an empty scene"));
+            logged
+                .values()
+                .for_each(|t| fail(t.start_s, "logged in an empty scene"));
             return;
         }
         let mut people_on: HashMap<u64, u32> = HashMap::new();
@@ -196,20 +241,29 @@ impl Score {
             self.motion.add(moved);
             let kept = covered(&o.recorded, from, to.min(o.seconds));
             self.recorded.add(kept);
-            self.recorded_pre_roll.add(covered(&o.recorded, (from - 5.0).max(0.1), to.min(o.seconds)));
+            self.recorded_pre_roll.add(covered(
+                &o.recorded,
+                (from - 5.0).max(0.1),
+                to.min(o.seconds),
+            ));
             if !moved {
                 fail(from, "no motion");
             } else if !kept {
                 fail(from, "not fully recorded");
             }
             touched.extend(on.iter().map(|x| x.1));
-            let tracks: Vec<_> = substantial(on).into_iter().filter(|t| logged.contains_key(&t.0)).collect();
+            let tracks: Vec<_> = substantial(on)
+                .into_iter()
+                .filter(|t| logged.contains_key(&t.0))
+                .collect();
             self.found.add(!tracks.is_empty());
             let Some(&(main, _)) = tracks.first() else {
                 fail(from, "missed");
                 continue;
             };
-            tracks.iter().for_each(|t| *people_on.entry(t.0).or_default() += 1);
+            tracks
+                .iter()
+                .for_each(|t| *people_on.entry(t.0).or_default() += 1);
             self.split.add(tracks.len() > 1);
             if tracks.len() > 1 {
                 fail(from, "split");
@@ -219,12 +273,28 @@ impl Score {
                 && let Some(d) = p.direction
             {
                 // The end of the passage that is at the door decides.
-                let edge = if d == Direction::In { tracks.iter().min_by(|a, b| logged[&a.0].start_s.total_cmp(&logged[&b.0].start_s)) } else { tracks.iter().max_by(|a, b| logged[&a.0].end_s.total_cmp(&logged[&b.0].end_s)) };
+                let edge = if d == Direction::In {
+                    tracks
+                        .iter()
+                        .min_by(|a, b| logged[&a.0].start_s.total_cmp(&logged[&b.0].start_s))
+                } else {
+                    tracks
+                        .iter()
+                        .max_by(|a, b| logged[&a.0].end_s.total_cmp(&logged[&b.0].end_s))
+                };
                 let got = logged[&edge.map_or(main, |t| t.0)].direction;
                 self.direction_right.add(got == d);
-                self.direction_wrong.add(got != d && got != Direction::Unknown);
+                self.direction_wrong
+                    .add(got != d && got != Direction::Unknown);
                 if got != d {
-                    fail(from, if got == Direction::Unknown { "direction unknown" } else { "direction wrong" });
+                    fail(
+                        from,
+                        if got == Direction::Unknown {
+                            "direction unknown"
+                        } else {
+                            "direction wrong"
+                        },
+                    );
                 }
             }
         }

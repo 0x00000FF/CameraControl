@@ -49,15 +49,22 @@ fn regex(s: &str) -> Regex {
 
 pub fn load(clip: &Clip, footage: &Path) -> Result<Truth> {
     let read = |suffix: &str| -> Result<String> {
-        let p = footage.join(format!("{}{suffix}", clip.notes.as_deref().context("clip without notes")?));
+        let p = footage.join(format!(
+            "{}{suffix}",
+            clip.notes.as_deref().context("clip without notes")?
+        ));
         std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))
     };
     let (w, h) = (clip.size[0] as f32, clip.size[1] as f32);
     let mut truth = match clip.truth {
         TruthKind::None => Truth::default(),
-        TruthKind::Empty => Truth { passed: vec![], complete: true },
+        TruthKind::Empty => Truth {
+            passed: vec![],
+            complete: true,
+        },
         TruthKind::Chokepoint => {
-            let numbers = std::fs::read_to_string(footage.join(&clip.file).with_extension("frames"))?;
+            let numbers =
+                std::fs::read_to_string(footage.join(&clip.file).with_extension("frames"))?;
             chokepoint(&read("")?, &numbers, w, h)?
         }
         TruthKind::Caviar => caviar(&read("")?)?,
@@ -65,7 +72,11 @@ pub fn load(clip: &Clip, footage: &Path) -> Result<Truth> {
     };
     if let Some(from) = clip.notes_fps {
         for p in &mut truth.passed {
-            p.boxes = p.boxes.iter().map(|(f, r)| (f * u64::from(clip.fps) / u64::from(from), *r)).collect();
+            p.boxes = p
+                .boxes
+                .iter()
+                .map(|(f, r)| (f * u64::from(clip.fps) / u64::from(from), *r))
+                .collect();
         }
     }
     // One played in a loop: every round shows the same people.
@@ -74,7 +85,11 @@ pub fn load(clip: &Clip, footage: &Path) -> Result<Truth> {
         let once = std::mem::take(&mut truth.passed);
         for i in 0..u64::from(n) {
             truth.passed.extend(once.iter().cloned().map(|mut p| {
-                p.boxes = p.boxes.into_iter().map(|(f, r)| (f + i * frames, r)).collect();
+                p.boxes = p
+                    .boxes
+                    .into_iter()
+                    .map(|(f, r)| (f + i * frames, r))
+                    .collect();
                 p
             }));
         }
@@ -84,11 +99,24 @@ pub fn load(clip: &Clip, footage: &Path) -> Result<Truth> {
 
 pub fn clip_frames(footage: &Path, clip: &Clip) -> Result<u64> {
     let out = std::process::Command::new("ffprobe")
-        .args(["-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0"])
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-count_packets",
+            "-show_entries",
+            "stream=nb_read_packets",
+            "-of",
+            "csv=p=0",
+        ])
         .arg(footage.join(&clip.file))
         .output()?;
     let text = String::from_utf8_lossy(&out.stdout);
-    text.trim().trim_end_matches(',').parse().with_context(|| format!("counting the frames of {}", clip.file))
+    text.trim()
+        .trim_end_matches(',')
+        .parse()
+        .with_context(|| format!("counting the frames of {}", clip.file))
 }
 
 /// Faces are marked by their eyes. A person is one passage as long as the
@@ -96,29 +124,48 @@ pub fn clip_frames(footage: &Path, clip: &Clip) -> Result<u64> {
 fn chokepoint(xml: &str, numbers: &str, w: f32, h: f32) -> Result<Truth> {
     static FRAME: LazyLock<Regex> = LazyLock::new(|| regex(r#"<frame number="(\d+)""#));
     static PERSON: LazyLock<Regex> = LazyLock::new(|| {
-        regex(r#"(?s)<person id="(\w+)">\s*<leftEye x="(-?\d+)" y="(-?\d+)"/>\s*<rightEye x="(-?\d+)" y="(-?\d+)"/>"#)
+        regex(
+            r#"(?s)<person id="(\w+)">\s*<leftEye x="(-?\d+)" y="(-?\d+)"/>\s*<rightEye x="(-?\d+)" y="(-?\d+)"/>"#,
+        )
     });
-    let index: BTreeMap<u64, u64> =
-        numbers.lines().enumerate().filter_map(|(i, l)| Some((l.trim().parse().ok()?, i as u64))).collect();
-    let starts: Vec<(usize, u64)> =
-        FRAME.captures_iter(xml).filter_map(|c| Some((c.get(0)?.start(), c[1].parse().ok()?))).collect();
+    let index: BTreeMap<u64, u64> = numbers
+        .lines()
+        .enumerate()
+        .filter_map(|(i, l)| Some((l.trim().parse().ok()?, i as u64)))
+        .collect();
+    let starts: Vec<(usize, u64)> = FRAME
+        .captures_iter(xml)
+        .filter_map(|c| Some((c.get(0)?.start(), c[1].parse().ok()?)))
+        .collect();
     let mut open: BTreeMap<String, Passed> = BTreeMap::new();
     let mut passed = vec![];
     for (i, &(at, number)) in starts.iter().enumerate() {
         let end = starts.get(i + 1).map_or(xml.len(), |n| n.0);
         // Annotated frames without a picture cannot be judged.
-        let Some(&frame) = index.get(&number) else { continue };
+        let Some(&frame) = index.get(&number) else {
+            continue;
+        };
         for c in PERSON.captures_iter(&xml[at..end]) {
             let v = |i: usize| c[i].parse::<f32>().unwrap_or(0.0);
             let (x, y) = ((v(2) + v(4)) / 2.0, (v(3) + v(5)) / 2.0);
             let side = 2.4 * (v(2) - v(4)).hypot(v(3) - v(5)).max(4.0);
-            let head = NormRect { x: (x - side / 2.0) / w, y: (y - side * 0.4) / h, w: side / w, h: side / h };
+            let head = NormRect {
+                x: (x - side / 2.0) / w,
+                y: (y - side * 0.4) / h,
+                w: side / w,
+                h: side / h,
+            };
             let id = c[1].to_owned();
             if open.get(&id).is_some_and(|p| frame - p.last() > 60) {
                 passed.extend(open.remove(&id));
             }
             open.entry(id.clone())
-                .or_insert_with(|| Passed { person: Some(id), direction: None, boxes: BTreeMap::new(), head: true })
+                .or_insert_with(|| Passed {
+                    person: Some(id),
+                    direction: None,
+                    boxes: BTreeMap::new(),
+                    head: true,
+                })
                 .boxes
                 .insert(frame, head);
         }
@@ -126,12 +173,17 @@ fn chokepoint(xml: &str, numbers: &str, w: f32, h: f32) -> Result<Truth> {
     passed.extend(open.into_values());
     passed.sort_by_key(Passed::first);
     // Only faces are marked, so a body without a face is not a mistake.
-    Ok(Truth { passed, complete: false })
+    Ok(Truth {
+        passed,
+        complete: false,
+    })
 }
 
 fn caviar(xml: &str) -> Result<Truth> {
     static PART: LazyLock<Regex> = LazyLock::new(|| {
-        regex(r#"<frame number="(\d+)"|<object id="(\d+)"|<box ([^>]*)>|<context[^>]*>([^<]*)<|(<grouplist)"#)
+        regex(
+            r#"<frame number="(\d+)"|<object id="(\d+)"|<box ([^>]*)>|<context[^>]*>([^<]*)<|(<grouplist)"#,
+        )
     });
     // The boxes are in pixels of the published size.
     let (w, h) = (384.0, 288.0);
@@ -148,12 +200,34 @@ fn caviar(xml: &str) -> Result<Truth> {
             // Their order differs between files.
             let v = |name: &str| {
                 let quoted = attributes.as_str().split_once(&format!("{name}=\""));
-                quoted.and_then(|(_, v)| v.split('"').next()?.parse::<f32>().ok()).unwrap_or(0.0)
+                quoted
+                    .and_then(|(_, v)| v.split('"').next()?.parse::<f32>().ok())
+                    .unwrap_or(0.0)
             };
             let (bw, bh) = (v("w"), v("h"));
-            let r = NormRect { x: (v("xc") - bw / 2.0) / w, y: (v("yc") - bh / 2.0) / h, w: bw / w, h: bh / h };
-            let new = || (Passed { person: None, direction: None, boxes: BTreeMap::new(), head: false }, vec![]);
-            people.entry(id).or_insert_with(new).0.boxes.insert(frame, r);
+            let r = NormRect {
+                x: (v("xc") - bw / 2.0) / w,
+                y: (v("yc") - bh / 2.0) / h,
+                w: bw / w,
+                h: bh / h,
+            };
+            let new = || {
+                (
+                    Passed {
+                        person: None,
+                        direction: None,
+                        boxes: BTreeMap::new(),
+                        head: false,
+                    },
+                    vec![],
+                )
+            };
+            people
+                .entry(id)
+                .or_insert_with(new)
+                .0
+                .boxes
+                .insert(frame, r);
         } else if let (Some(id), Some(context)) = (object, c.get(4))
             && let Some(p) = people.get_mut(&id)
             && p.1.last().is_none_or(|l| l != context.as_str())
@@ -175,15 +249,17 @@ fn caviar(xml: &str) -> Result<Truth> {
             p
         })
         .collect();
-    Ok(Truth { passed, complete: true })
+    Ok(Truth {
+        passed,
+        complete: true,
+    })
 }
 
 fn meva(activities: &str, geometry: &str) -> Result<Truth> {
     static ACT: LazyLock<Regex> =
         LazyLock::new(|| regex(r"act2'?: \{'?person_(enters|exits)_scene_through_structure"));
-    static ACTORS: LazyLock<Regex> = LazyLock::new(|| {
-        regex(r"'?id1'?: (\d+), '?timespan'?: \[\{'?tsr0'?: \[(\d+), (\d+)\]")
-    });
+    static ACTORS: LazyLock<Regex> =
+        LazyLock::new(|| regex(r"'?id1'?: (\d+), '?timespan'?: \[\{'?tsr0'?: \[(\d+), (\d+)\]"));
     static GEOM: LazyLock<Regex> = LazyLock::new(|| {
         regex(r"'?id1'?: (\d+).*?'?ts0'?: (\d+).*?'?g0'?: '?(-?\d+) (-?\d+) (-?\d+) (-?\d+)")
     });
@@ -200,9 +276,17 @@ fn meva(activities: &str, geometry: &str) -> Result<Truth> {
     let mut boxes: BTreeMap<u64, BTreeMap<u64, NormRect>> = BTreeMap::new();
     for line in geometry.lines() {
         let (id, ts, at) = if let Some(c) = GEOM.captures(line) {
-            (c[1].parse()?, c[2].parse()?, [3, 4, 5, 6].map(|i| c[i].parse::<f32>().unwrap_or(0.0)))
+            (
+                c[1].parse()?,
+                c[2].parse()?,
+                [3, 4, 5, 6].map(|i| c[i].parse::<f32>().unwrap_or(0.0)),
+            )
         } else if let Some(c) = GEOM_OTHER.captures(line) {
-            (c[5].parse()?, c[6].parse()?, [1, 2, 3, 4].map(|i| c[i].parse::<f32>().unwrap_or(0.0)))
+            (
+                c[5].parse()?,
+                c[6].parse()?,
+                [1, 2, 3, 4].map(|i| c[i].parse::<f32>().unwrap_or(0.0)),
+            )
         } else {
             continue;
         };
@@ -210,16 +294,25 @@ fn meva(activities: &str, geometry: &str) -> Result<Truth> {
     }
     let mut passed: Vec<(Passed, bool, bool)> = vec![];
     for line in activities.lines() {
-        let Some(c) = ACT.captures(line) else { continue };
+        let Some(c) = ACT.captures(line) else {
+            continue;
+        };
         let enters = &c[1] == "enters";
         for a in ACTORS.captures_iter(line) {
             let (id, from, to): (u64, u64, u64) = (a[1].parse()?, a[2].parse()?, a[3].parse()?);
-            let Some(track) = boxes.get(&id) else { continue };
+            let Some(track) = boxes.get(&id) else {
+                continue;
+            };
             let boxes: BTreeMap<_, _> = track.range(from..=to).map(|(f, r)| (*f, *r)).collect();
             if boxes.len() < 5 {
                 continue;
             }
-            let new = Passed { person: None, direction: None, boxes, head: false };
+            let new = Passed {
+                person: None,
+                direction: None,
+                boxes,
+                head: false,
+            };
             // The same person has another id in every activity.
             match passed.iter_mut().find(|p| same_person(&p.0, &new)) {
                 Some(p) => {
@@ -243,7 +336,10 @@ fn meva(activities: &str, geometry: &str) -> Result<Truth> {
         })
         .collect();
     passed.sort_by_key(Passed::first);
-    Ok(Truth { passed, complete: false })
+    Ok(Truth {
+        passed,
+        complete: false,
+    })
 }
 
 pub fn iou(a: &NormRect, b: &NormRect) -> f32 {
@@ -254,7 +350,11 @@ pub fn iou(a: &NormRect, b: &NormRect) -> f32 {
 }
 
 fn same_person(a: &Passed, b: &Passed) -> bool {
-    let common: Vec<f32> = a.boxes.iter().filter_map(|(f, r)| Some(iou(r, b.boxes.get(f)?))).collect();
+    let common: Vec<f32> = a
+        .boxes
+        .iter()
+        .filter_map(|(f, r)| Some(iou(r, b.boxes.get(f)?)))
+        .collect();
     common.len() >= 3 && common.iter().sum::<f32>() / common.len() as f32 > 0.6
 }
 
@@ -264,7 +364,12 @@ mod tests {
 
     #[test]
     fn reads_eyes_and_splits_after_a_pause() {
-        let person = |x: u32| format!(r#"<person id="0003"> <leftEye x="{}" y="100"/> <rightEye x="{x}" y="100"/></person>"#, x + 20);
+        let person = |x: u32| {
+            format!(
+                r#"<person id="0003"> <leftEye x="{}" y="100"/> <rightEye x="{x}" y="100"/></person>"#,
+                x + 20
+            )
+        };
         let xml = format!(
             r#"<frame number="00000005">{}</frame><frame number="00000006">{}</frame><frame number="00000007"/><frame number="00000100">{}</frame>"#,
             person(200),
@@ -274,7 +379,10 @@ mod tests {
         let numbers: String = (5..=100).map(|n| format!("{n:08}\n")).collect();
         let t = chokepoint(&xml, &numbers, 800.0, 600.0).unwrap();
         assert_eq!(t.passed.len(), 2);
-        assert_eq!((t.passed[0].first(), t.passed[0].last(), t.passed[1].first()), (0, 1, 95));
+        assert_eq!(
+            (t.passed[0].first(), t.passed[0].last(), t.passed[1].first()),
+            (0, 1, 95)
+        );
         assert_eq!(t.passed[0].person.as_deref(), Some("0003"));
         let r = t.passed[0].boxes[&0];
         assert!((r.x + r.w / 2.0 - 210.0 / 800.0).abs() < 1e-4);
@@ -287,10 +395,14 @@ mod tests {
                    - {'act': {'act2': {'person_opens_facility_door': 1.0}, 'actors': [{'id1': 44, 'timespan': [{'tsr0': [30, 40]}]}], 'id2': 3}}";
         let mut geom = String::new();
         for f in 10..=20 {
-            geom += &format!("- {{ geom: {{id1: 42, id0: 1, ts0: {f}, ts1: 1.0, g0: 192 108 384 540, keyframe: true }} }}\n");
+            geom += &format!(
+                "- {{ geom: {{id1: 42, id0: 1, ts0: {f}, ts1: 1.0, g0: 192 108 384 540, keyframe: true }} }}\n"
+            );
         }
         for f in 30..=40 {
-            geom += &format!("- {{'geom': {{'g0': '960 108 1152 540', 'id0': 5, 'id1': 43, 'ts0': {f}}}}}\n");
+            geom += &format!(
+                "- {{'geom': {{'g0': '960 108 1152 540', 'id0': 5, 'id1': 43, 'ts0': {f}}}}}\n"
+            );
         }
         let t = meva(act, &geom).unwrap();
         assert_eq!(t.passed.len(), 2);

@@ -29,7 +29,12 @@ fn observations(faces: &[Face]) -> Observations {
         .iter()
         .filter_map(|f| {
             let embedding: Embedding = f.embedding.as_slice().try_into().ok()?;
-            Some(Observation { embedding, quality: f.quality, crop: blank(), aligned: blank() })
+            Some(Observation {
+                embedding,
+                quality: f.quality,
+                crop: blank(),
+                aligned: blank(),
+            })
         })
         .collect();
     Observations { items }
@@ -42,11 +47,15 @@ pub fn samples(outcomes: &[Outcome]) -> Vec<Sample> {
     for o in outcomes {
         let name = o.clip.id.rsplit('/').next().unwrap_or("");
         let parts: Vec<&str> = name.split('_').collect();
-        let [portal, sequence, camera] = parts[..] else { continue };
+        let [portal, sequence, camera] = parts[..] else {
+            continue;
+        };
         let camera = camera.split('.').next().unwrap_or(camera);
         let m = matches(o);
         for (p, t) in o.truth.passed.iter().zip(best_tracks(o, &m)) {
-            let (Some(person), Some(t)) = (&p.person, t) else { continue };
+            let (Some(person), Some(t)) = (&p.person, t) else {
+                continue;
+            };
             out.push(Sample {
                 person: person.clone(),
                 place: format!("{portal}_{camera}"),
@@ -79,7 +88,12 @@ pub struct Identity {
 
 /// What ends up in the log. The store takes a second look at faces that
 /// vision left open, with the threshold alone (people.rs, `identify`).
-pub fn logged(faces: &Observations, gallery: &[GalleryEntry], threshold: f32, store_too: bool) -> Option<(i64, f32)> {
+pub fn logged(
+    faces: &Observations,
+    gallery: &[GalleryEntry],
+    threshold: f32,
+    store_too: bool,
+) -> Option<(i64, f32)> {
     let c = faces.consensus()?;
     let found = identify(&c, gallery, threshold);
     if found.is_some() || !store_too {
@@ -89,7 +103,9 @@ pub fn logged(faces: &Observations, gallery: &[GalleryEntry], threshold: f32, st
     for g in gallery {
         let s = dot(&c.embedding, &g.embedding);
         if s >= threshold {
-            best.entry(g.person_id).and_modify(|b| *b = b.max(s)).or_insert(s);
+            best.entry(g.person_id)
+                .and_modify(|b| *b = b.max(s))
+                .or_insert(s);
         }
     }
     let mut v: Vec<_> = best.into_iter().collect();
@@ -107,7 +123,9 @@ pub fn logged(faces: &Observations, gallery: &[GalleryEntry], threshold: f32, st
 pub fn evaluate(samples: &[Sample], threshold: f32, store_too: bool) -> Identity {
     let mut r = Identity::default();
     let mut places: BTreeMap<&str, Vec<&Sample>> = BTreeMap::new();
-    samples.iter().for_each(|s| places.entry(&s.place).or_default().push(s));
+    samples
+        .iter()
+        .for_each(|s| places.entry(&s.place).or_default().push(s));
     let mut everybody: Vec<&str> = samples.iter().map(|s| s.person.as_str()).collect();
     everybody.sort_unstable();
     everybody.dedup();
@@ -122,7 +140,12 @@ pub fn evaluate(samples: &[Sample], threshold: f32, store_too: bool) -> Identity
             let mut gallery: Vec<GalleryEntry> = here
                 .iter()
                 .filter(|s| s.sequence == "S1" && enrolled(s))
-                .filter_map(|s| Some(GalleryEntry { person_id: number(&s.person), embedding: s.faces.consensus()?.embedding }))
+                .filter_map(|s| {
+                    Some(GalleryEntry {
+                        person_id: number(&s.person),
+                        embedding: s.faces.consensus()?.embedding,
+                    })
+                })
                 .collect();
             let known: Vec<i64> = gallery.iter().map(|g| g.person_id).collect();
             for s in here.iter().filter(|s| s.sequence != "S1") {
@@ -130,7 +153,10 @@ pub fn evaluate(samples: &[Sample], threshold: f32, store_too: bool) -> Identity
                 let id = number(&s.person);
                 let mut note = |what: &str| {
                     let (w, sim) = who.unwrap_or_default();
-                    r.mistakes.push(format!("{} {:.1} s: {} {what} {} ({sim:.2})", s.clip, s.second, s.person, everybody[w as usize]));
+                    r.mistakes.push(format!(
+                        "{} {:.1} s: {} {what} {} ({sim:.2})",
+                        s.clip, s.second, s.person, everybody[w as usize]
+                    ));
                 };
                 if known.contains(&id) {
                     r.named_right.add(who.is_some_and(|w| w.0 == id));
@@ -151,7 +177,9 @@ pub fn evaluate(samples: &[Sample], threshold: f32, store_too: bool) -> Identity
                 let mut given: BTreeMap<&str, Vec<i64>> = BTreeMap::new();
                 let mut next = 0;
                 for s in here {
-                    let Some(c) = s.faces.consensus() else { continue };
+                    let Some(c) = s.faces.consensus() else {
+                        continue;
+                    };
                     let n = logged(&s.faces, &gallery, threshold, true).map_or_else(
                         || {
                             next += 1;
@@ -159,15 +187,21 @@ pub fn evaluate(samples: &[Sample], threshold: f32, store_too: bool) -> Identity
                         },
                         |w| w.0,
                     );
-                    gallery.push(GalleryEntry { person_id: n, embedding: c.embedding });
+                    gallery.push(GalleryEntry {
+                        person_id: n,
+                        embedding: c.embedding,
+                    });
                     given.entry(&s.person).or_default().push(n);
                 }
                 let mut holders: BTreeMap<i64, Vec<&str>> = BTreeMap::new();
                 for (p, numbers) in &given {
                     if numbers.len() > 1 {
-                        r.visitors_one_number.add(numbers.iter().all(|n| *n == numbers[0]));
+                        r.visitors_one_number
+                            .add(numbers.iter().all(|n| *n == numbers[0]));
                     }
-                    numbers.iter().for_each(|n| holders.entry(*n).or_default().push(p));
+                    numbers
+                        .iter()
+                        .for_each(|n| holders.entry(*n).or_default().push(p));
                 }
                 for h in holders.values() {
                     r.numbers_shared.add(h.iter().any(|p| *p != h[0]));
