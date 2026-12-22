@@ -36,17 +36,19 @@ pub fn print(all: &[Outcome], failures: bool) -> Result<()> {
         );
     }
     println!(
-        "\n| Footage | Direction right | Direction wrong | Logged, nobody there | Logged, not annotated |\n|---|---|---|---|---|"
+        "\n| Footage | Direction right | Direction wrong | Entry right | Entry wrong | Logged, nobody there | Logged, not annotated |\n|---|---|---|---|---|---|---|"
     );
     for (n, s) in groups
         .iter()
         .filter(|(_, s)| s.direction_right.of + s.extra.of > 0)
     {
         println!(
-            "| {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} |",
             &n[2..],
             s.direction_right,
             s.direction_wrong,
+            s.entry_right,
+            s.entry_wrong,
             s.extra,
             s.unknown
         );

@@ -141,6 +141,10 @@ pub struct Score {
     /// Of found passages with a known direction.
     pub direction_right: Rate,
     pub direction_wrong: Rate,
+    /// Of log entries, against the person each is mostly about. A passage can
+    /// be credited with a neighbour's entry above, which is right for them.
+    pub entry_right: Rate,
+    pub entry_wrong: Rate,
     /// Logged although nobody was there; needs complete ground truth.
     pub extra: Rate,
     /// Logged where nobody is annotated, although the annotation may be
@@ -420,6 +424,14 @@ impl Score {
                 if *n > 1 {
                     fail(t.start_s, "merged");
                 }
+            }
+            if let Some(p) = owners.get(id).map(|i| &o.truth.passed[*i])
+                && at_the_door(o, p)
+                && let Some(d) = p.direction
+            {
+                self.entry_right.add(t.direction == d);
+                self.entry_wrong
+                    .add(t.direction != d && t.direction != Direction::Unknown);
             }
             self.unknown.add(!touched.contains(id));
             if o.truth.complete {
