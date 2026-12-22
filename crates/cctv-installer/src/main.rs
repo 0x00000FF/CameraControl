@@ -3,6 +3,7 @@
 mod checks;
 mod compose;
 mod disks;
+mod existing;
 mod host;
 mod paths;
 mod problem;

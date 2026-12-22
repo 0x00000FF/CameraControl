@@ -2,6 +2,7 @@
 //! changes nothing.
 use crate::{
     disks::{self, Volume},
+    existing::{self, Found, Source},
     host::{Host, Kind, Resolved},
     problem::{Problem, problem},
 };
@@ -74,6 +75,10 @@ pub struct Report {
     pub exists: bool,
     /// Holds a database or footage of this product already.
     pub ours: bool,
+    /// Recordings and backups of an earlier installation.
+    pub found: Option<Found>,
+    /// Who the old files belong to, if the server can run as that user.
+    pub owner: Option<String>,
     pub volume: Option<Volume>,
     pub writable: bool,
     pub problems: Vec<Problem>,
@@ -123,13 +128,15 @@ pub fn db_marker(host: &Host, dir: &Path) -> Option<DbMarker> {
     serde_json::from_str(&text).ok()
 }
 
-pub fn check(host: &Host, used: Use, path: &Path, other: Option<&Path>) -> Result<Report, Problem> {
+/// `reuse` is the source of the database when existing data is taken over.
+pub fn check(host: &Host, used: Use, path: &Path, other: Option<&Path>, reuse: Option<Source>) -> Result<Report, Problem> {
     let Resolved { path, existing } = host.resolve(path)?;
     let exists = path == existing;
     let (mut problems, mut warnings) = (vec![], vec![]);
     let mounts = disks::mounts(&host.root);
     let volume = disks::mount_of(&mounts, &existing).and_then(|m| m.volume(&host.root, &mounts));
     let mut ours = false;
+    let (mut found, mut old_owner) = (None, None);
     let mut writable = true;
 
     let nested = |o: &Path| o.starts_with(&path) || path.starts_with(o);
@@ -157,6 +164,9 @@ pub fn check(host: &Host, used: Use, path: &Path, other: Option<&Path>) -> Resul
             problems.push(problem("not_writable", "writing failed").with("path", existing.to_string_lossy()));
         }
         match used {
+            Use::Database if has(DB_MARKER) && matches!(reuse, Some(Source::Backup | Source::Footage)) => {
+                problems.push(problem("database_there", "holds a database that would not be used"));
+            }
             Use::Database if has(DB_MARKER) => match db_marker(host, &path) {
                 Some(m) if m.kind != format!("{:?}", host.kind).to_lowercase() => {
                     problems.push(problem("other_type", "made by the other installation type"));
@@ -165,8 +175,16 @@ pub fn check(host: &Host, used: Use, path: &Path, other: Option<&Path>) -> Resul
                     problems.push(
                         problem("postgres_version", "another PostgreSQL version")
                             .with("found", m.postgres)
-                            .with("needed", POSTGRES),
+                            .with("wanted", POSTGRES),
                     );
+                }
+                Some(_) if reuse.is_some() && existing::postgres_version(host, &path) != Some(POSTGRES) => {
+                    problems.push(match existing::postgres_version(host, &path) {
+                        Some(v) => {
+                            problem("postgres_version", "another PostgreSQL version").with("found", v).with("wanted", POSTGRES)
+                        }
+                        None => problem("no_database", "holds no database"),
+                    });
                 }
                 Some(_) => {
                     ours = true;
@@ -174,6 +192,9 @@ pub fn check(host: &Host, used: Use, path: &Path, other: Option<&Path>) -> Resul
                 }
                 None => problems.push(problem("not_empty", "the marker file is unreadable")),
             },
+            Use::Database if reuse == Some(Source::Database) => {
+                problems.push(problem("no_database", "holds no database of this product"));
+            }
             Use::Database => {
                 if !held.is_empty() {
                     problems.push(problem("not_empty", "holds other files"));
@@ -181,7 +202,19 @@ pub fn check(host: &Host, used: Use, path: &Path, other: Option<&Path>) -> Resul
                     problems.push(foreign());
                 }
             }
+            Use::Data if reuse.is_some() => {
+                found = existing::look(host, &path);
+                ours = found.is_some();
+                let user = existing::owner(host, &path);
+                old_owner = user.filter(|u| u.0 != 0 && host.can_write(&path, Some(*u))).map(|u| host.user_name(u.0));
+                if !ours {
+                    problems.push(problem("no_footage", "holds nothing of an earlier installation"));
+                } else if old_owner.is_none() && host.kind == Kind::Compose {
+                    warnings.push(problem("change_owner", "the server cannot run as the owner of the old files"));
+                }
+            }
             Use::Data => {
+                found = existing::look(host, &path);
                 ours = has(DATA_MARKER);
                 if ours {
                     problems.push(problem("footage_found", "holds footage of an earlier installation"));
@@ -206,7 +239,7 @@ pub fn check(host: &Host, used: Use, path: &Path, other: Option<&Path>) -> Resul
     if let Some(v) = &volume {
         disk(host, used, v, ours, &mut problems, &mut warnings);
     }
-    Ok(Report { path, exists, ours, volume, writable, problems, warnings })
+    Ok(Report { path, exists, ours, found, owner: old_owner, volume, writable, problems, warnings })
 }
 
 fn disk(host: &Host, used: Use, v: &Volume, ours: bool, problems: &mut Vec<Problem>, warnings: &mut Vec<Problem>) {
@@ -248,7 +281,7 @@ pub fn suggest(host: &Host, volumes: &[Volume]) -> (Option<PathBuf>, Option<Path
     let mut best: Vec<_> = volumes.iter().filter(usable).collect();
     best.sort_by_key(|v| (v.kind == disks::Kind::Removable, std::cmp::Reverse(v.free)));
     let own = |v: &Volume| if contents(host, &v.path).is_ok_and(|c| c.is_empty()) { v.path.clone() } else { v.path.join("cctv") };
-    let good = |used, p: &PathBuf| check(host, used, p, None).is_ok_and(|r| r.problems.is_empty());
+    let good = |used, p: &PathBuf| check(host, used, p, None, None).is_ok_and(|r| r.problems.is_empty());
     let data = best.iter().map(|v| own(v)).chain([home("footage")]).find(|p| good(Use::Data, p));
     let ssd = best.iter().filter(|v| v.kind == disks::Kind::Ssd).map(|v| v.path.join("cctv-database"));
     let apart = |p: &PathBuf| data.as_ref().is_none_or(|d| !p.starts_with(d) && !d.starts_with(p));
@@ -299,7 +332,7 @@ mod tests {
     fn judges() {
         let t = tempfile::tempdir().unwrap();
         let h = host(t.path());
-        let c = |u, p: &str, o: Option<&str>| check(&h, u, Path::new(p), o.map(Path::new)).unwrap();
+        let c = |u, p: &str, o: Option<&str>| check(&h, u, Path::new(p), o.map(Path::new), None).unwrap();
         let first = |u, p: &str, o: Option<&str>| codes(&c(u, p, o).problems).first().map(|s| s.to_string());
         assert_eq!(first(Use::Data, "/srv/disk/new", None), None);
         assert!(!c(Use::Data, "/srv/disk/new", None).exists);
@@ -326,7 +359,20 @@ mod tests {
         assert_eq!(first(Use::Database, "/srv/disk", None).as_deref(), Some("postgres_version"));
         mark("systemd", POSTGRES);
         assert_eq!(first(Use::Database, "/srv/disk", None).as_deref(), Some("other_type"));
+        let old = |s| {
+            let r = check(&h, Use::Database, Path::new("/srv/disk"), None, Some(s)).unwrap();
+            codes(&r.problems).first().map(|s| s.to_string())
+        };
+        assert_eq!(old(Source::Backup).as_deref(), Some("database_there"));
+        mark("compose", POSTGRES);
+        assert_eq!(old(Source::Database).as_deref(), Some("no_database"));
+        fs::create_dir_all(disk.join("17/docker")).unwrap();
+        fs::write(disk.join("17/docker/PG_VERSION"), "17\n").unwrap();
+        assert_eq!(old(Source::Database).as_deref(), Some("postgres_version"));
+        let data = || check(&h, Use::Data, Path::new("/srv/disk"), None, Some(Source::Footage)).unwrap();
+        assert_eq!(codes(&data().problems), ["no_footage"]);
         fs::write(disk.join(DATA_MARKER), "id").unwrap();
+        assert!(data().problems.is_empty() && data().ours);
         assert_eq!(first(Use::Data, "/srv/disk", None).as_deref(), Some("footage_found"));
     }
 

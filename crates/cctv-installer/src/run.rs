@@ -252,6 +252,8 @@ impl Runner {
         let status = child.wait().await.map_err(failed)?;
         let json = serde_json::from_slice::<serde_json::Value>(&answer).ok();
         if let Some(e) = json.as_ref().and_then(|j| j.get("error")) {
+            // The field at fault says more than "invalid settings".
+            let e = e["fields"].as_object().and_then(|f| f.values().next()).unwrap_or(e);
             return Err(serde_json::from_value(e.clone()).unwrap_or_else(|_| problem("command_failed", "unreadable error")));
         }
         match json {

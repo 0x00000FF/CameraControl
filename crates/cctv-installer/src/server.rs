@@ -4,7 +4,7 @@ use crate::{
     host::Host,
     paths::{self, Use},
     problem::{ApiError, problem},
-    wizard::{Change, Wizard},
+    wizard::{Change, Given, Wizard},
 };
 use axum::{
     Json, Router,
@@ -36,6 +36,7 @@ pub fn router(w: App) -> Router {
         .route("/volumes", get(volumes))
         .route("/directories", get(directories))
         .route("/directory", post(check_directory))
+        .route("/inspection", get(inspection).post(inspect))
         .route("/run", post(run))
         .route("/events", get(events))
         .route("/recovery-key", get(recovery_key))
@@ -181,8 +182,24 @@ async fn check_directory(State(w): State<App>, b: Result<Json<Wanted>, JsonRejec
 }
 
 #[derive(Deserialize)]
+struct Inspect {
+    recovery_key: Option<Zeroizing<String>>,
+}
+
+async fn inspect(State(w): State<App>, b: Result<Json<Inspect>, JsonRejection>) -> Result<StatusCode> {
+    let b = body(b)?;
+    w.inspect(b.recovery_key)?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+async fn inspection(State(w): State<App>) -> Json<Value> {
+    Json(w.inspection())
+}
+
+#[derive(Deserialize)]
 struct Run {
     password: Option<Zeroizing<String>>,
+    recovery_key: Option<Zeroizing<String>>,
     #[serde(default)]
     again: bool,
 }
@@ -192,7 +209,7 @@ async fn run(State(w): State<App>, h: HeaderMap, b: Result<Json<Run>, JsonReject
     // Behind another proxy the scheme in Origin is still the one in use.
     let origin = text(&h, "origin").map(str::to_owned);
     // tokio::spawn needs the runtime's context, which blocking threads have.
-    blocking(move || w.run(b.password, b.again, origin.as_deref())).await??;
+    blocking(move || w.run(Given { password: b.password, recovery_key: b.recovery_key }, b.again, origin.as_deref())).await??;
     Ok(StatusCode::ACCEPTED)
 }
 

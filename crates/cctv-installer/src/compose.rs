@@ -2,6 +2,7 @@
 //! two generated places: compose.override.yaml, which plain `docker compose`
 //! reads by itself, and deploy/local/.
 use crate::{
+    existing,
     host::Host,
     paths::{DB_MARKER, DbMarker, POSTGRES},
     problem::{Problem, problem},
@@ -149,8 +150,13 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
     let (host, run) = (&w.host, &w.runner);
     match id {
         "directories" => {
+            if r.change_owner {
+                let n = existing::change_owner(&w.host, &r.data_dir, (r.uid, r.gid));
+                let n = n.map_err(|e| problem("not_writable", e.to_string()).with("path", r.data_dir.to_string_lossy()))?;
+                run.log(id, &format!("{n} files now belong to {}", host.user_name(r.uid)));
+            }
             let exists = host.resolve(&r.data_dir)?.exists();
-            let give = !exists || host.owner(&r.data_dir).is_some_and(|o| o.0 == 0 && r.uid != 0);
+            let give = !exists || r.source.is_none() && host.owner(&r.data_dir).is_some_and(|o| o.0 == 0 && r.uid != 0);
             host.make_dir(&r.data_dir, give.then_some((r.uid, r.gid)), 0o750)?;
             run.log(id, &format!("{}", r.data_dir.display()));
             let db = host.make_dir(&r.database_dir, None, 0)?;
@@ -204,10 +210,35 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
             if up.is_err() {
                 let _ = run.command(id, compose(host, &["logs", "--no-log-prefix", "--tail", "40", "db"])).await;
             }
-            up.map_err(|e| if e.code == "command_failed" { problem("database_failed", e.message) } else { e })
+            up.map_err(|e| if e.code == "command_failed" { problem("database_failed", e.message) } else { e })?;
+            if r.restoring && r.source == Some(existing::Source::Footage) {
+                // Left by a restore that was given up.
+                run.command(id, existing::recreate(host)).await?;
+            }
+            Ok(())
+        }
+        "restore" => {
+            if r.restored {
+                return Ok(());
+            }
+            if r.restoring {
+                run.command(id, existing::recreate(host)).await?;
+            }
+            let mut r = r.clone();
+            r.restoring = true;
+            r.write(host)?;
+            let file = r.data_dir.join("backup").join(r.backup.as_deref().unwrap_or_default());
+            let file = file.to_string_lossy();
+            let c = ["run", "--rm", "-T", "--no-deps", "api", "--config", "/etc/cctv/config.toml", "restore", "--backup", &file];
+            run.ask(id, compose(host, &c), None).await?;
+            (r.restoring, r.restored) = (false, true);
+            Ok(r.write(host)?)
         }
         "admin" => {
-            let c = compose(host, &["run", "--rm", "-T", "--no-deps", "api", "--config", "/etc/cctv/config.toml", "provision"]);
+            let c = compose(
+                host,
+                &["run", "--rm", "-T", "--no-deps", "api", "--config", "/etc/cctv/config.toml", Wizard::admin_command(r)],
+            );
             w.provision(id, c, r).await
         }
         "server" => {
