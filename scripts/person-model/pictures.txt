@@ -1,0 +1,57 @@
+# Pictures the int8 person model is calibrated on. They are fetched when the model
+# is made, used for the ranges of values in the network, and deleted.
+#
+# From the validation part of Open Images (https://storage.googleapis.com/openimages/web/).
+# Licence of every picture: CC BY 2.0, https://creativecommons.org/licenses/by/2.0/
+# as listed by Open Images and as stated by its Flickr page on 2026-12-22.
+#
+# id  sha256  page  author
+0c295283d2a46bd7 8be6732f74484a301af1ee8902a1f5a66463eaafb9a2acaf45fb16c199427022 https://www.flickr.com/photos/lateja/3585134759 latejapride
+0f0297c3c92c39c1 c1d443bee74df69121f42c0804f4c1a44a5f502e68d68fdbfb719ac129ef4143 https://www.flickr.com/photos/gmarziou/15475662318 Gaël Marziou
+147bc1b2a07abe88 91e4c09d2ca5482cb9dd381755ecc0232811235ee6e24dc3de76b8b8f90b76c4 https://www.flickr.com/photos/hanspoldoja/2583837124 Hans Põldoja
+1abe817c999b8b4c b0c01a4409788c441c47d3a1159848a2b554809f72dd41964f47a08176f345d0 https://www.flickr.com/photos/jaako/115782797 Kevin Jaako
+1f8a3e507d185b7e e0f682af99e91cc815ec3f5dfd9b75749056091846d5074408e757d4e5c7b4c9 https://www.flickr.com/photos/gmarziou/4792380691 Gaël Marziou
+219d48e224ce7575 145b27667e2a6cb5bfaa1cf994a7902e7e04919d0a7c9af9b936a55a69b5c130 https://www.flickr.com/photos/webgoddess/3684811277 Robin Hastings
+28d973ee8659aef7 3a96a27c40eedc6ec8465511669131dd6e77d9f70c917a8d3bf444dae4ba8ab3 https://www.flickr.com/photos/zenm/5898310719 zenm
+2cf5ac5fe43b235c 6bc0580010f57a6af46242c6a80ec5bcedacca2117e704c5dda42fb799d560c8 https://www.flickr.com/photos/schmilblick/959895126 schmilblick
+394e44b2a5c20cab ba07b8c48772b698ef6f4c093300a2686e6bdf9c3cb37e4189791f39cb56e43a https://www.flickr.com/photos/kevinkrejci/3198089443 Kevin Krejci
+3e49a1c1b227ea28 7aa0722807cac04024bfe7f12cf6ebacdcd6b46810d3c6ae9a7532ea22789747 https://www.flickr.com/photos/enixii/497367896 chia ying Yang
+40a05ea0282d5897 1b8e8e97b2e102a61f7dabd6dada8df2da345c1cbd98350cbea84ad2529b327d https://www.flickr.com/photos/colegioabg/21514412514 abg_colegio
+44a1c33f790c5687 0095a5c1d67485f9bac2957805fc8903ccf9f31c99da22f7e4a72934ece587cc https://www.flickr.com/photos/komunews/15585085360 KOMUnews
+450ec03ca23c48ee e75b0f1f2c61f66a0e9e6ee90f3963b658f2d1984129af5ce39bdb51593164fc https://www.flickr.com/photos/eaglebrook/17220306019 EaglebrookSchool
+51d93439435b2c0f 587ca0458eaf0d5b89eff0d95da8942dec0492b9bcd2a196db41dd8f83c8ec9b https://www.flickr.com/photos/snotch/5213303218 snotch
+5546478c4bce290e 20a1d13bc1a4c4f16b014c964d0ee43990150ec709c44cae7143fd530fcb5bf4 https://www.flickr.com/photos/debgalant/3083433383 Debbie Galant
+56a7cff15cdb2009 c3fa4509acc8e01d5af412be5554ce4f89c7cdfd55f2cdec0ee79e972008c4d5 https://www.flickr.com/photos/zeerood/8633406471 Simon
+56cf28a24726bdc0 c79c01beb0c73f273381584425a726e9618bb6737a26e8eff9975b6af4018ea8 https://www.flickr.com/photos/dalehugo/92898481 Dale Leschnitzer
+5a4ba521db5b6564 a55390a8d21c548c126ff5ff5e98e09912b57d5a75f3e58a36a7e4bc6846ed12 https://www.flickr.com/photos/steffenz/3622472871 Steffen Zahn
+5c469ff89f60e948 7016caa1f59d5329ab14a23c74dd8e75d649b2fa6c4cff1692d0ad231c7bd490 https://www.flickr.com/photos/navcent/17642884896 U.S. Naval Forces Central Command/U.S. Fifth Fleet
+60d2b9a15eed3c8b f2673713748ff0156264990a2b6abb6ee6a14b54eb6a22c02a873f710785815f https://www.flickr.com/photos/danbricklin/6153586739 Dan Bricklin
+63b95ba4a7b8393b 010bacd6ab8116f90fc9a8ea0d4abde9bc750c691a4f0eb22132694cfb3370a1 https://www.flickr.com/photos/yancy9a/3624548752 yancy9
+6a35d70eeafaac19 2abc92ed9b9ba34405506f74bb1b991ef16a388d662adce23fd77b6216e1661d https://www.flickr.com/photos/activelylazy/15878765038 David Green
+6eb7e7524de3b315 b9aef9af3ff1a751ea9cfdaffb28ba0c8d9e07a823fb3ec28835ed3de1c9eb14 https://www.flickr.com/photos/munimiraflores/16777255302/ Municipalidad de Miraflores
+6fdf51d6dafe5500 f34888b0fc0fd3b30e3703ed0504dd021e927074ee9c8a3734f3cad9fe315e56 https://www.flickr.com/photos/hotrodhomepage/70673533 Geoffrey Chandler
+731173d27e06b210 3ac7c723fd2c932bde63b72a43841fc18bedcabc2c5ca2d3ad81ecc4d992713f https://www.flickr.com/photos/runneralan/1795441870 Alan Kotok
+766de0978874e4ad d47bebc705f1511697fa35df3425c4cee9760a0a4247a1dddbec0f35f1d58d9b https://www.flickr.com/photos/thomcochrane/5952284090 Thom Cochrane
+82e651da7cf386ae fc954abeaa92cec2accb3db3e95cd8f9400b89a6b5bdd1b43409803b84102fd9 https://www.flickr.com/photos/chuck_notorious/8401319422 cpmpercussion
+86558b4f454ee7e3 a8d4315e2eec55f536fd7301d929555e2ae1bd6ae75b535a2e29014c33aa25b0 https://www.flickr.com/photos/citycaucus/4805368094 City Caucus
+8748e08a3fcf868d 5ca6ebdb4a88e2d5b17fd243901a87446d8ee4835cb3015260c2ef5e11a70de6 https://www.flickr.com/photos/48698930@N04/7637202958 estatesgazette
+87b4844e765307ba e04b5f676ce8c7732cc7ecd03549f40dacc468db16b11094e15c9a9cb7abd59e https://www.flickr.com/photos/saint_george/15360438864 ijiwaru jimbo
+894ea4d95293e3ac a2e73556caac1d30e7982bfb8495c37c0cc2a508b7d9d947058215256cb8d4e8 https://www.flickr.com/photos/agenciasenado/16369310684 Senado Federal
+8a602ec25f57653e 320552c438eb678594682be78f252b8779fedbbf09ddee1508884a546730b91f https://www.flickr.com/photos/collegeofsanmateolibrary/14956744904 CSM Library
+9265227e8b79f7b5 9154868f611b1920fcada1013374d107556aac26b82fb523ca1b7026c53cc620 https://www.flickr.com/photos/cristinabe/4254468917 Cristina Bejarano
+99deb1955879caac 57494e5c19a48877e44f68ce949bef3b69be62a94a9e3af255bc66b318ffa99b https://www.flickr.com/photos/raaphorst/5886889361 Marco Raaphorst
+a2e9e0465112b0e2 1dd0f6eaf79891e077c2f7205e93ca0552cdfa3a65384fa62a06b0d69079ae78 https://www.flickr.com/photos/transport_myette/4058341857 Déménagement Myette
+a6b7ef4b389559ea 58d36d4b7a24d6f08bc39782ac4e18bbddae852ca11ebc1435b0e5a6eff49195 https://www.flickr.com/photos/dinesarasota/3201030113 Larry Hoffman
+b3cb3f910aa4d959 0cdc88f3e142ffbcc81b497ac06e3644e3053588c2869c32902e82d01053bdb6 https://www.flickr.com/photos/67321831@N00/3205476035 Gregory
+b636d5cf1a486fc8 5fb094efa37518a7e45e0c46c4904564a7dce31cab7e6beea519fac4817d799f https://www.flickr.com/photos/jcapaldi/6778963903 Jim, the Photographer
+c020aa3c539efe6f e6379482c9028885eba280c6aa68a62141fe1227ab8849953b0ab14aeee9ed4d https://www.flickr.com/photos/7armyjmtc/16184351650 7th Army Joint Multinational Training Command
+c160e483b6c16f12 0d133a3de92b8915f4c862aff5f8ca5186c73ceb690bdff70f74dab4d59b6714 https://www.flickr.com/photos/119309435@N06/16371387992 Tankesmedjan Timbro
+c6dac581c7146f23 1491031160146b202c296cdd86a7b6e3e3acd09c88742d23727650b18e024b0c https://www.flickr.com/photos/joebeone/2619893958 Joe Hall
+c705061238b1fe30 b65ec384a877155560ba21ca38020b7576e2666da8a2d1717d7fa6eb6242f89b https://www.flickr.com/photos/miamism/3534105975 Ines Hegedus-Garcia
+cc57bac0b10f8d34 e4b86b8031ec1e907346b0f9eadefc871ecdcae20400f3f5acc426fac8b6def3 https://www.flickr.com/photos/sarahvain/18323259984 Sarah Stierch
+ccd4e3238255e14e f10001e3ecc1bbf9eac06d83c53f683ebea78433070d3849ab7cff116056e08f https://www.flickr.com/photos/texastravelgal/5029965705 Dana Smith
+d0d5130bf995f3dd 85f00536f7150becb226ecb05d391306c64ab8d5bde0e76ba6fcfdce4ef4d2c5 https://www.flickr.com/photos/schrierc/5334908588 Chris Schrier
+e7574843621495bd f630210a30a4a322acf64a3857d936cdd825b0e3420c1c25ec6b1e32fd692f28 https://www.flickr.com/photos/wufoo/5603527713 Wufoo Team
+e7a1e3f3708496ae 10327c5cdefe51d78daa7f8ef156f9e388faa25ec13ec8aa54ca862f9142e91c https://www.flickr.com/photos/28143834@N00/41858946 TEDizen
+ec737163fc7941cb 670a5e0d77731139ceae885b9537108647bf53bbe7b68f5daa42c9917cf5366e https://www.flickr.com/photos/joeduck/2868594074 Joseph Hunkins
+f515f74f27c71d34 da514d90f2ad51db829d958970fb5fdb1adb296492717f75d270bf38b904690f https://www.flickr.com/photos/cenatic/3438774088 Fundación CENATIC Centro Nacional de Referencia de Aplicación de las TIC basadas en fuentes abiertas
