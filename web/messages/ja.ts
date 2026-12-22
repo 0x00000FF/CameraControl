@@ -280,7 +280,7 @@ export const ja: Record<MessageKey, string> = {
   by_name: '名前順',
   register_person: '人物を登録',
   no_registered: '登録済みの人物はいません',
-  face_count: '顔の数',
+  face_count: '顔数',
   no_unregistered: '未登録の人物はいません',
   until_erased: '消去まで',
   pick_person: '人物を選ぶと、ここに顔とすべての入退室記録が表示されます。',

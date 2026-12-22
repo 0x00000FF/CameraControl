@@ -47,7 +47,7 @@ const graph = (stamp) =>
   `[0:v]${scene},noise=alls=5:allf=t[bg];[bg][1:v]overlay=x='${figurePos}':y=${BODY.y}*H:eval=frame[v];` +
   `[v]drawtext=text='${stamp}':x=14:y=12:fontsize=24:fontcolor=white:box=1:boxcolor=black@0.5:boxborderw=5,format=yuv420p[o]`;
 const inputs = (dir, realtime) => [
-  ...(realtime ? ['-re'] : []), '-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=${FPS}`,
+  ...(realtime ? ['-readrate', '1', '-readrate_initial_burst', '0.05'] : []), '-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=${FPS}`,
   '-loop', '1', '-framerate', String(FPS), '-i', path.join(dir, 'figure.png'),
 ];
 

@@ -47,7 +47,7 @@ export function System() {
         <dl className="kv">{rows.map(([k, v, bad]) => <div key={k}><dt>{k}</dt><dd className={cx('num', bad && 'bad')}>{v}</dd></div>)}</dl>
         {d && <><h2 className="pane-title">{tx('storage_space')}</h2><div className="disk">
           <svg width="100%" height="14" role="img" aria-label={tx('storage_label', { total: fBytes(d.total_bytes), used: fBytes(d.recordings_bytes), free: fBytes(d.free_bytes) })}><rect className="other" width={pct(d.total_bytes - d.free_bytes)} height="14" /><rect className="ours" width={pct(d.recordings_bytes)} height="14" /></svg>
-          <p className="num"><i className="ours" />{tx('recording')} {fBytes(d.recordings_bytes)}<i className="other" />{tx('other_files')} {fBytes(Math.max(0, d.total_bytes - d.free_bytes - d.recordings_bytes))}<i />{tx('free')} {fBytes(d.free_bytes)} / {fBytes(d.total_bytes)}</p>
+          <p className="num"><span><i className="ours" />{tx('recording')} {fBytes(d.recordings_bytes)}</span><span><i className="other" />{tx('other_files')} {fBytes(Math.max(0, d.total_bytes - d.free_bytes - d.recordings_bytes))}</span><span><i />{tx('free')} {fBytes(d.free_bytes)} / {fBytes(d.total_bytes)}</span></p>
         </div></>}
       </section>
       <section className="pane">

@@ -24,6 +24,7 @@ export function DirectoryPicker({ value, onPick, onClose }: { value: string | nu
   const go = (d: Directory) => { setOk((o) => ({ ...o, [d.path]: d.writable })); setAt(d.path); };
   const bad = !name.trim() || /[/\0]/.test(name) || name.trim() === '.' || name.trim() === '..';
   return (
+    <>
     <Modal title={tx('pick_folder_title')} className="picker" submit={tx('use_folder')} invalid={!path || !writable} onClose={onClose} onSubmit={() => onPick(path!)} extra={<Button icon="plus" disabled={!writable} onClick={() => { setName(''); setNaming(true); }}>{tx('new_folder')}</Button>}>
       <ul className="vols" aria-label={tx('disk')}>{volumes.data?.map((v) => <li key={v.path}><button type="button" aria-current={v === vol} onClick={() => setAt(v.path)}><b className="num cut">{v.path}</b><span className="dim num">{tx('free_left', { size: fBytes(v.free_bytes) })}</span><svg width="100%" height="4" aria-hidden="true"><rect width={`${(1 - v.free_bytes / v.total_bytes) * 100}%`} height="4" /></svg>{!v.writable && <span className="bad">{tx('not_writable')}</span>}</button></li>)}{!volumes.data && <li className="dim">{volumes.error ?? tx('loading')}</li>}</ul>
       <div className="dirs">
@@ -35,7 +36,8 @@ export function DirectoryPicker({ value, onPick, onClose }: { value: string | nu
         </ul>
       </div>
       <p className="chosen num">{path ?? '-'} {path && !writable && <span className="bad">{tx('folder_not_writable')}</span>}</p>
-      {naming && <Modal title={tx('new_folder')} submit={tx('create')} invalid={bad} onClose={() => setNaming(false)} onSubmit={async () => { const p = `${path === '/' ? '' : path}/${name.trim()}`; await api('POST', 'settings/storage/directories', { body: { path: p } }); setNaming(false); setAt(p); }}><Field label={tx('folder_name_in', { path: path ?? '' })} autoFocus value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /></Modal>}
     </Modal>
+    {naming && <Modal title={tx('new_folder')} submit={tx('create')} invalid={bad} onClose={() => setNaming(false)} onSubmit={async () => { const p = `${path === '/' ? '' : path}/${name.trim()}`; await api('POST', 'settings/storage/directories', { body: { path: p } }); setNaming(false); setAt(p); }}><Field label={tx('folder_name_in', { path: path ?? '' })} autoFocus value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /></Modal>}
+    </>
   );
 }

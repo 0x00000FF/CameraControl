@@ -4,6 +4,7 @@ import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
 
 export default function config(phase: string): NextConfig {
   return {
+    agentRules: false, // no AGENTS.md written into the tree by `next dev`
     output: 'standalone',
     outputFileTracingRoot: path.resolve(import.meta.dirname),
     turbopack: { root: path.resolve(import.meta.dirname) },

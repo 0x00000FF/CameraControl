@@ -299,7 +299,8 @@ async function api(req, res, url) {
   const user = userOf(req), route = `${m} ${parts[0]}`;
   const signIn = () => { const id = randomUUID(); sessions.set(id, { user: state.user, fresh: Date.now() }); log(state.user, 'login', ''); res.setHeader('set-cookie', `cctv_session=${id}; HttpOnly; SameSite=Strict; Path=/`); json({ status: 'ok' }); };
 
-  if (route === 'GET install/status') return json({ pending: !!process.env.MOCK_INSTALL });
+  if (route === 'GET install' && parts[1] === 'status') return json({ pending: !!process.env.MOCK_INSTALL });
+  if (process.env.MOCK_INSTALL) throw new Fail(503, 'internal', 'not installed yet');
   if (route === 'GET session') return json({ authenticated: !!user, setup_required: state.setup, username: user ?? null, timezone: settings.value.camera.timezone ?? TZ, camera_name: settings.value.camera.name });
   if (route === 'POST setup') {
     const b = await readJson(req);
