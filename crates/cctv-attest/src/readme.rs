@@ -54,7 +54,7 @@ const KO: Texts = Texts {
     digest_title: "파일이 바뀌지 않았는지 확인",
     digest_help: "파일 이름 뒤에 OK(또는 성공)가 나오면 파일이 그대로입니다.",
     openssl_title: "타임스탬프 기관(RFC 3161)의 증명 확인",
-    openssl_help: "OpenSSL 3 이상이 필요합니다. \"Verification: OK\"가 나오면 유효합니다.\n\
+    openssl_help: "OpenSSL 3 이상이 필요합니다. \"Verification: OK\"가 나오면 유효합니다. \"is not a CA cert\" 경고는 정상입니다.\n\
         -attime은 인증서를 발급 시각 기준으로 확인하게 합니다. 나중에 인증서가 만료되어도 확인할 수 있습니다.\n\
         루트 인증서도 이 묶음에 들어 있으므로, 지문이 해당 기관이 공개한 값과 같은지 따로 확인하십시오.",
     time: "증명된 시각",
@@ -88,6 +88,7 @@ const EN: Texts = Texts {
     digest_help: "\"OK\" after the file name means that the file is unchanged.",
     openssl_title: "Check the proofs of timestamp authorities (RFC 3161)",
     openssl_help: "Needs OpenSSL 3 or newer. \"Verification: OK\" means that the proof is valid.\n\
+        A warning that a certificate \"is not a CA cert\" is normal.\n\
         -attime checks the certificates as of the time of the stamp, so this works after they have expired.\n\
         The root certificate comes with this bundle: compare its fingerprint with the one its owner publishes.",
     time: "Attested time",
@@ -121,6 +122,7 @@ const JA: Texts = Texts {
     digest_help: "ファイル名の後に OK(または「完了」)と表示されれば、変更されていません。",
     openssl_title: "タイムスタンプ局(RFC 3161)の証明の確認",
     openssl_help: "OpenSSL 3 以降が必要です。「Verification: OK」と表示されれば有効です。\n\
+        「is not a CA cert」という警告は正常です。\n\
         -attime は証明書を発行時刻の時点で検証する指定です。証明書の期限が切れた後でも確認できます。\n\
         ルート証明書もこの一式に含まれているため、フィンガープリントが発行元の公開値と一致するか別途確認してください。",
     time: "証明された時刻",
