@@ -139,3 +139,39 @@ async fn live_presets() {
     }
     assert!(failed.is_empty(), "{failed:?}");
 }
+
+/// Stamps `$ATTEST_DIR/recording.mp4` with every preset and writes the bundle next
+/// to it. Run again hours later, it upgrades the proofs it finds there.
+#[tokio::test]
+#[ignore = "contacts public services"]
+async fn live_bundle() {
+    let dir = std::path::PathBuf::from(std::env::var_os("ATTEST_DIR").expect("ATTEST_DIR"));
+    let digest = crate::hash_file(&dir.join("recording.mp4")).unwrap();
+    let store = dir.join("proofs.json");
+    let c = Client::new().unwrap();
+    let presets = crate::presets();
+    let mut proofs: Vec<Proof> = match std::fs::read(&store) {
+        Ok(json) => serde_json::from_slice(&json).unwrap(),
+        Err(_) => {
+            let mut v = Vec::new();
+            for s in &presets {
+                v.push(c.stamp(s, &digest).await.unwrap());
+            }
+            v
+        }
+    };
+    for p in &mut proofs {
+        let s = presets.iter().find(|s| s.id == p.service_id).unwrap();
+        if p.status == StampStatus::Pending
+            && let Some(better) = c.upgrade(s, p).await.unwrap()
+        {
+            *p = better;
+        }
+        let v = c.verify(p, &digest, s).await;
+        println!("{:<17} {:?} {:?} {:?} {:?}", s.id, v.status, v.time, v.bitcoin_block, v.reason);
+        assert_eq!(v.valid, p.status == StampStatus::Confirmed);
+    }
+    std::fs::write(&store, serde_json::to_vec_pretty(&proofs).unwrap()).unwrap();
+    let pairs: Vec<_> = proofs.iter().map(|p| (presets.iter().find(|s| s.id == p.service_id).unwrap(), p)).collect();
+    std::fs::write(dir.join("proof.zip"), crate::bundle("recording.mp4", &digest, &pairs).unwrap()).unwrap();
+}
