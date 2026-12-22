@@ -11,12 +11,12 @@ import { Landing } from './landing';
 import { LicenseStep } from './license';
 import { SourceStep } from './source';
 
-const at = (): Step => STEPS.find((s) => `#${s}` === location.hash) ?? 'landing';
+const at = (): Step | null => STEPS.find((s) => `#${s}` === location.hash) ?? null;
 
 /** The step is in the address, so the browser's own back button works too. */
 export function InstallWizard() {
   const t = useT();
-  const [state, setState] = useState<State | 'signed-out' | 'silent' | null>(null), [step, setStep] = useState<Step>('landing');
+  const [state, setState] = useState<State | 'signed-out' | 'silent' | null>(null), [step, setStep] = useState<Step | null>(null);
   const load = useCallback(() => call<State>('GET', 'state').then(setState, (e: unknown) => setState(toProblem(e).code === 'token_needed' ? 'signed-out' : 'silent')), []);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -37,8 +37,10 @@ export function InstallWizard() {
   const ready = state !== null && typeof state === 'object';
   const limit = ready ? STEPS.indexOf(furthest(state)) : 0;
   const run = ready ? state.progress.state : 'waiting';
+  // Without a step in the address, an interrupted run is what matters.
+  const wanted = step ?? (run === 'failed' ? 'done' : 'landing');
   // A run in progress and a finished one leave nothing to choose.
-  const now: Step = !ready ? 'landing' : run === 'running' || run === 'done' ? 'done' : STEPS[Math.min(limit, STEPS.indexOf(step))]!;
+  const now: Step = !ready ? 'landing' : run === 'running' || run === 'done' ? 'done' : STEPS[Math.min(limit, STEPS.indexOf(wanted))]!;
   const context = useMemo(() => ready ? { state, setState, go, signOut } : null, [ready, state, go, signOut]);
   const index = STEPS.indexOf(now);
   return (
