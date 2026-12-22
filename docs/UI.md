@@ -7,5 +7,8 @@ A CCTV operator console, not a marketing page. Korean UI.
 - **No native-looking controls.** Own Button, Checkbox, Radio, Select, DateTime picker, Slider, Modal, Menu, Toast. Real accessibility stays: roles, labels, focus ring, full keyboard use, Esc.
 - **Modals** for password entry (login, setup, change, re-auth), registration, merge, confirmation of deletion. Never `alert`/`confirm`/`prompt`.
 - Live view: video with canvas overlay of person/face boxes, name and similarity, door area, REC lamp, live clock. Newest passages beside it with face thumbnails.
+- **Timeline** is a primary control: on Live (last hours, click to go back, button back to live) and on 녹화. Canvas drawn; wheel zoom around the cursor from 31 days to 1 minute, drag to pan, tracks for footage, motion and passages (coloured by person state or label), gaps clearly shown as missing footage, hover preview thumbnail with exact time, playhead, next/previous passage, keyboard control, go-to-time modal, filter by person or label.
+- **Labels** are chips, filterable everywhere people appear, editable in place from a passage or a face. A face thumbnail anywhere opens its person and all their passages.
+- Sign-in modal offers passkey first when available, then password and the second-factor step. 2FA setup shows a locally made QR code, the secret, and recovery codes with copy and download.
 - Say what is wrong plainly: camera offline, no signal, disk low, connection lost with retry.
 - Works down to phone width by stacking panes.

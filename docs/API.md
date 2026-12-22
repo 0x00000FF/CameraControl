@@ -1,12 +1,24 @@
 # HTTP API
 
-Same origin, JSON, prefix `/api`. Times are RFC 3339 UTC with milliseconds. Auth is the `cctv_session` HttpOnly SameSite=Strict cookie. Everything but `session` GET/POST and `setup` needs it. Mutations and WebSockets check `Origin`. Errors: `{"error":{"code":"snake_case","message":"한국어 문장"}}`, 401 when signed out, 429 with `Retry-After` when throttled.
+Same origin, JSON, prefix `/api`. Times are RFC 3339 UTC with milliseconds. Auth is the `cctv_session` HttpOnly SameSite=Strict cookie. Everything but `GET /api/session`, `setup` and the sign-in calls needs it. Mutations and WebSockets check `Origin`. Errors: `{"error":{"code":"snake_case","message":"한국어 문장"}}`, 401 when signed out, 429 with `Retry-After` when throttled.
 
 ## Session
 - `GET /api/session` → `{authenticated, setup_required, username|null, timezone, camera_name}`
 - `POST /api/setup` `{setup_token, username, password}`: first run only; token is printed to the server log. Password min 10 chars.
-- `POST /api/session` `{username, password}` → 204; `DELETE /api/session` → 204
+- `POST /api/session` `{username, password}` → 200 `{"status":"ok"}`, or `{"status":"second_factor","methods":["totp","recovery"]}` plus a 5 minute single-purpose `cctv_pending` cookie that opens nothing else
+- `POST /api/session/totp` `{code}` / `POST /api/session/recovery` `{code}` → `{"status":"ok"}`; needs `cctv_pending`, throttled, codes cannot be replayed
+- `POST /api/session/passkey/options` → `{challenge_id, options}`; `POST /api/session/passkey` `{challenge_id, credential}` → `{"status":"ok"}`. Discoverable credential with user verification; replaces both password and second factor
+- `DELETE /api/session` → 204
 - `PUT /api/password` `{current_password, new_password}` → 204, ends other sessions
+
+## Account security
+Changes need a sign-in or re-authentication within the last 10 minutes, else 403 `reauth_required`.
+- `POST /api/security/reauth` `{password}`, plus `code` when TOTP is on → 204; or `{challenge_id, credential}` after `POST /api/security/reauth/options`
+- `GET /api/security` → `{totp_enabled, recovery_codes_left, passkeys:[{id, name, created_at, last_used_at|null}], passkeys_available, passkeys_unavailable_reason|null}`
+- `POST /api/security/totp/begin` → `{secret, otpauth_uri}`; `POST /api/security/totp/confirm` `{code}` → `{recovery_codes:[10 strings]}` shown once; `DELETE /api/security/totp` → 204; `POST /api/security/recovery-codes` → new set
+- `POST /api/security/passkeys/options` → `{challenge_id, options}`; `POST /api/security/passkeys` `{challenge_id, name, credential}` → passkey; `PATCH /api/security/passkeys/{id}` `{name}`; `DELETE`
+
+`options` and `credential` use the WebAuthn JSON forms (`PublicKeyCredential.parseCreationOptionsFromJSON` / `toJSON`). Passkeys need `server.public_url` with a host name over HTTPS (or localhost); browsers refuse IP addresses.
 
 ## Status
 `GET /api/status` → `{capture: CaptureStats, motion: MotionState, vision: {enabled, ok, avg_ms}, storage: {total_bytes, free_bytes, recordings_bytes, oldest_at|null, retention_days}, uptime_s, today: {in, out, unknown_direction, unregistered}, camera: {name, width, height, fps, door: NormRect|null}}`
@@ -21,21 +33,30 @@ Same origin, JSON, prefix `/api`. Times are RFC 3339 UTC with milliseconds. Auth
   - `{"type":"status", ...same as /api/status}` every 2 s
 
 ## Passages (출입 기록)
-`Passage` = `{id, started_at, ended_at, direction:"in"|"out"|"unknown", person:{id,name,registered}|null, similarity|null, face_quality|null, face_url|null, snapshot_url, note}`. `person` null means no usable face.
-- `GET /api/passages?from&to&person_id&direction&kind=registered|unregistered|noface&limit=50&cursor` → `{items, next_cursor|null}` newest first
-- `GET /api/passages/{id}`; `PATCH` `{person_id?, direction?, note?}` (correction); `DELETE`
+`Passage` = `{id, started_at, ended_at, direction:"in"|"out"|"unknown", person:{id,name,registered,labels:[Label]}|null, similarity|null, face_quality|null, face_url|null, snapshot_url, note}`. `person` null means no usable face.
+- `GET /api/passages?from&to&person_id&label_id&q&direction&kind=registered|unregistered|noface&limit=50&cursor` (`person_id` and `label_id` repeat, OR within each, AND between; `q` matches name, label and note) → `{items, next_cursor|null}` newest first
+- `GET /api/passages/{id}`; `PATCH` `{person_id?, direction?, note?, learn?}` (correction; `learn:true` also adds this face to a registered person); `DELETE`
 - `GET /api/passages.csv` same filters, UTF-8 with BOM
 - `GET /api/passages/{id}/face.jpg`, `/snapshot.jpg`
 
 ## People
-`Person` = `{id, name, registered, note, consent_at|null, created_at, last_seen_at|null, face_count, passage_count, face_url|null, expires_at|null}`
-- `GET /api/people?registered=true|false&q`
+`Label` = `{id, name, color}`, `color` one of `red|amber|green|teal|blue|violet|pink|gray`. Any number per person, registered or not (e.g. 직원, 택배, 방문객).
+- `GET /api/labels` → `[Label + {people_count}]`; `POST /api/labels` `{name, color}`; `PATCH|DELETE /api/labels/{id}`
+- `PUT /api/people/{id}/labels` `{label_ids:[]}`
+- `POST /api/faces/search` multipart `image` → `[{person: Person, similarity}]` best first; the image is not stored
+
+`Person` = `{id, name, registered, labels:[Label], note, consent_at|null, created_at, last_seen_at|null, face_count, passage_count, face_url|null, expires_at|null}`
+- `GET /api/people?registered=true|false&label_id&q`
 - `POST /api/people` `{name, note, consent:true}` → Person
 - `GET|PATCH|DELETE /api/people/{id}`; PATCH `{name?, note?}`. DELETE erases embeddings and face images; passages keep no identity.
 - `POST /api/people/{id}/register` `{name, note, consent:true}`: turn an unregistered group into a registered person
 - `POST /api/people/{id}/merge` `{into_id}`
 - `GET /api/people/{id}/faces` → `[{id, quality, created_at, url}]`; `POST` multipart `image` (exactly one face; errors `no_face`, `multiple_faces`, `low_quality`); `DELETE /api/people/{id}/faces/{face_id}`
 - `GET /api/faces/{id}.jpg`
+
+## Timeline
+- `GET /api/timeline?from&to&person_id&label_id` → `{recordings:[{id, started_at, ended_at}], motion:[{started_at, ended_at, peak}], passages:[{id, started_at, ended_at, direction, person_id|null, name|null, registered, color|null}]}`. Up to 31 days. Adjacent recordings and motion are merged to at most ~2000 intervals per list on long ranges (`id` is then the first recording). Gaps between recordings are missing footage. Filters apply to passages only.
+- `GET /api/timeline/thumb.jpg?t=`: nearest preview (320 px wide, one per 10 s), 404 when none within 30 s
 
 ## Recordings
 - `GET /api/recordings?from&to` → `[{id, started_at, ended_at, bytes, had_motion}]` oldest first, max 24 h

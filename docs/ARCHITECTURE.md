@@ -27,5 +27,7 @@ Rules
 - Store times in UTC milliseconds; show them in `camera.timezone`.
 - No path to data, models or keys is hardcoded. They come from the config file only.
 - Entry vs exit: a track first seen in the door area and leaving it is `in`; the reverse is `out`; otherwise `unknown`.
+- Passwords: Argon2id. TOTP secrets are encrypted with the same key file as embeddings; recovery codes are stored hashed. A lost second factor is reset only on the host (`cctv-server --config <file> reset-auth <user>`).
+- The burned-in timestamp is evidence: on every recorded frame, from the capture clock, never missing. If it cannot be drawn, that is an error, not a silent skip.
 - A passage without a usable face is still logged.
 - Unregistered faces are grouped as temporary people ("미등록 #n") and their embeddings erased after `unknown_face_ttl_hours`. Registering one requires recording consent.
