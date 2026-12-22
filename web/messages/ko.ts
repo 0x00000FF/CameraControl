@@ -471,7 +471,7 @@ export const ko = {
   gap_offline: '녹화 중단: 카메라 또는 서버가 꺼져 있었음',
   gap_missing: '녹화 누락',
   gap_idle: '동작 없음: 녹화하지 않음',
-  gap_person: '사람이 있음, 움직임 없음',
+  gap_person: '사람 있음 (움직임 없음)',
   live_now: '실시간',
   timeline: '타임라인',
   timeline_keys: '좌우 화살표로 시각 이동, 위아래로 확대와 축소, 페이지 키로 화면 이동, G로 시각 입력',

@@ -472,7 +472,7 @@ export const ja: Record<MessageKey, string> = {
   gap_offline: '録画中断: カメラまたはサーバーが停止していました',
   gap_missing: '録画の欠落',
   gap_idle: '動きなし: 録画していません',
-  gap_person: '人がいるが動きなし',
+  gap_person: '人物あり（動きなし）',
   live_now: 'リアルタイム',
   timeline: 'タイムライン',
   timeline_keys: '左右の矢印で時刻移動、上下で拡大・縮小、ページキーで画面移動、Gで時刻入力',
