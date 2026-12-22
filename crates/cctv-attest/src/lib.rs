@@ -7,6 +7,8 @@
 mod hash;
 mod http;
 mod reason;
+mod rfc3161;
+mod roots;
 mod types;
 
 pub use hash::hash_file;
