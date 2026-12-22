@@ -14,6 +14,8 @@ const OTHER_PERSON: f32 = 0.25;
 /// Such faces count when they look alike, and when there are enough.
 const ALIKE: f32 = 0.4;
 const STRANGE_FACES: usize = 2;
+/// Quality a face needs to speak against the others of its track.
+const CLEAR: f32 = 0.6;
 /// Looks at each end of a track that decide where it was: so many at least,
 /// and all within this time.
 const MIN_ENDS: usize = 3;
@@ -293,6 +295,10 @@ impl Person {
             self.strange.clear();
             self.agreed_at = now;
             self.faces.push(face);
+            return None;
+        }
+        // Faces from the side or in blur look like anybody.
+        if face.quality < CLEAR {
             return None;
         }
         self.strange

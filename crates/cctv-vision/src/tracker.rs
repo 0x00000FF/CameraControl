@@ -13,6 +13,8 @@ const STRONG: f32 = 0.5;
 const FRESH: f64 = 0.35;
 /// Colour likeness (0..1) below which a lost track is not revived.
 const REVIVE_LIKENESS: f32 = 0.9;
+/// Somebody missed for so long who shows up in the same place has stayed there.
+const STAYED: f64 = 1.0;
 /// Colour likeness below which an overlapping box is somebody else.
 const SAME_LIKENESS: f32 = 0.45;
 pub const MAX_TRACKS: usize = 16;
@@ -191,11 +193,13 @@ impl Tracker {
             let apart = (at.cx() - d.rect.cx()).hypot(at.cy() - d.rect.cy()) / size;
             let reach = 0.2 + 0.3 * (now - t.last_seen) as f32;
             let ratio = d.rect.area() / at.area().max(1.0);
-            (d.score >= STRONG
-                && like >= REVIVE_LIKENESS
-                && apart <= reach.min(1.2)
-                && (0.3..3.3).contains(&ratio))
-            .then_some(apart + 1.0 - like)
+            // Missed for a moment by the detector, or gone behind something.
+            let stayed = now - t.last_seen <= STAYED
+                && t.rect.iou(&d.rect).max(at.iou(&d.rect)) >= 0.4
+                && like >= 0.6;
+            let moved = like >= REVIVE_LIKENESS && apart <= reach.min(1.2);
+            (d.score >= STRONG && (stayed || moved) && (0.3..3.3).contains(&ratio))
+                .then_some(apart + 1.0 - like)
         });
 
         for (i, t) in self.tracks.iter_mut().enumerate() {
