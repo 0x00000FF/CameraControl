@@ -589,4 +589,30 @@ mod tests {
         assert_eq!(c["server"]["allowed_origins"].as_array().unwrap().len(), 2);
         assert!(c.to_string().contains("# mine"));
     }
+
+    /// What `healthy` asks must be what HAProxy listens at, with TLS.
+    #[test]
+    fn front_is_where_haproxy_listens() {
+        let compose = include_str!("../../../compose.yaml");
+        let after = |text: &'static str, key: &str| {
+            let rest = text.split_once(key).unwrap_or_else(|| panic!("no {key}")).1;
+            rest.lines().next().unwrap().trim()
+        };
+        let front = after(compose, "\"--front\", \"").split('"').next().unwrap();
+        let port = front.rsplit(':').next().unwrap();
+        let listens: Vec<_> = after(compose, "CCTV_HTTPS:").split(',').collect();
+        assert_eq!(listens, [format!("0.0.0.0:{port}"), format!(":::{port}")]);
+        let api = after(compose, "\"--api-port\", \"").split('"').next();
+        assert_eq!(after(compose, "CCTV_API: 127.0.0.1:"), api.unwrap());
+
+        let haproxy = include_str!("../../../deploy/haproxy.cfg");
+        let console = haproxy.split_once("\nfrontend cctv\n").unwrap().1;
+        assert!(after(console, "bind \"${CCTV_HTTPS}\"").contains("ssl crt"));
+
+        let front = include_str!("../../../deploy/systemd/cctv-installer.service.in");
+        assert!(front.contains("--front 127.0.0.1:@HTTPS_PORT@"));
+        let script = include_str!("../../../deploy/systemd/install.sh");
+        assert!(script.contains("s|@HTTPS@|$(addresses \"$https_port\")|"));
+        assert!(script.contains("s|@HTTPS_PORT@|$https_port|"));
+    }
 }
