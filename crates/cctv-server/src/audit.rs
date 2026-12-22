@@ -69,6 +69,9 @@ mod tests {
             read(std::path::Path::new(&format!("{}{d}", env!("CARGO_MANIFEST_DIR"))), &mut all);
         }
         let mut used = BTreeSet::new();
+        // rustfmt may break a call after "(" or ","; read it as one line.
+        let all: Vec<String> =
+            all.iter().map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ").replace("( ", "(")).collect();
         for text in &all {
             for (mark, skip) in [("action: \"", 0), (".audit(&u, ", 0), (".audit(u, ", 0), (".audit_as(", 2)] {
                 for (at, _) in text.match_indices(mark) {
