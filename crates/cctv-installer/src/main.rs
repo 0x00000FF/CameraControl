@@ -74,7 +74,9 @@ fn parse() -> Result<Args> {
             "--root" => a.host.root = value()?.into(),
             "--repo" => a.host.repo = value()?.into(),
             "--front" => a.host.front = value()?.parse().context("--front must be address:port")?,
-            "--api-port" => a.host.api_port = value()?.parse().context("--api-port must be a number")?,
+            "--api-port" => {
+                a.host.api_port = value()?.parse().context("--api-port must be a number")?
+            }
             "--allow-volatile" => a.host.allow_volatile = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -99,7 +101,10 @@ async fn main() {
 async fn start() -> Result<()> {
     let mut args = parse()?;
     // The password passes through this process; keep it out of core dumps.
-    let none = rustix::process::Rlimit { current: Some(0), maximum: Some(0) };
+    let none = rustix::process::Rlimit {
+        current: Some(0),
+        maximum: Some(0),
+    };
     let _ = rustix::process::setrlimit(rustix::process::Resource::Core, none);
 
     if args.host.kind == Kind::Compose {
@@ -120,7 +125,8 @@ async fn start() -> Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let _ = std::fs::remove_file(&args.socket);
-    let listener = UnixListener::bind(&args.socket).with_context(|| format!("listening on {}", args.socket.display()))?;
+    let listener = UnixListener::bind(&args.socket)
+        .with_context(|| format!("listening on {}", args.socket.display()))?;
     // HAProxy runs as another user. The directory is shared with nobody else.
     std::fs::set_permissions(&args.socket, std::fs::Permissions::from_mode(0o666))?;
 
@@ -129,7 +135,9 @@ async fn start() -> Result<()> {
             "\n  Open http://localhost:{} and enter the installation token\n  웹 브라우저에서 열고 설치 토큰을 입력하세요 / ブラウザーで開き、トークンを入力してください\n\n      {t}\n",
             wizard.host.front.port()
         ),
-        None => println!("Continuing; the installation token printed at the first start stays valid."),
+        None => {
+            println!("Continuing; the installation token printed at the first start stays valid.")
+        }
     }
 
     let router = server::router(wizard.clone());

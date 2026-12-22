@@ -177,7 +177,10 @@ impl Wizard {
     pub fn open(host: Host, dir: &Path) -> Result<(Arc<Self>, Option<String>)> {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         let file = dir.join("state.json");
-        let mut saved: Saved = fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut saved: Saved = fs::read(&file)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         let mut fresh = None;
         if saved.token.is_empty() {
             let t = token::new_token()?;
@@ -221,7 +224,12 @@ impl Wizard {
         let mut s = lock(&self.saved);
         s.progress = self.runner.progress();
         let new = self.file.with_extension("new");
-        let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&new)?;
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&new)?;
         f.write_all(&serde_json::to_vec(&*s)?)?;
         f.sync_all()?;
         fs::rename(&new, &self.file).context("saving the state")
@@ -246,14 +254,19 @@ impl Wizard {
             }
         }
         let session = token::new_session()?;
-        lock(&self.saved).sessions.push((token::hash(&session), now_ms() + SESSION));
+        lock(&self.saved)
+            .sessions
+            .push((token::hash(&session), now_ms() + SESSION));
         self.save()?;
         Ok(Some(session))
     }
 
     pub fn is_signed_in(&self, session: &str) -> bool {
         let h = token::hash(session);
-        lock(&self.saved).sessions.iter().any(|(s, until)| *s == h && *until > now_ms())
+        lock(&self.saved)
+            .sessions
+            .iter()
+            .any(|(s, until)| *s == h && *until > now_ms())
     }
 
     pub fn choices(&self) -> Choices {
@@ -282,7 +295,9 @@ impl Wizard {
         let settled = self.runner.is_done("admin");
         let secrets = lock(&self.secrets);
         let needs_password = !settled && secrets.password.is_none();
-        let needs_key = !settled && secrets.old_key.is_none() && record.as_ref().is_some_and(|r| r.needs_key && !r.installed);
+        let needs_key = !settled
+            && secrets.old_key.is_none()
+            && record.as_ref().is_some_and(|r| r.needs_key && !r.installed);
         drop(secrets);
         json!({
             "version": env!("CARGO_PKG_VERSION"),
@@ -319,7 +334,11 @@ impl Wizard {
 
     pub fn check(&self, used: Use, path: &Path) -> Result<Report, Problem> {
         let c = self.choices();
-        let other = if used == Use::Database { c.data_dir.as_deref() } else { None };
+        let other = if used == Use::Database {
+            c.data_dir.as_deref()
+        } else {
+            None
+        };
         let reuse = c.existing.then(|| c.source.unwrap_or(Source::Footage));
         let mut r = paths::check(&self.host, used, path, other, reuse)?;
         if let Some(b) = self.begun() {
@@ -354,16 +373,24 @@ impl Wizard {
         }
         // From there on the database names the data directory and its owner.
         if self.runner.is_done("admin") {
-            return Err(problem("settled", "the administrator and the directories are set already"));
+            return Err(problem(
+                "settled",
+                "the administrator and the directories are set already",
+            ));
         }
         {
             let mut s = lock(&self.saved);
             let now = &mut s.choices;
             if let Some(e) = c.existing.filter(|e| *e != now.existing) {
-                *now = Choices { existing: e, licensed: now.licensed, ..Default::default() };
+                *now = Choices {
+                    existing: e,
+                    licensed: now.licensed,
+                    ..Default::default()
+                };
             }
             if let Some(source) = c.source.filter(|x| Some(*x) != now.source) {
-                (now.source, now.database_dir, now.backup, now.drop_encrypted) = (Some(source), None, None, false);
+                (now.source, now.database_dir, now.backup, now.drop_encrypted) =
+                    (Some(source), None, None, false);
             }
             if let Some(b) = c.backup {
                 if b.contains('/') || b.starts_with('.') || b.chars().any(char::is_control) {
@@ -379,7 +406,9 @@ impl Wizard {
         if let Some(d) = data {
             let mut s = lock(&self.saved);
             // Judged again on its own step.
-            s.choices.database_dir.take_if(|db| db.starts_with(&d) || d.starts_with(db));
+            s.choices
+                .database_dir
+                .take_if(|db| db.starts_with(&d) || d.starts_with(db));
             if s.choices.data_dir.as_ref() != Some(&d) {
                 (s.choices.source, s.choices.backup) = (None, None);
             }
@@ -406,20 +435,32 @@ impl Wizard {
         let c = self.choices();
         let missing = |what| problem("incomplete", format!("the {what} is not chosen yet"));
         // Before a source is chosen, a look at the files tells which there are.
-        let (data_dir, source) = (c.data_dir.ok_or_else(|| missing("data directory"))?, c.source.unwrap_or(Source::Footage));
+        let (data_dir, source) = (
+            c.data_dir.ok_or_else(|| missing("data directory"))?,
+            c.source.unwrap_or(Source::Footage),
+        );
         match source {
-            Source::Database if c.database_dir.is_none() => return Err(missing("database directory")),
+            Source::Database if c.database_dir.is_none() => {
+                return Err(missing("database directory"));
+            }
             Source::Backup if c.backup.is_none() => return Err(missing("backup")),
             _ => {}
         }
         let database_dir = c.database_dir.filter(|_| source == Source::Database);
-        Ok(Subject { data_dir, source, database_dir, backup: c.backup.filter(|_| source == Source::Backup) })
+        Ok(Subject {
+            data_dir,
+            source,
+            database_dir,
+            backup: c.backup.filter(|_| source == Source::Backup),
+        })
     }
 
     /// Looks into the chosen source, and checks a recovery key against it.
     pub fn inspect(self: &Arc<Self>, key: Option<Zeroizing<String>>) -> Result<(), Problem> {
         let subject = self.subject()?;
-        if self.runner.progress().state == State::Running || !self.inspector.begin(existing::steps(self.host.kind), true) {
+        if self.runner.progress().state == State::Running
+            || !self.inspector.begin(existing::steps(self.host.kind), true)
+        {
             return Err(problem("running", "already at work"));
         }
         if let Some(k) = &key {
@@ -445,7 +486,9 @@ impl Wizard {
     /// Progress of the inspection, and its result if it fits what is chosen.
     pub fn inspection(&self) -> Value {
         let subject = self.subject().ok();
-        let looked = lock(&self.inspected).clone().filter(|(s, _)| Some(s) == subject.as_ref());
+        let looked = lock(&self.inspected)
+            .clone()
+            .filter(|(s, _)| Some(s) == subject.as_ref());
         let (current, found) = (looked.is_some(), looked.and_then(|(_, v)| v));
         let last = self.inspector.log_after(0).pop().map(|l| l.text);
         json!({ "progress": self.inspector.progress(), "last": last, "current": current, "found": found, "key_ok": lock(&self.secrets).old_key.is_some() })
@@ -454,11 +497,16 @@ impl Wizard {
     /// What must be true before existing data is touched.
     fn reusable(&self, c: &Choices) -> Result<bool, Problem> {
         if c.source.is_none() {
-            return Err(problem("incomplete", "the source of the database is not chosen yet").with("step", "database"));
+            return Err(
+                problem("incomplete", "the source of the database is not chosen yet")
+                    .with("step", "database"),
+            );
         }
         let subject = self.subject()?;
         let looked = lock(&self.inspected).clone().filter(|(s, _)| *s == subject);
-        let found = looked.and_then(|(_, v)| v).ok_or_else(|| problem("not_inspected", "the source is not inspected yet"))?;
+        let found = looked
+            .and_then(|(_, v)| v)
+            .ok_or_else(|| problem("not_inspected", "the source is not inspected yet"))?;
         if subject.source == Source::Footage {
             return Ok(false);
         }
@@ -467,10 +515,16 @@ impl Wizard {
             return Err(problem("database_empty", "the database is empty"));
         }
         if !db.is_object() {
-            return Err(problem("database_damaged", "the source holds no usable database"));
+            return Err(problem(
+                "database_damaged",
+                "the source holds no usable database",
+            ));
         }
         if db["newer"] == true {
-            return Err(problem("database_newer", "made by a newer version of this program"));
+            return Err(problem(
+                "database_newer",
+                "made by a newer version of this program",
+            ));
         }
         let encrypted = db["encrypted"] == true;
         if encrypted && !c.drop_encrypted && lock(&self.secrets).old_key.is_none() {
@@ -481,7 +535,9 @@ impl Wizard {
 
     fn plan(&self, origin: Option<&str>, again: bool) -> Result<Record, Problem> {
         let c = self.choices();
-        let missing = |step: &str| problem("incomplete", format!("{step} is not chosen yet")).with("step", step);
+        let missing = |step: &str| {
+            problem("incomplete", format!("{step} is not chosen yet")).with("step", step)
+        };
         if !c.licensed {
             return Err(problem("not_licensed", "the licence is not accepted"));
         }
@@ -491,28 +547,44 @@ impl Wizard {
             Some(b) if again => b.needs_key,
             _ => self.reusable(&c)?,
         };
-        let data = self.check(Use::Data, c.data_dir.as_deref().ok_or_else(|| missing("data"))?)?;
+        let data = self.check(
+            Use::Data,
+            c.data_dir.as_deref().ok_or_else(|| missing("data"))?,
+        )?;
         if let Some(p) = data.problems.into_iter().next() {
             return Err(p);
         }
         let data_dir = data.path;
-        let database_dir = self.accept(Use::Database, c.database_dir.as_deref().ok_or_else(|| missing("database"))?)?;
+        let database_dir = self.accept(
+            Use::Database,
+            c.database_dir
+                .as_deref()
+                .ok_or_else(|| missing("database"))?,
+        )?;
         let username = c.username.ok_or_else(|| missing("admin"))?;
         let api_port = match &before {
             Some(b) => b.api_port,
-            None => checks::free_port(self.host.api_port).ok_or_else(|| problem("port_in_use", "no free port"))?,
+            None => checks::free_port(self.host.api_port)
+                .ok_or_else(|| problem("port_in_use", "no free port"))?,
         };
         // Only the directory this very run began to fill may be emptied.
         let same = before.as_ref().filter(|b| b.database_dir == database_dir);
-        let (mut restoring, mut restored) = same.map_or((false, false), |b| (b.restoring, b.restored));
+        let (mut restoring, mut restored) =
+            same.map_or((false, false), |b| (b.restoring, b.restored));
         if restored && same.is_some_and(|b| b.source != c.source || b.backup != c.backup) {
             // It holds another backup than the one wanted now.
             (restoring, restored) = (true, false);
         }
-        let kept_url = before.as_ref().filter(|_| again).map(|b| b.public_url.clone());
+        let kept_url = before
+            .as_ref()
+            .filter(|_| again)
+            .map(|b| b.public_url.clone());
         let mut mounts = before.map(|b| b.mounts).unwrap_or_default();
         mounts.retain(|m| self.host.inside(m).is_dir());
-        if self.host.kind == Kind::Compose && !compose::is_mounted(&data_dir) && !mounts.contains(&data_dir) {
+        if self.host.kind == Kind::Compose
+            && !compose::is_mounted(&data_dir)
+            && !mounts.contains(&data_dir)
+        {
             mounts.push(data_dir.clone());
         }
         // A retry may come from another address than the configuration has.
@@ -522,7 +594,12 @@ impl Wizard {
             match data.owner {
                 Some(_) => user = existing::owner(&self.host, &data_dir).unwrap_or(user),
                 None if c.change_owner => {}
-                None => return Err(problem("change_owner", "the owner of the old files must change")),
+                None => {
+                    return Err(problem(
+                        "change_owner",
+                        "the owner of the old files must change",
+                    ));
+                }
             }
         }
         Ok(Record {
@@ -547,8 +624,15 @@ impl Wizard {
         })
     }
 
-    pub fn run(self: &Arc<Self>, given: Given, again: bool, origin: Option<&str>) -> Result<(), Problem> {
-        if self.runner.progress().state == State::Running || self.inspector.progress().state == State::Running {
+    pub fn run(
+        self: &Arc<Self>,
+        given: Given,
+        again: bool,
+        origin: Option<&str>,
+    ) -> Result<(), Problem> {
+        if self.runner.progress().state == State::Running
+            || self.inspector.progress().state == State::Running
+        {
             return Err(problem("running", "the installation is running"));
         }
         let mut record = self.plan(origin, again)?;
@@ -566,9 +650,13 @@ impl Wizard {
         }
         if let Some(p) = given.password {
             // An old password is right or wrong, never too short.
-            let old = matches!(record.source, Some(Source::Database | Source::Backup)) && !record.reset_password;
+            let old = matches!(record.source, Some(Source::Database | Source::Backup))
+                && !record.reset_password;
             if !old && !PASSWORD.contains(&p.chars().count()) {
-                return Err(problem("weak_password", "the password needs at least 10 characters").with("min", *PASSWORD.start()));
+                return Err(
+                    problem("weak_password", "the password needs at least 10 characters")
+                        .with("min", *PASSWORD.start()),
+                );
             }
             lock(&self.secrets).password = Some(p);
         }
@@ -583,7 +671,10 @@ impl Wizard {
             Kind::Systemd => systemd::ACTIONS.to_vec(),
         };
         if record.source == Some(Source::Backup) {
-            ids.insert(ids.iter().position(|i| *i == "admin").unwrap_or(0), "restore");
+            ids.insert(
+                ids.iter().position(|i| *i == "admin").unwrap_or(0),
+                "restore",
+            );
         }
         if !self.runner.begin(&ids, again) {
             return Err(problem("running", "the installation is running"));
@@ -641,7 +732,13 @@ impl Wizard {
 
     /// Fills the new database from the chosen backup. `file` makes the command
     /// for it; `empty` makes a half-filled database new again.
-    pub async fn restore(&self, id: &str, r: &Record, empty: Command, file: impl Fn(&str) -> Command) -> Result<(), Problem> {
+    pub async fn restore(
+        &self,
+        id: &str,
+        r: &Record,
+        empty: Command,
+        file: impl Fn(&str) -> Command,
+    ) -> Result<(), Problem> {
         if r.restored {
             return Ok(());
         }
@@ -651,22 +748,32 @@ impl Wizard {
         let mut r = r.clone();
         r.restoring = true;
         r.write(&self.host)?;
-        let backup = r.data_dir.join("backup").join(r.backup.as_deref().unwrap_or_default());
-        self.runner.ask(id, file(&backup.to_string_lossy()), None).await?;
+        let backup = r
+            .data_dir
+            .join("backup")
+            .join(r.backup.as_deref().unwrap_or_default());
+        self.runner
+            .ask(id, file(&backup.to_string_lossy()), None)
+            .await?;
         (r.restoring, r.restored) = (false, true);
         Ok(r.write(&self.host)?)
     }
 
     /// Which subcommand of cctv-server sets up the administrator.
     pub fn admin_command(r: &Record) -> &'static str {
-        if matches!(r.source, Some(Source::Database | Source::Backup)) { "adopt" } else { "provision" }
+        if matches!(r.source, Some(Source::Database | Source::Backup)) {
+            "adopt"
+        } else {
+            "provision"
+        }
     }
 
     /// Creates or takes over the administrator with the given command, which
     /// reads its orders from stdin.
     pub async fn provision(&self, id: &str, command: Command, r: &Record) -> Result<(), Problem> {
         let password = lock(&self.secrets).password.clone();
-        let password = password.ok_or_else(|| problem("password_needed", "the password is needed"))?;
+        let password =
+            password.ok_or_else(|| problem("password_needed", "the password is needed"))?;
         #[derive(Serialize)]
         struct Admin<'a> {
             username: &'a str,
@@ -693,7 +800,11 @@ impl Wizard {
         }
         let old_key = lock(&self.secrets).old_key.clone();
         let adopt = Self::admin_command(r) == "adopt";
-        let admin = Admin { username: &r.username, password: &password, reset: adopt.then_some(r.reset_password) };
+        let admin = Admin {
+            username: &r.username,
+            password: &password,
+            reset: adopt.then_some(r.reset_password),
+        };
         let order = if adopt {
             Order::Adopt {
                 data_dir: &r.data_dir,
@@ -702,16 +813,33 @@ impl Wizard {
                 administrator: admin,
             }
         } else {
-            Order::Provision { admin, data_dir: &r.data_dir }
+            Order::Provision {
+                admin,
+                data_dir: &r.data_dir,
+            }
         };
-        let order = Zeroizing::new(serde_json::to_vec(&order).context("writing JSON").map_err(Problem::from)?);
+        let order = Zeroizing::new(
+            serde_json::to_vec(&order)
+                .context("writing JSON")
+                .map_err(Problem::from)?,
+        );
         match self.runner.ask(id, command, Some(order)).await {
             Ok(answer) => {
                 if let Some(n) = answer["damaged"].as_u64().filter(|n| *n > 0) {
-                    self.runner.note(id, problem("values_damaged", "some protected values do not decrypt").with("count", n));
+                    self.runner.note(
+                        id,
+                        problem("values_damaged", "some protected values do not decrypt")
+                            .with("count", n),
+                    );
                 }
                 if answer["unfit"].as_object().is_some_and(|u| !u.is_empty()) {
-                    self.runner.note(id, problem("settings_unfit", "camera or encoder settings do not fit this host"));
+                    self.runner.note(
+                        id,
+                        problem(
+                            "settings_unfit",
+                            "camera or encoder settings do not fit this host",
+                        ),
+                    );
                 }
                 if let Some(k) = answer["recovery_key"].as_str() {
                     let key = Zeroizing::new(k.to_owned());
@@ -722,14 +850,19 @@ impl Wizard {
             }
             // Created by an earlier attempt, or with an earlier database.
             Err(e) if e.code == "already_set_up" => {
-                self.runner.note(id, problem("admin_kept", "an administrator exists and stays as it is"));
+                self.runner.note(
+                    id,
+                    problem("admin_kept", "an administrator exists and stays as it is"),
+                );
             }
             Err(e) => {
                 // Asked for again at the next attempt.
                 let mut s = lock(&self.secrets);
                 match e.code.as_str() {
                     "invalid_credentials" | "weak_password" => s.password = None,
-                    "recovery_key_wrong" | "recovery_key_required" | "recovery_key_invalid" => s.old_key = None,
+                    "recovery_key_wrong" | "recovery_key_required" | "recovery_key_invalid" => {
+                        s.old_key = None
+                    }
                     _ => {}
                 }
                 return Err(e);
@@ -776,10 +909,15 @@ impl Wizard {
 
 fn address(origin: Option<&str>, port: u16) -> String {
     let is_name = |o: &&str| {
-        let name = o.strip_prefix("https://").and_then(|h| h.split(':').next()).unwrap_or("");
+        let name = o
+            .strip_prefix("https://")
+            .and_then(|h| h.split(':').next())
+            .unwrap_or("");
         name.contains('.') && name.parse::<std::net::IpAddr>().is_err() && !name.starts_with('[')
     };
-    origin.filter(is_name).map_or_else(|| format!("http://localhost:{port}"), str::to_owned)
+    origin
+        .filter(is_name)
+        .map_or_else(|| format!("http://localhost:{port}"), str::to_owned)
 }
 
 #[cfg(test)]
@@ -787,7 +925,10 @@ mod tests {
     #[test]
     fn address() {
         let a = |o| super::address(o, 8000);
-        assert_eq!(a(Some("https://cctv.tail1.ts.net")), "https://cctv.tail1.ts.net");
+        assert_eq!(
+            a(Some("https://cctv.tail1.ts.net")),
+            "https://cctv.tail1.ts.net"
+        );
         for o in [
             None,
             Some("http://cctv.tail1.ts.net"),

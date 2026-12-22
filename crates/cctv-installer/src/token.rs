@@ -20,12 +20,22 @@ pub fn hash(s: &str) -> String {
 /// 128 bits in groups of four.
 pub fn new_token() -> Result<String> {
     let hex = HEXLOWER.encode(&random::<16>()?);
-    Ok(hex.as_bytes().chunks(4).map(|c| str::from_utf8(c).expect("hex")).collect::<Vec<_>>().join("-"))
+    Ok(hex
+        .as_bytes()
+        .chunks(4)
+        .map(|c| str::from_utf8(c).expect("hex"))
+        .collect::<Vec<_>>()
+        .join("-"))
 }
 
 /// What a person typed or pasted, without groups, blanks and capitals.
 pub fn normal(typed: &str) -> String {
-    typed.chars().filter(|c| !c.is_whitespace() && *c != '-').flat_map(char::to_lowercase).take(100).collect()
+    typed
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .flat_map(char::to_lowercase)
+        .take(100)
+        .collect()
 }
 
 pub fn new_session() -> Result<String> {
@@ -52,7 +62,8 @@ impl Throttle {
     }
 
     fn attempt_at(&mut self, who: &str, now: Instant) -> Result<(), Duration> {
-        self.0.retain(|_, (_, last)| now.duration_since(*last) < Duration::from_secs(900));
+        self.0
+            .retain(|_, (_, last)| now.duration_since(*last) < Duration::from_secs(900));
         if self.0.len() > 1000 {
             return Err(Duration::from_secs(60));
         }
@@ -91,7 +102,10 @@ mod tests {
         assert_eq!(t.attempt_at("a", now), Err(Duration::from_secs(2)));
         assert!(t.attempt_at("b", now).is_ok(), "others are not held up");
         assert!(t.attempt_at("a", now + Duration::from_secs(2)).is_ok());
-        assert_eq!(t.attempt_at("a", now + Duration::from_secs(2)), Err(Duration::from_secs(4)));
+        assert_eq!(
+            t.attempt_at("a", now + Duration::from_secs(2)),
+            Err(Duration::from_secs(4))
+        );
         t.success("a");
         assert!(t.attempt_at("a", now).is_ok());
         assert_eq!(Throttle::wait(500), Duration::from_secs(60));

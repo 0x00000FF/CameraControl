@@ -17,7 +17,11 @@ pub struct Problem {
 }
 
 pub fn problem(code: &str, message: impl Into<String>) -> Problem {
-    Problem { code: code.into(), params: Map::new(), message: message.into() }
+    Problem {
+        code: code.into(),
+        params: Map::new(),
+        message: message.into(),
+    }
 }
 
 impl Problem {
@@ -51,7 +55,8 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let mut r = (self.0, Json(json!({ "error": self.1 }))).into_response();
         if let Some(s) = self.2 {
-            r.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(s));
+            r.headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from(s));
         }
         r
     }

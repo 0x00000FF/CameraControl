@@ -19,7 +19,15 @@ use std::{
 };
 use tokio::process::Command;
 
-pub const ACTIONS: [&str; 7] = ["directories", "config", "images", "database", "admin", "server", "health"];
+pub const ACTIONS: [&str; 7] = [
+    "directories",
+    "config",
+    "images",
+    "database",
+    "admin",
+    "server",
+    "health",
+];
 const CONFIG: &str = "deploy/local/config.toml";
 /// Mounted whole by compose.yaml, so that disks added later appear too.
 const MOUNTED: [&str; 3] = ["/srv", "/mnt", "/media"];
@@ -43,14 +51,34 @@ pub fn compose(host: &Host, args: &[&str]) -> Command {
 pub async fn identify() -> Result<(String, String, String, PathBuf)> {
     let mounts = std::fs::read_to_string("/proc/self/mountinfo")?;
     let is_id = |s: &&str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
-    let id = mounts.lines().filter_map(|l| l.split_once("/containers/")?.1.split('/').next()).find(is_id);
+    let id = mounts
+        .lines()
+        .filter_map(|l| l.split_once("/containers/")?.1.split('/').next())
+        .find(is_id);
     let id = id.context("not running in a Docker container")?.to_owned();
-    let out = docker(&["container", "inspect", &id]).output().await.context("running docker")?;
-    ensure!(out.status.success(), "asking Docker: {}", String::from_utf8_lossy(&out.stderr).trim());
+    let out = docker(&["container", "inspect", &id])
+        .output()
+        .await
+        .context("running docker")?;
+    ensure!(
+        out.status.success(),
+        "asking Docker: {}",
+        String::from_utf8_lossy(&out.stderr).trim()
+    );
     let v: Value = serde_json::from_slice(&out.stdout)?;
-    let label = |n: &str| v[0]["Config"]["Labels"][n].as_str().map(str::to_owned).with_context(|| format!("no label {n}"));
+    let label = |n: &str| {
+        v[0]["Config"]["Labels"][n]
+            .as_str()
+            .map(str::to_owned)
+            .with_context(|| format!("no label {n}"))
+    };
     let image = v[0]["Image"].as_str().context("no image")?.to_owned();
-    Ok((id, image, label("com.docker.compose.project")?, label("com.docker.compose.project.working_dir")?.into()))
+    Ok((
+        id,
+        image,
+        label("com.docker.compose.project")?,
+        label("com.docker.compose.project.working_dir")?.into(),
+    ))
 }
 
 /// Makes the source directory appear under its real path here, so that Compose
@@ -63,7 +91,10 @@ pub fn link_repo(host: &Host) -> Result<()> {
     std::fs::create_dir_all(host.repo.parent().context("the source directory is /")?)?;
     match std::os::unix::fs::symlink(&to, &host.repo) {
         Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-            bail!("the source directory cannot be {}; move it below another directory", host.repo.display())
+            bail!(
+                "the source directory cannot be {}; move it below another directory",
+                host.repo.display()
+            )
         }
         r => r.context("linking the source directory"),
     }
@@ -79,18 +110,24 @@ pub fn override_file(host: &Host, r: &Record, config_hash: &str) -> String {
         let (from, to) = (yaml(&from.to_string_lossy()), yaml(&to.to_string_lossy()));
         format!("      - {{ type: bind, source: {from}, target: {to}{more} }}\n")
     };
-    let mut out = String::from("# Written by the installer for this host. Read by `docker compose` by itself.\nservices:\n");
+    let mut out = String::from(
+        "# Written by the installer for this host. Read by `docker compose` by itself.\nservices:\n",
+    );
     if r.installed {
-        out += "  # Installation is over: never started again.\n  installer: { profiles: [setup] }\n";
+        out +=
+            "  # Installation is over: never started again.\n  installer: { profiles: [setup] }\n";
     }
     out += "  db:\n    profiles: !reset []\n    volumes:\n";
-    out += &bind(&r.database_dir, Path::new("/var/lib/postgresql"), ", bind: { create_host_path: false }");
+    out += &bind(
+        &r.database_dir,
+        Path::new("/var/lib/postgresql"),
+        ", bind: { create_host_path: false }",
+    );
     out += "  api:\n";
     if r.settled {
         out += "    profiles: !reset []\n";
     } else {
-        out +=
-            "    # Not started by anyone before it is safe: old footage would be deleted.\n    profiles: [after-installation]\n";
+        out += "    # Not started by anyone before it is safe: old footage would be deleted.\n    profiles: [after-installation]\n";
     }
     out += &format!("    user: \"{}:{}\"\n", r.uid, r.gid);
     let groups: Vec<_> = host.groups.iter().map(|g| format!("\"{g}\"")).collect();
@@ -105,10 +142,17 @@ pub fn override_file(host: &Host, r: &Record, config_hash: &str) -> String {
         ", read_only: true, bind: { create_host_path: false }",
     );
     for m in &r.mounts {
-        out += &bind(m, m, ", bind: { propagation: rslave, create_host_path: false }");
+        out += &bind(
+            m,
+            m,
+            ", bind: { propagation: rslave, create_host_path: false }",
+        );
     }
     if r.api_port != host.api_port {
-        out += &format!("  haproxy:\n    environment: {{ CCTV_API: \"127.0.0.1:{}\" }}\n", r.api_port);
+        out += &format!(
+            "  haproxy:\n    environment: {{ CCTV_API: \"127.0.0.1:{}\" }}\n",
+            r.api_port
+        );
     }
     out
 }
@@ -117,8 +161,12 @@ pub fn override_file(host: &Host, r: &Record, config_hash: &str) -> String {
 pub fn config_file(text: &str, r: &Record, front_port: u16) -> Result<String> {
     use toml_edit::{Array, DocumentMut, value};
     let mut doc: DocumentMut = text.parse().context("reading the configuration")?;
-    let mut roots: Vec<String> =
-        doc["storage_roots"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+    let mut roots: Vec<String> = doc["storage_roots"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect();
     for m in &r.mounts {
         let m = m.to_string_lossy().into_owned();
         if !roots.contains(&m) {
@@ -130,7 +178,12 @@ pub fn config_file(text: &str, r: &Record, front_port: u16) -> Result<String> {
     let local = format!("http://localhost:{front_port}");
     doc["server"]["public_url"] = value(r.public_url.as_str());
     let others = [local, format!("http://127.0.0.1:{front_port}")];
-    doc["server"]["allowed_origins"] = value(others.iter().filter(|o| **o != r.public_url).collect::<Array>());
+    doc["server"]["allowed_origins"] = value(
+        others
+            .iter()
+            .filter(|o| **o != r.public_url)
+            .collect::<Array>(),
+    );
     doc["server"]["secure_cookie"] = value(r.public_url.starts_with("https://"));
     Ok(doc.to_string())
 }
@@ -141,7 +194,9 @@ pub fn is_mounted(p: &Path) -> bool {
 
 /// The generated files, for this state of the installation.
 pub fn generate(host: &Host, r: &Record) -> Result<()> {
-    let template = host.read_generated("deploy/docker/config.toml").context("deploy/docker/config.toml is missing")?;
+    let template = host
+        .read_generated("deploy/docker/config.toml")
+        .context("deploy/docker/config.toml is missing")?;
     let before = host.read_generated(CONFIG);
     let config = config_file(before.as_deref().unwrap_or(&template), r, host.front.port())?;
     if before.as_ref() != Some(&config) {
@@ -158,24 +213,47 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
         "directories" => {
             if r.change_owner {
                 let n = existing::change_owner(&w.host, &r.data_dir, (r.uid, r.gid));
-                let n = n.map_err(|e| problem("not_writable", e.to_string()).with("path", r.data_dir.to_string_lossy()))?;
-                run.log(id, &format!("{n} files now belong to {}", host.user_name(r.uid)));
+                let n = n.map_err(|e| {
+                    problem("not_writable", e.to_string())
+                        .with("path", r.data_dir.to_string_lossy())
+                })?;
+                run.log(
+                    id,
+                    &format!("{n} files now belong to {}", host.user_name(r.uid)),
+                );
             }
             let exists = host.resolve(&r.data_dir)?.exists();
-            let give = !exists || r.source.is_none() && host.owner(&r.data_dir).is_some_and(|o| o.0 == 0 && r.uid != 0);
+            let give = !exists
+                || r.source.is_none()
+                    && host
+                        .owner(&r.data_dir)
+                        .is_some_and(|o| o.0 == 0 && r.uid != 0);
             host.make_dir(&r.data_dir, give.then_some((r.uid, r.gid)), 0o750)?;
             run.log(id, &format!("{}", r.data_dir.display()));
             let db = host.make_dir(&r.database_dir, None, 0)?;
             let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
             match rustix::fs::openat(&db, DB_MARKER, flags, Mode::from_raw_mode(0o644)) {
                 Ok(fd) => {
-                    let m = DbMarker { product: "cctv".into(), kind: "compose".into(), postgres: POSTGRES };
+                    let m = DbMarker {
+                        product: "cctv".into(),
+                        kind: "compose".into(),
+                        postgres: POSTGRES,
+                    };
                     let mut f = File::from(fd);
-                    let written = writeln!(f, "{}", serde_json::to_string(&m).unwrap_or_default()).and_then(|()| f.sync_all());
-                    written.map_err(|e| problem("not_writable", e.to_string()).with("path", r.database_dir.to_string_lossy()))?;
+                    let written = writeln!(f, "{}", serde_json::to_string(&m).unwrap_or_default())
+                        .and_then(|()| f.sync_all());
+                    written.map_err(|e| {
+                        problem("not_writable", e.to_string())
+                            .with("path", r.database_dir.to_string_lossy())
+                    })?;
                 }
-                Err(rustix::io::Errno::EXIST) => run.note(id, problem("database_kept", "the earlier database is kept")),
-                Err(e) => return Err(problem("not_writable", e.to_string()).with("path", r.database_dir.to_string_lossy())),
+                Err(rustix::io::Errno::EXIST) => {
+                    run.note(id, problem("database_kept", "the earlier database is kept"))
+                }
+                Err(e) => {
+                    return Err(problem("not_writable", e.to_string())
+                        .with("path", r.database_dir.to_string_lossy()));
+                }
             }
             run.log(id, &format!("{}", r.database_dir.display()));
             Ok(())
@@ -188,7 +266,8 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
             Ok(())
         }
         "images" => {
-            run.command(id, compose(host, &["pull", "--policy", "missing", "db"])).await?;
+            run.command(id, compose(host, &["pull", "--policy", "missing", "db"]))
+                .await?;
             run.command(id, compose(host, &["build", "api"])).await
         }
         "database" => {
@@ -205,18 +284,56 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
                 "-c",
                 "echo $(id -u postgres) $(id -g postgres)",
             ];
-            let out = docker(&ask).output().await.context("running docker").map_err(Problem::from)?;
+            let out = docker(&ask)
+                .output()
+                .await
+                .context("running docker")
+                .map_err(Problem::from)?;
             let text = String::from_utf8_lossy(&out.stdout).into_owned();
-            let ids: Vec<u32> = text.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+            let ids: Vec<u32> = text
+                .split_whitespace()
+                .filter_map(|n| n.parse().ok())
+                .collect();
             let [uid, gid] = ids[..] else {
-                return Err(problem("command_failed", String::from_utf8_lossy(&out.stderr).trim()).with("command", "docker run"));
+                return Err(problem(
+                    "command_failed",
+                    String::from_utf8_lossy(&out.stderr).trim(),
+                )
+                .with("command", "docker run"));
             };
             host.make_dir(&r.database_dir, Some((uid, gid)), 0o700)?;
-            let up = run.command(id, compose(host, &["up", "-d", "--no-build", "--wait", "--wait-timeout", "180", "db"])).await;
+            let up = run
+                .command(
+                    id,
+                    compose(
+                        host,
+                        &[
+                            "up",
+                            "-d",
+                            "--no-build",
+                            "--wait",
+                            "--wait-timeout",
+                            "180",
+                            "db",
+                        ],
+                    ),
+                )
+                .await;
             if up.is_err() {
-                let _ = run.command(id, compose(host, &["logs", "--no-log-prefix", "--tail", "40", "db"])).await;
+                let _ = run
+                    .command(
+                        id,
+                        compose(host, &["logs", "--no-log-prefix", "--tail", "40", "db"]),
+                    )
+                    .await;
             }
-            up.map_err(|e| if e.code == "command_failed" { problem("database_failed", e.message) } else { e })?;
+            up.map_err(|e| {
+                if e.code == "command_failed" {
+                    problem("database_failed", e.message)
+                } else {
+                    e
+                }
+            })?;
             if r.restoring && r.source == Some(existing::Source::Footage) {
                 // Left by a restore that was given up.
                 run.command(id, existing::recreate(host)).await?;
@@ -225,8 +342,18 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
         }
         "restore" => {
             let restore = |file: &str| {
-                let c =
-                    ["run", "--rm", "-T", "--no-deps", "api", "--config", "/etc/cctv/config.toml", "restore", "--backup", file];
+                let c = [
+                    "run",
+                    "--rm",
+                    "-T",
+                    "--no-deps",
+                    "api",
+                    "--config",
+                    "/etc/cctv/config.toml",
+                    "restore",
+                    "--backup",
+                    file,
+                ];
                 compose(host, &c)
             };
             w.restore(id, r, existing::recreate(host), restore).await
@@ -234,7 +361,16 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
         "admin" => {
             let c = compose(
                 host,
-                &["run", "--rm", "-T", "--no-deps", "api", "--config", "/etc/cctv/config.toml", Wizard::admin_command(r)],
+                &[
+                    "run",
+                    "--rm",
+                    "-T",
+                    "--no-deps",
+                    "api",
+                    "--config",
+                    "/etc/cctv/config.toml",
+                    Wizard::admin_command(r),
+                ],
             );
             w.provision(id, c, r).await?;
             let mut r = r.clone();
@@ -252,7 +388,12 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
         "health" => {
             let ok = healthy(w, Duration::from_secs(120)).await;
             if ok.is_err() {
-                let _ = run.command(id, compose(host, &["logs", "--no-log-prefix", "--tail", "40", "api"])).await;
+                let _ = run
+                    .command(
+                        id,
+                        compose(host, &["logs", "--no-log-prefix", "--tail", "40", "api"]),
+                    )
+                    .await;
             }
             ok
         }
@@ -264,7 +405,8 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
 pub async fn healthy(w: &Wizard, limit: Duration) -> Result<(), Problem> {
     let started = std::time::Instant::now();
     loop {
-        let status = tokio::time::timeout(Duration::from_secs(5), get(w.host.front, "/api/session")).await;
+        let status =
+            tokio::time::timeout(Duration::from_secs(5), get(w.host.front, "/api/session")).await;
         let what = match status {
             Ok(Ok(200)) => return Ok(()),
             Ok(Ok(s)) => format!("HTTP {s}"),
@@ -272,7 +414,11 @@ pub async fn healthy(w: &Wizard, limit: Duration) -> Result<(), Problem> {
             Err(_) => "no answer".into(),
         };
         if started.elapsed() > limit {
-            return Err(problem("no_answer", format!("http://{}/api/session: {what}", w.host.front)).with("detail", what));
+            return Err(problem(
+                "no_answer",
+                format!("http://{}/api/session: {what}", w.host.front),
+            )
+            .with("detail", what));
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
@@ -281,17 +427,28 @@ pub async fn healthy(w: &Wizard, limit: Duration) -> Result<(), Problem> {
 async fn get(at: std::net::SocketAddr, path: &str) -> std::io::Result<u16> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let mut s = tokio::net::TcpStream::connect(at).await?;
-    s.write_all(format!("GET {path} HTTP/1.1\r\nHost: localhost:{}\r\nConnection: close\r\n\r\n", at.port()).as_bytes()).await?;
+    s.write_all(
+        format!(
+            "GET {path} HTTP/1.1\r\nHost: localhost:{}\r\nConnection: close\r\n\r\n",
+            at.port()
+        )
+        .as_bytes(),
+    )
+    .await?;
     let mut head = [0; 12];
     s.read_exact(&mut head).await?;
-    let status = str::from_utf8(&head).ok().and_then(|h| h.get(9..12)?.parse().ok());
+    let status = str::from_utf8(&head)
+        .ok()
+        .and_then(|h| h.get(9..12)?.parse().ok());
     status.ok_or_else(|| std::io::Error::other("not an HTTP answer"))
 }
 
 /// Removes this container for good, and with it the access to Docker. A second
 /// container does it: nothing survives its own removal.
 pub async fn remove_self(host: &Host) -> Result<()> {
-    let Some((id, image)) = &host.container else { return Ok(()) };
+    let Some((id, image)) = &host.container else {
+        return Ok(());
+    };
     let run = [
         "run",
         "-d",
@@ -310,7 +467,11 @@ pub async fn remove_self(host: &Host) -> Result<()> {
         id,
     ];
     let out = docker(&run).output().await?;
-    ensure!(out.status.success(), "removing the installer: {}", String::from_utf8_lossy(&out.stderr).trim());
+    ensure!(
+        out.status.success(),
+        "removing the installer: {}",
+        String::from_utf8_lossy(&out.stderr).trim()
+    );
     Ok(())
 }
 
@@ -337,11 +498,31 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let (h, mut r) = (host(t.path()), record());
         let o = override_file(&h, &r, "abc");
-        assert!(o.contains(r#"source: "/home/me/my $$footage: \"1\"""#), "{o}");
-        assert!(o.contains("group_add: [\"44\", \"988\"]") && o.contains("user: \"1000:1000\"") && o.contains("Asia/Seoul"));
+        assert!(
+            o.contains(r#"source: "/home/me/my $$footage: \"1\"""#),
+            "{o}"
+        );
+        assert!(
+            o.contains("group_add: [\"44\", \"988\"]")
+                && o.contains("user: \"1000:1000\"")
+                && o.contains("Asia/Seoul")
+        );
         assert!(!o.contains("installer:") && !o.contains("haproxy"));
-        let api = |o: &str| o.split("  api:\n").nth(1).unwrap().lines().nth(1).unwrap().trim().to_owned();
-        assert_eq!(api(&o), "profiles: [after-installation]", "not before old data is taken over");
+        let api = |o: &str| {
+            o.split("  api:\n")
+                .nth(1)
+                .unwrap()
+                .lines()
+                .nth(1)
+                .unwrap()
+                .trim()
+                .to_owned()
+        };
+        assert_eq!(
+            api(&o),
+            "profiles: [after-installation]",
+            "not before old data is taken over"
+        );
         (r.settled, r.installed, r.api_port) = (true, true, 8081);
         let o = override_file(&h, &r, "abc");
         assert!(o.contains("\n  api:\n    profiles: !reset []\n"));
@@ -356,7 +537,10 @@ mod tests {
         assert_eq!(config_file(&first, &r, 8000).unwrap(), first, "repeatable");
         r.public_url = "https://cctv.tail.ts.net".into();
         let c: toml_edit::DocumentMut =
-            config_file(&first.replace("[models]", "[models] # mine"), &r, 8000).unwrap().parse().unwrap();
+            config_file(&first.replace("[models]", "[models] # mine"), &r, 8000)
+                .unwrap()
+                .parse()
+                .unwrap();
         assert_eq!(c["storage_roots"].as_array().unwrap().len(), 4);
         assert_eq!(c["server"]["secure_cookie"].as_bool(), Some(true));
         assert_eq!(c["server"]["allowed_origins"].as_array().unwrap().len(), 2);

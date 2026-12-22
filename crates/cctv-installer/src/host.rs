@@ -76,11 +76,26 @@ impl Host {
     /// Opens a directory of the host. Links are followed the way the host
     /// would follow them, not out of the mounted tree.
     pub fn open_dir(&self, path: &Path) -> Result<OwnedFd, Errno> {
-        let root = rustix::fs::openat(CWD, &self.root, OFlags::PATH | OFlags::DIRECTORY, Mode::empty())?;
+        let root = rustix::fs::openat(
+            CWD,
+            &self.root,
+            OFlags::PATH | OFlags::DIRECTORY,
+            Mode::empty(),
+        )?;
         let relative = path.strip_prefix("/").map_err(|_| Errno::INVAL)?;
-        let relative = if relative.as_os_str().is_empty() { Path::new(".") } else { relative };
+        let relative = if relative.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            relative
+        };
         let how = ResolveFlags::IN_ROOT | ResolveFlags::NO_MAGICLINKS;
-        rustix::fs::openat2(root, relative, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty(), how)
+        rustix::fs::openat2(
+            root,
+            relative,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+            how,
+        )
     }
 
     fn real(&self, fd: &impl AsRawFd) -> Option<PathBuf> {
@@ -92,7 +107,10 @@ impl Host {
         let text = path.to_str().unwrap_or_default();
         let plain = path.is_absolute() && text.len() <= 1000 && !text.chars().any(char::is_control);
         if !plain || path.components().any(|c| matches!(c, Component::ParentDir)) {
-            return Err(problem("invalid_path", "the path must be absolute and without .."));
+            return Err(problem(
+                "invalid_path",
+                "the path must be absolute and without ..",
+            ));
         }
         // Drops doubled and trailing slashes.
         let path: PathBuf = path.components().collect();
@@ -100,17 +118,34 @@ impl Host {
             let missing = path.strip_prefix(at).expect("an ancestor");
             match self.open_dir(at) {
                 Ok(fd) => {
-                    let existing = self.real(&fd).ok_or_else(|| problem("no_access", "the path cannot be resolved"))?;
+                    let existing = self
+                        .real(&fd)
+                        .ok_or_else(|| problem("no_access", "the path cannot be resolved"))?;
                     if let Some(next) = missing.components().next()
                         && fs::symlink_metadata(self.inside(&existing).join(next)).is_ok()
                     {
-                        return Err(problem("broken_link", format!("{} is a link that leads nowhere", at.join(next).display())));
+                        return Err(problem(
+                            "broken_link",
+                            format!("{} is a link that leads nowhere", at.join(next).display()),
+                        ));
                     }
-                    let whole = if missing.as_os_str().is_empty() { existing.clone() } else { existing.join(missing) };
-                    return Ok(Resolved { path: whole, existing });
+                    let whole = if missing.as_os_str().is_empty() {
+                        existing.clone()
+                    } else {
+                        existing.join(missing)
+                    };
+                    return Ok(Resolved {
+                        path: whole,
+                        existing,
+                    });
                 }
                 Err(Errno::NOENT) => {}
-                Err(Errno::NOTDIR) => return Err(problem("not_directory", format!("{} is not a directory", at.display()))),
+                Err(Errno::NOTDIR) => {
+                    return Err(problem(
+                        "not_directory",
+                        format!("{} is not a directory", at.display()),
+                    ));
+                }
                 Err(e) => return Err(problem("no_access", format!("{}: {e}", at.display()))),
             }
         }
@@ -120,24 +155,45 @@ impl Host {
     /// Whether a file can be written in this directory, leaving no trace.
     /// `user` tests as the user the server will run as.
     pub fn can_write(&self, dir: &Path, user: Option<(u32, u32)>) -> bool {
-        let Ok(fd) = self.open_dir(dir) else { return false };
-        let Some((uid, gid)) = user else { return write_test(&fd).is_ok() };
+        let Ok(fd) = self.open_dir(dir) else {
+            return false;
+        };
+        let Some((uid, gid)) = user else {
+            return write_test(&fd).is_ok();
+        };
         // The directory is handed over as stdin: its parents may be closed to
         // that user, which does not matter once it is mounted.
-        let Ok(me) = std::env::current_exe() else { return false };
+        let Ok(me) = std::env::current_exe() else {
+            return false;
+        };
         let mut c = Command::new(me);
-        c.arg("write-test").uid(uid).gid(gid).stdin(Stdio::from(fd)).stdout(Stdio::null()).stderr(Stdio::null());
+        c.arg("write-test")
+            .uid(uid)
+            .gid(gid)
+            .stdin(Stdio::from(fd))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         c.status().is_ok_and(|s| s.success())
     }
 
     /// Makes a directory and what is missing above it, and gives only the
     /// directory itself to `owner`. An existing one keeps its contents as they
     /// are.
-    pub fn make_dir(&self, path: &Path, owner: Option<(u32, u32)>, mode: u32) -> Result<OwnedFd, Problem> {
+    pub fn make_dir(
+        &self,
+        path: &Path,
+        owner: Option<(u32, u32)>,
+        mode: u32,
+    ) -> Result<OwnedFd, Problem> {
         let r = self.resolve(path)?;
         let failed = |e: Errno| {
-            let code = if e == Errno::NOSPC { "disk_full" } else { "not_writable" };
-            problem(code, format!("{}: {e}", r.path.display())).with("path", r.path.to_string_lossy())
+            let code = if e == Errno::NOSPC {
+                "disk_full"
+            } else {
+                "not_writable"
+            };
+            problem(code, format!("{}: {e}", r.path.display()))
+                .with("path", r.path.to_string_lossy())
         };
         let mut at = self.open_dir(&r.existing).map_err(failed)?;
         for name in r.path.strip_prefix(&r.existing).expect("a parent") {
@@ -161,7 +217,9 @@ impl Host {
     pub fn write_generated(&self, name: &str, text: &str) -> Result<()> {
         let path = self.inside(&self.repo).join(name);
         let dir = path.parent().context("no directory")?;
-        let owner = self.owner(&self.repo).context("reading the source directory's owner")?;
+        let owner = self
+            .owner(&self.repo)
+            .context("reading the source directory's owner")?;
         if !dir.is_dir() {
             fs::create_dir(dir).with_context(|| format!("creating {}", dir.display()))?;
             std::os::unix::fs::chown(dir, Some(owner.0), Some(owner.1))?;
@@ -179,7 +237,9 @@ impl Host {
     }
 
     pub fn owner(&self, path: &Path) -> Option<(u32, u32)> {
-        fs::metadata(self.inside(path)).ok().map(|m| (m.uid(), m.gid()))
+        fs::metadata(self.inside(path))
+            .ok()
+            .map(|m| (m.uid(), m.gid()))
     }
 
     fn etc(&self, file: &str) -> String {
@@ -207,10 +267,16 @@ impl Host {
 
     fn zone(&self) -> String {
         let link = fs::read_link(self.inside(Path::new("/etc/localtime"))).ok();
-        let zone = link.as_ref().and_then(|l| Some(l.to_str()?.split_once("zoneinfo/")?.1.to_owned()));
+        let zone = link
+            .as_ref()
+            .and_then(|l| Some(l.to_str()?.split_once("zoneinfo/")?.1.to_owned()));
         let zone = zone.unwrap_or_else(|| self.etc("timezone").trim().to_owned());
         let plain = |c: char| c.is_ascii_alphanumeric() || "/_+-".contains(c);
-        if zone.is_empty() || !zone.chars().all(plain) { "UTC".into() } else { zone }
+        if zone.is_empty() || !zone.chars().all(plain) {
+            "UTC".into()
+        } else {
+            zone
+        }
     }
 
     /// From the device files if they are there, and by name in case the camera
@@ -218,9 +284,18 @@ impl Host {
     fn device_groups(&self) -> Vec<u32> {
         let mut out: Vec<u32> = vec![];
         for (dir, prefix) in [("/dev", "video"), ("/dev/dri", "renderD")] {
-            for e in fs::read_dir(self.inside(Path::new(dir))).into_iter().flatten().flatten() {
+            for e in fs::read_dir(self.inside(Path::new(dir)))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
                 let device = e.file_name().to_string_lossy().starts_with(prefix);
-                out.extend(e.metadata().ok().filter(|m| device && m.file_type().is_char_device()).map(|m| m.gid()));
+                out.extend(
+                    e.metadata()
+                        .ok()
+                        .filter(|m| device && m.file_type().is_char_device())
+                        .map(|m| m.gid()),
+                );
             }
         }
         for l in self.etc("group").lines() {
@@ -241,8 +316,14 @@ impl Host {
             let there = self.inside(&self.repo).join("compose.yaml").is_file();
             ensure!(there, "{} is not the source directory", self.repo.display());
             // Never root: the owner of the source directory, who started this.
-            let owner = self.owner(&self.repo).context("reading the source directory's owner")?;
-            let (uid, gid) = if owner.0 == 0 { (NOBODY_IN_PARTICULAR, NOBODY_IN_PARTICULAR) } else { owner };
+            let owner = self
+                .owner(&self.repo)
+                .context("reading the source directory's owner")?;
+            let (uid, gid) = if owner.0 == 0 {
+                (NOBODY_IN_PARTICULAR, NOBODY_IN_PARTICULAR)
+            } else {
+                owner
+            };
             (self.uid, self.gid) = (Some(uid), Some(gid));
         }
         self.groups = self.device_groups();
@@ -257,7 +338,11 @@ fn give(dir: &impl AsFd, owner: (u32, u32)) -> Result<(), Errno> {
     if (now.st_uid, now.st_gid) == owner {
         return Ok(());
     }
-    rustix::fs::fchown(dir, Some(rustix::fs::Uid::from_raw(owner.0)), Some(rustix::fs::Gid::from_raw(owner.1)))
+    rustix::fs::fchown(
+        dir,
+        Some(rustix::fs::Uid::from_raw(owner.0)),
+        Some(rustix::fs::Gid::from_raw(owner.1)),
+    )
 }
 
 fn write_test(dir: &impl AsFd) -> std::io::Result<()> {
@@ -279,7 +364,11 @@ fn write_test(dir: &impl AsFd) -> std::io::Result<()> {
     f.sync_all()?;
     f.rewind()?;
     f.read_to_end(&mut back)?;
-    if back == data { Ok(()) } else { Err(std::io::Error::other("read back something else")) }
+    if back == data {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("read back something else"))
+    }
 }
 
 /// `cctv-installer write-test`, with the directory as stdin.
@@ -296,10 +385,21 @@ pub mod tests {
         for d in ["etc", "srv/disk", "home/me", "code"] {
             fs::create_dir_all(root.join(d)).unwrap();
         }
-        fs::write(root.join("etc/passwd"), "root:x:0:0::/root:/bin/sh\nme:x:1000:1000::/home/me:/bin/sh\n").unwrap();
-        fs::write(root.join("etc/group"), "root:x:0:\nvideo:x:44:me\nrender:x:988:\n").unwrap();
+        fs::write(
+            root.join("etc/passwd"),
+            "root:x:0:0::/root:/bin/sh\nme:x:1000:1000::/home/me:/bin/sh\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("etc/group"),
+            "root:x:0:\nvideo:x:44:me\nrender:x:988:\n",
+        )
+        .unwrap();
         fs::write(root.join("code/compose.yaml"), "").unwrap();
-        let _ = std::os::unix::fs::symlink("/usr/share/zoneinfo/Asia/Seoul", root.join("etc/localtime"));
+        let _ = std::os::unix::fs::symlink(
+            "/usr/share/zoneinfo/Asia/Seoul",
+            root.join("etc/localtime"),
+        );
         Host {
             kind: Kind::Compose,
             root,
@@ -328,9 +428,16 @@ pub mod tests {
         link("../../../../../../srv", "home/me/climbing");
         link("/nowhere", "home/me/dead");
         fs::write(h.root.join("srv/file"), "").unwrap();
-        let r = |p: &str| h.resolve(Path::new(p)).map(|r| (r.path.to_str().unwrap().to_owned(), r.exists())).map_err(|e| e.code);
+        let r = |p: &str| {
+            h.resolve(Path::new(p))
+                .map(|r| (r.path.to_str().unwrap().to_owned(), r.exists()))
+                .map_err(|e| e.code)
+        };
         assert_eq!(r("/home/me/absolute"), Ok(("/srv/disk".into(), true)));
-        assert_eq!(r("/home/me/absolute/new/deep//"), Ok(("/srv/disk/new/deep".into(), false)));
+        assert_eq!(
+            r("/home/me/absolute/new/deep//"),
+            Ok(("/srv/disk/new/deep".into(), false))
+        );
         assert_eq!(r("/home/me/climbing/disk"), Ok(("/srv/disk".into(), true)));
         assert_eq!(r("/"), Ok(("/".into(), true)));
         for (bad, code) in [
@@ -356,7 +463,11 @@ pub mod tests {
         assert_eq!(h.user_name(1000), "me");
         assert_eq!(h.user_name(7), "7");
         assert!(h.can_write(Path::new("/srv/disk"), None));
-        assert_eq!(fs::read_dir(h.root.join("srv/disk")).unwrap().count(), 0, "no trace");
+        assert_eq!(
+            fs::read_dir(h.root.join("srv/disk")).unwrap().count(),
+            0,
+            "no trace"
+        );
         assert!(!h.can_write(Path::new("/srv/none"), None));
     }
 }
