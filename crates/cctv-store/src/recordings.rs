@@ -1,8 +1,8 @@
-use crate::{Error, FileRef, Result, Store, locations::Location, ms, not_found_if_missing};
+use crate::{Error, FileRef, Integrity, Result, Store, locations::Location, ms, not_found_if_missing};
 use anyhow::{Context, Result as AnyResult, ensure};
 use cctv_core::SegmentClosed;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use sqlx::{FromRow, query, query_as, query_scalar};
+use sqlx::{AssertSqlSafe, FromRow, query, query_as, query_scalar};
 use std::{
     collections::HashSet,
     fs::File,
@@ -24,7 +24,19 @@ pub struct RecordingRow {
     pub ended_at: DateTime<Utc>,
     pub bytes: i64,
     pub had_motion: bool,
+    /// Set once it has been hashed.
+    pub evidence_id: Option<i64>,
+    pub sha256: Option<Vec<u8>>,
+    state: Option<String>,
 }
+impl RecordingRow {
+    pub fn integrity(&self) -> Option<Integrity> {
+        self.state.as_deref().map(Integrity::parse)
+    }
+}
+
+const RECORDING: &str = "SELECT r.id, r.started_at, r.ended_at, r.bytes, r.had_motion, e.id AS evidence_id, e.sha256, e.state
+    FROM recordings r LEFT JOIN evidence e ON e.location_id = r.location_id AND e.path = r.path";
 
 #[derive(Debug, Clone, Default, FromRow)]
 pub struct RecordingStats {
@@ -145,11 +157,14 @@ impl Store {
         let gone: Vec<&String> = known.difference(&on_disk).collect();
         if !gone.is_empty() {
             tracing::warn!(count = gone.len(), "indexed recordings are missing on disk; removing them from the index");
-            query("DELETE FROM recordings WHERE location_id = $1 AND path = ANY($2)")
-                .bind(l.id)
-                .bind(gone)
-                .execute(self.db()?)
-                .await?;
+            query(
+                "WITH gone AS (DELETE FROM recordings WHERE location_id = $1 AND path = ANY($2) RETURNING path)
+                 UPDATE evidence SET state = 'missing' WHERE location_id = $1 AND path IN (SELECT path FROM gone)",
+            )
+            .bind(l.id)
+            .bind(gone)
+            .execute(self.db()?)
+            .await?;
         }
         let mut added = 0;
         for rel in on_disk.difference(&known).filter(|p| !doomed.contains(*p)) {
@@ -169,9 +184,12 @@ impl Store {
             match probed {
                 // Whether it moved is not in the file; assume it matters.
                 Ok((start, length, bytes)) => {
+                    // If it was here before, it has to prove it is the same.
                     added += query(
-                        "INSERT INTO recordings(location_id, path, started_at, ended_at, bytes, had_motion)
-                         VALUES ($1,$2,$3,$4,$5,true) ON CONFLICT DO NOTHING",
+                        "WITH new AS (INSERT INTO recordings(location_id, path, started_at, ended_at, bytes, had_motion)
+                                      VALUES ($1,$2,$3,$4,$5,true) ON CONFLICT DO NOTHING RETURNING path),
+                         back AS (UPDATE evidence SET state = 'unchecked' WHERE location_id = $1 AND path IN (SELECT path FROM new))
+                         SELECT path FROM new",
                     )
                     .bind(l.id)
                     .bind(rel)
@@ -194,10 +212,9 @@ impl Store {
 
     /// Recordings that overlap the range, oldest first.
     pub async fn recordings(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<RecordingRow>> {
-        Ok(query_as(
-            "SELECT id, started_at, ended_at, bytes, had_motion FROM recordings
-             WHERE span && tstzrange($1, $2, '[)') ORDER BY started_at, id",
-        )
+        Ok(query_as(AssertSqlSafe(format!(
+            "{RECORDING} WHERE r.span && tstzrange($1, $2, '[)') ORDER BY r.started_at, r.id"
+        )))
         .bind(from)
         .bind(to)
         .fetch_all(self.db()?)
@@ -206,7 +223,7 @@ impl Store {
 
     pub async fn recording(&self, id: i64) -> Result<(RecordingRow, PathBuf)> {
         let row: RecordingRow =
-            query_as("SELECT id, started_at, ended_at, bytes, had_motion FROM recordings WHERE id = $1")
+            query_as(AssertSqlSafe(format!("{RECORDING} WHERE r.id = $1")))
                 .bind(id)
                 .fetch_one(self.db()?)
                 .await?;
@@ -222,8 +239,8 @@ impl Store {
     /// The recording showing a moment, and the position in it. A moment in
     /// the seam between two files belongs to the nearer end.
     pub async fn recording_at(&self, t: DateTime<Utc>) -> Result<(i64, f64)> {
-        let r: RecordingRow = query_as(
-            "SELECT id, started_at, ended_at, bytes, had_motion FROM recordings
+        let (id, started_at, ended_at): (i64, DateTime<Utc>, DateTime<Utc>) = query_as(
+            "SELECT id, started_at, ended_at FROM recordings
              WHERE span && tstzrange($1, $2, '[]')
              ORDER BY (started_at <= $3 AND ended_at > $3) DESC,
                       least(abs(extract(epoch FROM started_at - $3)), abs(extract(epoch FROM ended_at - $3)))
@@ -234,8 +251,8 @@ impl Store {
         .bind(t)
         .fetch_one(self.db()?)
         .await?;
-        let offset = (t.min(r.ended_at) - r.started_at).max(Duration::zero());
-        Ok((r.id, offset.num_milliseconds() as f64 / 1000.0))
+        let offset = (t.min(ended_at) - started_at).max(Duration::zero());
+        Ok((id, offset.num_milliseconds() as f64 / 1000.0))
     }
 
     pub async fn recording_stats(&self) -> Result<RecordingStats> {

@@ -10,6 +10,7 @@
 
 mod accounts;
 mod crypto;
+mod evidence;
 mod files;
 mod labels;
 mod locations;
@@ -23,6 +24,7 @@ mod timeline;
 mod tracks;
 
 pub use accounts::{AuditEntry, NewAudit, PasskeyRow, Session, Totp, User};
+pub use evidence::{Evidence, Hashed, Integrity, IntegrityCheck, Sha256, Stamp, StampJob, StampState, ToHash};
 pub use files::Disk;
 pub use labels::{LABEL_COLORS, Label};
 pub use locations::StorageState;

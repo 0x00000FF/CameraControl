@@ -712,3 +712,84 @@ async fn accounts() {
     assert!(s.session([1; 32]).await.unwrap().is_none());
     assert_eq!(s.audit_log(None, 10).await.unwrap()[0].action, "auth_reset");
 }
+
+fn stamping(ids: &[&str]) -> Settings {
+    settings(|s| {
+        s.timestamping.enabled = !ids.is_empty();
+        s.timestamping.services = ids
+            .iter()
+            .map(|id| cctv_core::config::TimestampService {
+                id: (*id).into(),
+                name: (*id).into(),
+                kind: cctv_core::config::TimestampKind::Rfc3161,
+                url: "https://tsa.example".into(),
+                enabled: true,
+                ca_pem: None,
+            })
+            .collect();
+    })
+}
+
+#[tokio::test]
+async fn digests_and_stamps_outlive_the_footage() {
+    let r = rig().await;
+    let now = Utc::now();
+    let audit = || NewAudit { username: None, action: "t", detail: String::new(), ip: None };
+    let index = async |at: DateTime<Utc>| r.store.index_segment(&recording(&r, at, 100)).await.unwrap();
+    let take = async |sha: u8| {
+        let todo = r.store.to_hash(&[], 10).await.unwrap();
+        for t in &todo {
+            assert!(t.file.is_file());
+            r.store.put_digest(t.recording_id, &[sha; 32]).await.unwrap();
+        }
+        todo.iter().map(|t| t.recording_id).collect::<Vec<_>>()
+    };
+    // Made before timestamping was on: hashed, not stamped.
+    index(now - Duration::hours(2)).await;
+    let old = take(1).await[0];
+    r.store.save_settings(0, &stamping(&["a", "b"]), audit()).await.unwrap();
+    assert!(r.store.due_stamp(now + Duration::hours(1), &[]).await.unwrap().is_none());
+    index(now + Duration::minutes(1)).await;
+    let new = take(2).await[0];
+    let later = now + Duration::hours(1);
+    let job = r.store.due_stamp(later, &[]).await.unwrap().unwrap();
+    assert_eq!((job.sha256, job.stamp.state), ([2; 32], StampState::Queued));
+    let other = r.store.due_stamp(later, std::slice::from_ref(&job.stamp.service.id)).await.unwrap().unwrap();
+    assert_ne!(other.stamp.service.id, job.stamp.service.id);
+    let done = Stamp { state: StampState::Confirmed, proof: Some(1.into()), time: Some(now), ..job.stamp.clone() };
+    r.store.save_stamp(&done, 1, None).await.unwrap();
+    // Without the other service, its request is dropped and the proof stays.
+    let (_, v) = r.store.settings().await.unwrap();
+    r.store.save_settings(v, &stamping(&["c"]), audit()).await.unwrap();
+    let id = r.store.evidence(new).await.unwrap().unwrap().id;
+    let s = r.store.stamps(&[id]).await.unwrap();
+    assert_eq!((s.len(), s[0].service.id.as_str()), (1, job.stamp.service.id.as_str()));
+    // On request also the older one.
+    assert_eq!(r.store.restamp(old).await.unwrap(), 1);
+    assert_eq!(r.store.due_stamp(later, &[]).await.unwrap().unwrap().sha256, [1; 32]);
+
+    // A changed file is found out and the first digest stays.
+    assert_eq!(r.store.start_integrity_check().await.unwrap(), 2);
+    assert_eq!(r.store.put_digest(old, &[9; 32]).await.unwrap(), Hashed::Mismatch([1; 32]));
+    assert_eq!(r.store.put_digest(new, &[2; 32]).await.unwrap(), Hashed::Same);
+    let c = r.store.integrity_check().await.unwrap();
+    assert_eq!((c.total, c.unchecked, c.mismatched, c.missing), (2, 0, 1, 0));
+
+    // Lost, then back: known, and to be compared.
+    let (_, file) = r.store.recording(new).await.unwrap();
+    let kept = fs::read(&file).unwrap();
+    fs::remove_file(&file).unwrap();
+    r.store.reconcile_recordings().await.unwrap();
+    assert_eq!(r.store.integrity_check().await.unwrap().missing, 1);
+    fs::write(&file, kept).unwrap();
+    r.store.reconcile_recordings().await.unwrap();
+    let todo = r.store.to_hash(&[], 10).await.unwrap();
+    assert!(todo.len() == 1 && todo[0].again);
+
+    // Retention takes the footage only.
+    r.store.maintain(now + Duration::days(40)).await.unwrap();
+    assert_eq!(r.store.recording_stats().await.unwrap().bytes, 0);
+    let e = r.store.find_digest(&[2; 32]).await.unwrap();
+    assert_eq!((e.recording_id, r.store.stamps(&[e.id]).await.unwrap()[0].time), (None, s[0].time));
+    assert!(matches!(r.store.find_digest(&[7; 32]).await, Err(Error::NotFound)));
+}

@@ -28,6 +28,7 @@ impl Store {
         if done.rows_affected() == 0 {
             return Err(Error::Conflict("version_conflict"));
         }
+        crate::evidence::apply_settings(&mut tx, s).await?;
         query("INSERT INTO audit(at, username, action, detail, ip) VALUES ($1,$2,$3,$4,$5)")
             .bind(ms(Utc::now()))
             .bind(audit.username)
