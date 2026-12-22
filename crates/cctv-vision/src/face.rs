@@ -150,7 +150,8 @@ pub fn sharpness(aligned: &Bgr) -> f32 {
 /// Weighted geometric mean, so one bad factor cannot be hidden by the rest.
 pub fn quality(face: &Face, aligned: &Bgr) -> f32 {
     let size = ramp(face.rect.w.min(face.rect.h), 16.0, 112.0);
-    let sharp = ramp(sharpness(aligned).max(1.0).ln(), 8f32.ln(), 250f32.ln());
+    // Starts low: SFace still separates people well on visibly soft faces.
+    let sharp = ramp(sharpness(aligned).max(1.0).ln(), 0.0, 250f32.ln());
     let score = ramp(face.score, 0.5, 0.9);
     size.powf(0.25) * sharp.powf(0.25) * frontality(&face.landmarks).powf(0.35) * score.powf(0.15)
 }
