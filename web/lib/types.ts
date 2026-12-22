@@ -1,4 +1,5 @@
 // Mirrors docs/API.md.
+import type { MessageKey, Reason } from './i18n';
 export type Ms = number;
 export interface NormRect { x: number; y: number; w: number; h: number }
 export type Direction = 'in' | 'out' | 'unknown';
@@ -38,7 +39,7 @@ export interface Track {
   similarity: number | null;
   label: string | null;
 }
-export interface PassagePerson { id: number; name: string; registered: boolean; labels: Label[] }
+export interface PassagePerson { id: number; name: string | null; temp_no: number | null; registered: boolean; labels: Label[] }
 export interface Passage {
   id: number;
   started_at: string;
@@ -59,7 +60,8 @@ export type LiveEvent =
 
 export interface Person {
   id: number;
-  name: string;
+  name: string | null;
+  temp_no: number | null;
   registered: boolean;
   labels: Label[];
   note: string | null;
@@ -82,13 +84,13 @@ export interface TimelineData {
   motion: { started_at: string; ended_at: string; peak: number }[];
   passages: {
     id: number; started_at: string; ended_at: string; direction: Direction;
-    person_id: number | null; name: string | null; registered: boolean; color: LabelColor | null;
+    person_id: number | null; name: string | null; temp_no: number | null; registered: boolean; color: LabelColor | null;
   }[];
 }
 export interface RecordedTrack {
   track_id: string;
   passage_id: number | null;
-  person: { id: number; name: string; registered: boolean; color: LabelColor | null } | null;
+  person: { id: number; name: string | null; temp_no: number | null; registered: boolean; color: LabelColor | null } | null;
   similarity: number | null;
   /** `t` is in ms after the requested `from`. */
   points: { t: number; body: NormRect | null; face: NormRect | null }[];
@@ -106,13 +108,13 @@ export interface Settings {
 }
 export type TimestampKind = 'rfc3161' | 'opentimestamps';
 export interface TimestampService { id: string; name: string; kind: TimestampKind; url: string; enabled: boolean; ca_pem?: string | null }
-export interface TimestampTest { ok: boolean; time: string | null; latency_ms: number; error: string | null }
-export interface Stamp { service_id: string; name: string; kind: TimestampKind; status: 'queued' | 'pending' | 'confirmed' | 'failed'; time: string | null; bitcoin_block: number | null; error: string | null }
-export interface Verdict { sha256_ok: boolean; timestamps: (Stamp & { valid: boolean; reason: string | null })[] }
+export interface TimestampTest { ok: boolean; time: string | null; latency_ms: number; error: Reason | null }
+export interface Stamp { service_id: string; name: string; kind: TimestampKind; status: 'queued' | 'pending' | 'confirmed' | 'failed'; time: string | null; bitcoin_block: number | null; error: Reason | null }
+export interface Verdict { sha256_ok: boolean; timestamps: (Stamp & { valid: boolean; reason: Reason | null })[] }
 export interface SettingsDoc { settings: Settings; version: number; system_timezone?: string; missing?: string[] }
 export interface CameraInfo { device: string; name: string; in_use: boolean; formats: { format: string; width: number; height: number; fps: number[] }[] }
 export interface CameraControl { name: string; label: string; type: 'int' | 'bool' | 'menu'; min: number; max: number; step: number; default: number; value: number; inactive: boolean; menu: { value: number; label: string }[] }
-export interface EncoderInfo { encoder: 'vaapi' | 'software'; codec: Codec; available: boolean; reason: string | null }
+export interface EncoderInfo { encoder: 'vaapi' | 'software'; codec: Codec; available: boolean; reason: Reason | null }
 export interface Volume { path: string; fs: string; total_bytes: number; free_bytes: number; writable: boolean }
 export interface Directory { name: string; path: string; writable: boolean }
 export interface AuditItem { id: number; at: string; username: string | null; action: string; detail: string | null; ip: string | null }
@@ -124,9 +126,9 @@ export interface Security {
   recovery_codes_left: number;
   passkeys: Passkey[];
   passkeys_available: boolean;
-  passkeys_unavailable_reason: string | null;
+  passkeys_unavailable_reason: Reason | null;
 }
 
 export const kindOf = (p: { registered: boolean } | null): Kind => (p ? (p.registered ? 'registered' : 'unregistered') : 'noface');
-export const KIND_TEXT: Record<Kind, string> = { registered: '등록', unregistered: '미등록', noface: '얼굴 없음' };
-export const DIRECTION_TEXT: Record<Direction, string> = { in: '입장', out: '퇴장', unknown: '미상' };
+export const KIND_KEY = { registered: 'registered', unregistered: 'unregistered', noface: 'no_face' } as const satisfies Record<Kind, MessageKey>;
+export const DIRECTION_KEY = { in: 'dir_in', out: 'dir_out', unknown: 'dir_unknown' } as const satisfies Record<Direction, MessageKey>;

@@ -1,11 +1,13 @@
 'use client';
+import { useT } from '@/lib/i18n';
 import { useRef, useState, type KeyboardEvent } from 'react';
-import { dayStart, fDate, fDateTime, fromWall, now, parseWall, wall, WEEKDAYS } from '@/lib/time';
+import { dayStart, fDate, fDateTime, fromWall, now, parseWall, wall, weekdays } from '@/lib/time';
 import { Button, cx } from './controls';
 import { Popup } from './popup';
 
 /** Typed `YYYY-MM-DD HH:MM:SS`, or picked from a calendar. All in the server's timezone. */
 export function DateTimeField({ label, value, onChange, onValidity }: { label: string; value: number; onChange: (t: number) => void; onValidity?: (ok: boolean) => void }) {
+  const tx = useT();
   const root = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -17,13 +19,14 @@ export function DateTimeField({ label, value, onChange, onValidity }: { label: s
     <div ref={root} className="input datetime">
       <input aria-label={label} title={label} className="num" inputMode="numeric" spellCheck={false} value={draft ?? fDateTime(value)} aria-invalid={parsed === null}
         onChange={(e) => type(e.target.value)} onBlur={commit} onFocus={(e) => e.target.select()} onKeyDown={(e) => { if (e.key === 'Enter') commit(); }} />
-      <Button kind="ghost" icon="calendar" aria-label={`${label} 달력`} aria-expanded={open} onClick={() => setOpen(!open)} />
+      <Button kind="ghost" icon="calendar" aria-label={tx('calendar_of', { name: label })} aria-expanded={open} onClick={() => setOpen(!open)} />
       {open && <Popup anchor={root} wide onClose={() => setOpen(false)}><Calendar value={value} onPick={(d) => { pickDay(d); setOpen(false); }} /></Popup>}
     </div>
   );
 }
 
 export function Calendar({ value, onPick }: { value: number; onPick: (day: number) => void }) {
+  const tx = useT();
   const [focus, setFocus] = useState(() => dayStart(value));
   const f = wall(focus), first = fromWall(f.y, f.mo, 1), lead = wall(first).wd, today = fDate(now()), sel = fDate(value);
   const weeks = Array.from({ length: 6 }, (_, w) => Array.from({ length: 7 }, (_, d) => fromWall(f.y, f.mo, 1 - lead + w * 7 + d)));
@@ -38,9 +41,9 @@ export function Calendar({ value, onPick }: { value: number; onPick: (day: numbe
   };
   return (
     <div className="calendar">
-      <header><Button kind="ghost" icon="left" aria-label="이전 달" onClick={() => move(0, -1)} /><b className="num" aria-live="polite">{f.y}-{String(f.mo).padStart(2, '0')}</b><Button kind="ghost" icon="right" aria-label="다음 달" onClick={() => move(0, 1)} /></header>
-      <div role="grid" aria-label="날짜" onKeyDown={key}>
-        <div role="row">{WEEKDAYS.map((w) => <span key={w} role="columnheader">{w}</span>)}</div>
+      <header><Button kind="ghost" icon="left" aria-label={tx('prev_month')} onClick={() => move(0, -1)} /><b className="num" aria-live="polite">{f.y}-{String(f.mo).padStart(2, '0')}</b><Button kind="ghost" icon="right" aria-label={tx('next_month')} onClick={() => move(0, 1)} /></header>
+      <div role="grid" aria-label={tx('date')} onKeyDown={key}>
+        <div role="row">{weekdays().map((w) => <span key={w} role="columnheader">{w}</span>)}</div>
         {weeks.map((w) => (
           <div role="row" key={w[0]}>
             {w.map((d) => {

@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { api, errorText } from './api';
 import { checkSession } from './session';
 import { iso, ms, now } from './time';
@@ -8,7 +9,7 @@ export interface PlaybackState {
   playing: boolean;
   loading: boolean;
   segment: Segment | null;
-  error: string | null;
+  error: (() => string) | null;
   /** The newest finished recording has been played to its end. */
   ended: boolean;
 }
@@ -141,14 +142,14 @@ export class SegmentPlayer {
         if (seq !== this.seq) return;
         const back = prev && (!seg || t - prev.end < seg.start - t);
         if (back) seg = prev;
-        if (!seg) { this.target = null; return this.set({ loading: false, playing: false, error: '저장된 녹화가 없습니다.' }); }
+        if (!seg) { this.target = null; return this.set({ loading: false, playing: false, error: () => tr()('no_recordings') }); }
         const to = back ? Math.max(seg.start, seg.end - 1000) : seg.start;
         this.onJump(t, to, false);
         t = this.target = to;
       }
       this.place(seg, t);
     } catch (e) {
-      if (seq === this.seq) { this.target = null; this.set({ loading: false, playing: false, error: errorText(e) }); }
+      if (seq === this.seq) { this.target = null; this.set({ loading: false, playing: false, error: () => errorText(e) }); }
     }
   }
 
@@ -223,19 +224,19 @@ export class SegmentPlayer {
       if (!n || same(n, seg)) { this.wantPlay = false; return this.set({ playing: false, loading: false, ended: true }); }
       if (n.start - seg.end > 1500) this.onJump(seg.end, n.start, true);
       this.place(n, n.start);
-    } catch (err) { this.set({ playing: false, loading: false, error: errorText(err) }); }
+    } catch (err) { this.set({ playing: false, loading: false, error: () => errorText(err) }); }
   };
   private failed = async (e: Event) => {
     const v = e.target as HTMLVideoElement;
     if (!v.getAttribute('src')) return;
     if (v !== this.front) { this.next = null; unload(v); return; }
     const seg = this.state.segment, seq = this.seq;
-    let why = '이 녹화 파일을 재생할 수 없습니다.';
+    let why = () => tr()('file_unplayable');
     try {
       const r = await fetch(`/api/recordings/${seg?.id}.mp4`, { headers: { range: 'bytes=0-0' } });
-      if (r.status === 401) { void checkSession(); why = '로그인이 필요합니다.'; }
-      else if (r.status === 404) why = '보관 기간이 지나 삭제된 녹화입니다.';
-    } catch { why = '서버에 연결할 수 없습니다.'; }
+      if (r.status === 401) { void checkSession(); why = () => tr()('need_sign_in'); }
+      else if (r.status === 404) why = () => tr()('recording_expired');
+    } catch { why = () => tr()('err_network'); }
     if (seq !== this.seq) return;
     this.target = null;
     this.set({ playing: false, loading: false, error: why });

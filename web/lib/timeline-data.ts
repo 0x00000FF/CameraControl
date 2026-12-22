@@ -6,7 +6,8 @@ export const DAY = 86_400_000, MAX_SPAN = 31 * DAY;
 export interface Span { s: number; e: number }
 export interface MotionSpan extends Span { peak: number }
 export interface Mark extends Span {
-  id: number; direction: Direction; personId: number | null; name: string | null; registered: boolean; color: LabelColor | null;
+  id: number; direction: Direction; personId: number | null; name: string | null;
+  temp_no: number | null; registered: boolean; color: LabelColor | null;
 }
 export interface Layer extends Span {
   mode: 'motion' | 'continuous';
@@ -101,7 +102,7 @@ export class TimelineSource {
       const motion = d.motion.map((m) => ({ s: ms(m.started_at), e: ms(m.ended_at), peak: m.peak }));
       return {
         ...r, mode: d.mode, offline: spans(d.offline), recordings: spans(d.recordings), motion,
-        passages: d.passages.map((p) => ({ s: ms(p.started_at), e: ms(p.ended_at), id: p.id, direction: p.direction, personId: p.person_id, name: p.name, registered: p.registered, color: p.color })),
+        passages: d.passages.map((p) => ({ s: ms(p.started_at), e: ms(p.ended_at), id: p.id, direction: p.direction, personId: p.person_id, name: p.name, temp_no: p.temp_no, registered: p.registered, color: p.color })),
         peak: motion.reduce((a, m) => Math.max(a, m.peak), 0.001),
       };
     } catch (e) {

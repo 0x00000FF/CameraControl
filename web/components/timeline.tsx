@@ -1,4 +1,5 @@
 'use client';
+import { nameOf, tr, useT } from '@/lib/i18n';
 import { useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import { statusStore, useEvent } from '@/lib/events';
 import { useSession } from '@/lib/session';
@@ -8,7 +9,7 @@ import { useStore } from '@/lib/store';
 import { fDate, fTime, fTimeMs, fWeekday, iso, now } from '@/lib/time';
 import { TimelineSource, type Layer, type Mark, type Span, type TimelineFilter } from '@/lib/timeline-data';
 import { TimelineView, type Hover } from '@/lib/timeline-view';
-import { DIRECTION_TEXT } from '@/lib/types';
+import { DIRECTION_KEY } from '@/lib/types';
 
 export interface TimelineHandle {
   zoomTo: (span: number) => void;
@@ -40,6 +41,7 @@ function recordingSince(last: number) {
 }
 
 export function Timeline({ ref, stage, filter, colorBy, span, onSeek, onGoto, onData, onView }: Props) {
+  const tx = useT();
   const canvas = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null), tip = useRef<HTMLDivElement>(null);
   const engine = useRef<{ view: TimelineView; source: TimelineSource } | null>(null);
   const cb = useRef({ onSeek, onData, onView });
@@ -57,7 +59,7 @@ export function Timeline({ ref, stage, filter, colorBy, span, onSeek, onGoto, on
       if (!h) { tipEl.hidden = true; clearTimeout(wait); return; }
       tipEl.hidden = false;
       time.textContent = `${fDate(h.t)} ${fWeekday(h.t)} ${h.precise ? fTimeMs(h.t) : fTime(h.t)}`;
-      text.textContent = h.mark ? `${h.mark.name ?? '얼굴 없음'} ${DIRECTION_TEXT[h.mark.direction]}` : h.gap === 'offline' ? '녹화 중단: 카메라 또는 서버가 꺼져 있었음' : h.gap === 'missing' ? '녹화 누락' : h.gap === 'idle' ? '동작 없음: 녹화하지 않음' : '';
+      text.textContent = h.mark ? `${h.mark.personId === null ? tr()('no_face') : nameOf(h.mark)} ${tr()(DIRECTION_KEY[h.mark.direction])}` : h.gap === 'offline' ? tr()('gap_offline') : h.gap === 'missing' ? tr()('gap_missing') : h.gap === 'idle' ? tr()('gap_idle') : '';
       text.className = h.gap === 'offline' || h.gap === 'missing' ? 'bad' : '';
       tipEl.classList.toggle('bare', h.gap !== null);
       const w = tipEl.offsetWidth;
@@ -83,7 +85,7 @@ export function Timeline({ ref, stage, filter, colorBy, span, onSeek, onGoto, on
       el.setAttribute('aria-valuemin', String(Math.round((all?.s ?? t) / 1000)));
       el.setAttribute('aria-valuemax', String(Math.round(now() / 1000)));
       el.setAttribute('aria-valuenow', String(Math.round(t / 1000)));
-      el.setAttribute('aria-valuetext', stage.time() === null ? '실시간' : view.describe(t));
+      el.setAttribute('aria-valuetext', stage.time() === null ? tr()('live_now') : view.describe(t));
     }, 500);
     return () => { clearInterval(aria); clearTimeout(wait); source.stop(); view.destroy(); engine.current = null; };
   }, [stage, initialSpan]);
@@ -126,10 +128,10 @@ export function Timeline({ ref, stage, filter, colorBy, span, onSeek, onGoto, on
     e.stopPropagation();
   };
   return (
-    <div ref={box} className="timeline" role="slider" tabIndex={0} aria-label="타임라인" aria-valuenow={0} aria-describedby="timeline-help" onKeyDown={key}>
+    <div ref={box} className="timeline" role="slider" tabIndex={0} aria-label={tx('timeline')} aria-valuenow={0} aria-describedby="timeline-help" onKeyDown={key}>
       <canvas ref={canvas} />
       <div ref={tip} className="tip" hidden><img alt="" hidden /><b className="num" /><span /></div>
-      <p id="timeline-help" className="sr">좌우 화살표로 시각 이동, 위아래로 확대와 축소, 페이지 키로 화면 이동, G로 시각 입력</p>
+      <p id="timeline-help" className="sr">{tx('timeline_keys')}</p>
     </div>
   );
 }

@@ -1,2 +1,3 @@
+import { useT } from '@/lib/i18n';
 import Link from 'next/link';
-export default function NotFound() { return <div className="empty">없는 화면입니다. <Link href="/">라이브로 가기</Link></div>; }
+export default function NotFound() { const tx = useT(); return <div className="empty">{tx('no_page')} <Link href="/">{tx('go_live')}</Link></div>; }

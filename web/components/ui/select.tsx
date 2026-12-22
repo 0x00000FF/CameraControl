@@ -1,4 +1,5 @@
 'use client';
+import { useT } from '@/lib/i18n';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { cx } from './controls';
 import { Icon } from './icon';
@@ -13,6 +14,7 @@ type Props<T> = Common<T> & (
 
 /** Listbox behind a button; `multiple` ticks several, `search` adds a filter box. */
 export function Select<T extends string | number | null>(p: Props<T>) {
+  const tx = useT();
   const id = useId();
   const button = useRef<HTMLButtonElement>(null), list = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -22,7 +24,7 @@ export function Select<T extends string | number | null>(p: Props<T>) {
   const picked = (v: T) => (p.multiple ? p.value.includes(v) : p.value === v);
   const shown = useMemo(() => { const s = q.trim().toLowerCase(); return s ? p.options.filter((o) => o.label.toLowerCase().includes(s)) : p.options; }, [q, p.options]);
   const chosen = p.options.filter((o) => picked(o.value));
-  const text = !chosen.length ? (p.placeholder ?? '선택') : chosen.length === 1 ? chosen[0]!.label : `${chosen[0]!.label} 외 ${chosen.length - 1}`;
+  const text = !chosen.length ? (p.placeholder ?? tx('choose')) : chosen.length === 1 ? chosen[0]!.label : tx('and_more', { first: chosen[0]!.label, n: chosen.length - 1 });
 
   const show = () => { setQ(''); setActive(Math.max(0, p.options.findIndex((o) => picked(o.value)))); setOpen(true); };
   const close = () => setOpen(false);
@@ -67,7 +69,7 @@ export function Select<T extends string | number | null>(p: Props<T>) {
       </button>
       {open && (
         <Popup anchor={button} onClose={close}>
-          {p.search && <input ref={input} className="find" placeholder="검색" aria-label={`${p.label} 검색`} value={q} {...combo} aria-autocomplete="list" onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={key} />}
+          {p.search && <input ref={input} className="find" placeholder={tx('search')} aria-label={tx('search_in', { name: p.label })} value={q} {...combo} aria-autocomplete="list" onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={key} />}
           <div ref={list} id={`${id}l`} role="listbox" aria-label={p.label} aria-multiselectable={p.multiple} className="options">
             {shown.map((o, i) => (
               <div key={String(o.value)} id={`${id}o${i}`} role="option" aria-selected={picked(o.value)} data-active={i === active || undefined} onPointerMove={() => setActive(i)} onClick={() => pick(o)}>
@@ -75,9 +77,9 @@ export function Select<T extends string | number | null>(p: Props<T>) {
                 {o.mark}<span className="grow cut">{o.label}</span>{o.hint && <span className="dim num">{o.hint}</span>}
               </div>
             ))}
-            {!shown.length && <p className="dim">결과 없음</p>}
+            {!shown.length && <p className="dim">{tx('no_results')}</p>}
           </div>
-          {p.multiple && p.value.length > 0 && <button type="button" className="btn ghost" onClick={() => { p.onChange([]); close(); }}>모두 해제</button>}
+          {p.multiple && p.value.length > 0 && <button type="button" className="btn ghost" onClick={() => { p.onChange([]); close(); }}>{tx('clear_all')}</button>}
         </Popup>
       )}
     </div>

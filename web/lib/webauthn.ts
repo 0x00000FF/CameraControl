@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 // WebAuthn JSON forms, converted by hand: the native helpers are missing from many iPhones still in use.
 type Json = Record<string, unknown>;
 export interface Challenge { challenge_id: string; options: Json }
@@ -36,8 +37,8 @@ const common = (c: PublicKeyCredential) => ({
 
 export function passkeyError(e: unknown) {
   if (!(e instanceof DOMException)) return e instanceof Error ? e.message : String(e);
-  if (e.name === 'NotAllowedError') return '패스키 확인이 취소되었거나 시간이 지났습니다.';
-  if (e.name === 'InvalidStateError') return '이 기기에는 이미 등록된 패스키가 있습니다.';
-  if (e.name === 'SecurityError') return '이 주소에서는 패스키를 쓸 수 없습니다. 설정된 공개 주소(호스트 이름)로 접속하세요.';
-  return `패스키 오류: ${e.message}`;
+  if (e.name === 'NotAllowedError') return tr()('passkey_cancelled');
+  if (e.name === 'InvalidStateError') return tr()('passkey_exists');
+  if (e.name === 'SecurityError') return tr()('passkey_address');
+  return tr()('passkey_error', { message: e.message });
 }

@@ -1,4 +1,5 @@
 'use client';
+import { useT } from '@/lib/i18n';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { LivePlayer, type LiveState } from '@/lib/live-player';
 import type { NormRect } from '@/lib/types';
@@ -6,6 +7,7 @@ import { Button } from './ui/controls';
 
 /** Small live picture; children are laid over exactly the picture, letterboxing excluded. */
 export function Preview({ width, height, children }: { width: number; height: number; children?: ReactNode }) {
+  const tx = useT();
   const box = useRef<HTMLDivElement>(null), video = useRef<HTMLVideoElement>(null), still = useRef<HTMLImageElement>(null), fit = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<LiveState>({ mode: 'connecting' });
   useEffect(() => { const p = new LivePlayer(video.current!, still.current!, setState); p.start(); return () => p.stop(); }, []);
@@ -21,10 +23,10 @@ export function Preview({ width, height, children }: { width: number; height: nu
   }, [width, height]);
   return (
     <div ref={box} className="stage live preview">
-      <video ref={video} className="of-live" muted playsInline autoPlay aria-label="실시간 영상" /><img ref={still} className="of-live" alt="" />
+      <video ref={video} className="of-live" muted playsInline autoPlay aria-label={tx('live_video')} /><img ref={still} className="of-live" alt="" />
       <div ref={fit} className="fit">{children}</div>
-      {state.mode !== 'live' && state.mode !== 'snapshot' && <div className="message"><p>{state.mode === 'retry' ? state.why : '영상 연결 중'}</p></div>}
-      {state.mode === 'snapshot' && <p className="note">정지 화면 모드: {state.why}</p>}
+      {state.mode !== 'live' && state.mode !== 'snapshot' && <div className="message"><p>{state.mode === 'retry' ? state.why() : tx('connecting')}</p></div>}
+      {state.mode === 'snapshot' && <p className="note">{tx('snapshot_mode', { why: state.why() })}</p>}
     </div>
   );
 }
@@ -47,6 +49,7 @@ const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 
 /** Draws, moves and resizes the door area; arrows move it, Shift+arrows resize it. */
 export function DoorEditor({ value, onChange }: { value: NormRect | null; onChange: (r: NormRect | null) => void }) {
+  const tx = useT();
   const root = useRef<HTMLDivElement>(null), rect = useRef<HTMLDivElement>(null);
   const drag = useRef<{ grip: Grip; x: number; y: number; from: NormRect } | null>(null);
   const at = (e: PointerEvent) => { const b = root.current!.getBoundingClientRect(); return { x: clamp((e.clientX - b.left) / b.width, 0, 1), y: clamp((e.clientY - b.top) / b.height, 0, 1) }; };
@@ -74,16 +77,17 @@ export function DoorEditor({ value, onChange }: { value: NormRect | null; onChan
   const place = (r: NormRect) => ({ left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h) });
   return (
     <div ref={root} className="door-editor" onPointerDown={(e) => down(e, 'new')} onPointerMove={move} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-      {value && <div ref={rect} className="door" style={place(value)} tabIndex={0} role="application" aria-roledescription="영역 편집" onPointerDown={(e) => { down(e, 'move'); rect.current?.focus(); }} onKeyDown={key}
-        aria-label={`출입문 영역. 왼쪽 ${pct(value.x)}, 위 ${pct(value.y)}, 너비 ${pct(value.w)}, 높이 ${pct(value.h)}. 화살표로 이동, Shift와 화살표로 크기 조절, Delete로 삭제`}>
-        <span>출입문</span>{HANDLES.map((h) => <i key={h} className={h} onPointerDown={(e) => { down(e, h); rect.current?.focus(); }} />)}
+      {value && <div ref={rect} className="door" style={place(value)} tabIndex={0} role="application" aria-roledescription={tx('edit_door')} onPointerDown={(e) => { down(e, 'move'); rect.current?.focus(); }} onKeyDown={key}
+        aria-label={tx('door_label', { x: pct(value.x), y: pct(value.y), w: pct(value.w), h: pct(value.h) })}>
+        <span>{tx('door')}</span>{HANDLES.map((h) => <i key={h} className={h} onPointerDown={(e) => { down(e, h); rect.current?.focus(); }} />)}
       </div>}
-      {!value && <p className="hint">문 위를 끌어 영역을 그리세요</p>}
+      {!value && <p className="hint">{tx('draw_door')}</p>}
     </div>
   );
 }
 export function DoorTools({ value, onChange }: { value: NormRect | null; onChange: (r: NormRect | null) => void }) {
+  const tx = useT();
   return value
-    ? <><span className="num">{pct(value.x)}, {pct(value.y)} / {pct(value.w)} × {pct(value.h)}</span><Button icon="trash" onClick={() => onChange(null)}>지우기</Button></>
-    : <><span className="warn">없음: 입장과 퇴장을 가릴 수 없습니다</span><Button icon="plus" onClick={() => onChange({ x: 0.35, y: 0.2, w: 0.3, h: 0.6 })}>영역 추가</Button></>;
+    ? <><span className="num">{pct(value.x)}, {pct(value.y)} / {pct(value.w)} × {pct(value.h)}</span><Button icon="trash" onClick={() => onChange(null)}>{tx('clear')}</Button></>
+    : <><span className="warn">{tx('no_door')}</span><Button icon="plus" onClick={() => onChange({ x: 0.35, y: 0.2, w: 0.3, h: 0.6 })}>{tx('add_door')}</Button></>;
 }

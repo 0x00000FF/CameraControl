@@ -1,10 +1,12 @@
 'use client';
+import { useT } from '@/lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, Cancelled, setApiHooks } from '@/lib/api';
 import { checkSession, sessionLost, sessionStore } from '@/lib/session';
 import { Store, useStore } from '@/lib/store';
 import type { Security, SignInResult } from '@/lib/types';
 import { getPasskey, passkeyError, passkeysSupported, type Challenge } from '@/lib/webauthn';
+import { LanguageMenu } from './language';
 import { Button, Field, RadioGroup } from './ui/controls';
 import { Modal } from './ui/modal';
 
@@ -37,6 +39,7 @@ function PasskeyButton({ label, run }: { label: string; run: () => Promise<void>
 
 type Step = 'password' | 'totp' | 'recovery';
 function SignIn() {
+  const tx = useT();
   const { session, owner } = useStore(sessionStore);
   const [username, setUsername] = useState(owner ?? ''), [password, setPassword] = useState(''), [code, setCode] = useState('');
   const [step, setStep] = useState<Step>('password'), [methods, setMethods] = useState<string[]>([]);
@@ -67,63 +70,67 @@ function SignIn() {
     }
     setPassword('');
     await checkSession();
-    if (sessionStore.get().phase !== 'ready') throw new Error('로그인했지만 세션이 유지되지 않았습니다. 브라우저의 쿠키 설정과 접속 주소(HTTPS)를 확인하세요.');
+    if (sessionStore.get().phase !== 'ready') throw new Error(tx('session_not_kept'));
   };
   const wait = throttle.left > 0;
   return (
-    <Modal title={owner ? '세션이 만료되었습니다' : `${session?.camera_name ?? 'CCTV'} 로그인`} className="auth" submit={wait ? `${throttle.left}초 뒤 다시` : step === 'password' ? '로그인' : '확인'} onSubmit={submit}
+    <Modal title={owner ? tx('session_expired') : tx('sign_in_to', { name: session?.camera_name ?? 'CCTV' })} className="auth" submit={wait ? tx('retry_in', { n: throttle.left }) : step === 'password' ? tx('sign_in') : tx('ok')} onSubmit={submit}
       invalid={wait || (step === 'password' ? !username.trim() || !password : step === 'totp' ? !/^\s*(\d\s*){6}$/.test(code) : code.trim().length < 6)}
-      extra={step !== 'password' && <Button onClick={() => setStep('password')}>처음으로</Button>}>
+      extra={step === 'password' ? <LanguageMenu /> : <Button onClick={() => setStep('password')}>{tx('start_over')}</Button>}>
       {step === 'password' ? <>
-        {owner && <p className="dim">다시 로그인하면 보던 화면에서 이어집니다.</p>}
-        {passkey && <><PasskeyButton label="패스키로 로그인" run={byPasskey} /><div className="or">또는 비밀번호</div></>}
-        <Field label="사용자 이름" name="username" autoComplete="username" autoCapitalize="none" autoFocus={!owner} value={username} onChange={(e) => setUsername(e.target.value)} />
-        <Field label="비밀번호" name="password" type="password" autoComplete="current-password" autoFocus={!!owner} value={password} onChange={(e) => setPassword(e.target.value)} />
+        {owner && <p className="dim">{tx('sign_in_resumes')}</p>}
+        {passkey && <><PasskeyButton label={tx('passkey_sign_in')} run={byPasskey} /><div className="or">{tx('or_password')}</div></>}
+        <Field label={tx('username')} name="username" autoComplete="username" autoCapitalize="none" autoFocus={!owner} value={username} onChange={(e) => setUsername(e.target.value)} />
+        <Field label={tx('password')} name="password" type="password" autoComplete="current-password" autoFocus={!!owner} value={password} onChange={(e) => setPassword(e.target.value)} />
       </> : <>
-        {methods.length > 1 && <RadioGroup<Step> label="인증 방법" value={step} onChange={(s) => { setStep(s); setCode(''); }} options={[{ value: 'totp', label: '인증 앱' }, { value: 'recovery', label: '복구 코드' }]} />}
+        {methods.length > 1 && <RadioGroup<Step> label={tx('auth_method')} value={step} onChange={(s) => { setStep(s); setCode(''); }} options={[{ value: 'totp', label: tx('auth_app') }, { value: 'recovery', label: tx('recovery_code') }]} />}
         {step === 'totp'
-          ? <Field key="t" label="인증 앱의 6자리 코드" className="code" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={9} value={code} onChange={(e) => setCode(e.target.value)} />
-          : <Field key="r" label="복구 코드" className="code" autoComplete="off" autoCapitalize="none" autoFocus maxLength={40} value={code} hint="쓴 코드는 다시 쓸 수 없습니다." onChange={(e) => setCode(e.target.value)} />}
+          ? <Field key="t" label={tx('totp_code')} className="code" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={9} value={code} onChange={(e) => setCode(e.target.value)} />
+          : <Field key="r" label={tx('recovery_code')} className="code" autoComplete="off" autoCapitalize="none" autoFocus maxLength={40} value={code} hint={tx('code_once')} onChange={(e) => setCode(e.target.value)} />}
       </>}
     </Modal>
   );
 }
 
 function Setup() {
+  const tx = useT();
   const [token, setToken] = useState(''), [username, setUsername] = useState('admin'), [password, setPassword] = useState(''), [again, setAgain] = useState('');
   return (
-    <Modal title="처음 설정" className="auth" submit="관리자 만들기" invalid={!token.trim() || !username.trim() || password.length < 10 || password !== again} onSubmit={async () => {
+    <Modal title={tx('first_setup')} className="auth" extra={<LanguageMenu />} submit={tx('create_admin')} invalid={!token.trim() || !username.trim() || password.length < 10 || password !== again} onSubmit={async () => {
       await api('POST', 'setup', { body: { setup_token: token.trim(), username: username.trim(), password }, keepSession: true });
       await api('POST', 'session', { body: { username: username.trim(), password }, keepSession: true }).catch(() => {});
       await checkSession();
     }}>
-      <Field label="설정 토큰" hint="API 서버 로그에 출력된 토큰입니다." autoComplete="off" autoFocus value={token} onChange={(e) => setToken(e.target.value)} />
-      <Field label="관리자 이름" name="username" autoComplete="username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} />
+      <Field label={tx('setup_token')} hint={tx('setup_token_hint')} autoComplete="off" autoFocus value={token} onChange={(e) => setToken(e.target.value)} />
+      <Field label={tx('admin_name')} name="username" autoComplete="username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} />
       <NewPassword {...{ password, again, setPassword, setAgain }} />
     </Modal>
   );
 }
 function NewPassword({ password, again, setPassword, setAgain }: { password: string; again: string; setPassword: (s: string) => void; setAgain: (s: string) => void }) {
+  const tx = useT();
   return <>
-    <Field label="새 비밀번호" type="password" name="new-password" autoComplete="new-password" value={password} hint={`10자 이상 (현재 ${password.length}자)`} error={password && password.length < 10 ? `10자 이상이어야 합니다 (현재 ${password.length}자)` : null} onChange={(e) => setPassword(e.target.value)} />
-    <Field label="새 비밀번호 확인" type="password" name="new-password-again" autoComplete="new-password" value={again} error={again && again !== password ? '비밀번호가 서로 다릅니다' : null} onChange={(e) => setAgain(e.target.value)} />
+    <Field label={tx('new_password')} type="password" name="new-password" autoComplete="new-password" value={password} hint={tx('password_length', { n: password.length })} error={password && password.length < 10 ? tx('password_short', { n: password.length }) : null} onChange={(e) => setPassword(e.target.value)} />
+    <Field label={tx('new_password_again')} type="password" name="new-password-again" autoComplete="new-password" value={again} error={again && again !== password ? tx('password_mismatch') : null} onChange={(e) => setAgain(e.target.value)} />
   </>;
 }
 export function PasswordModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const tx = useT();
   const [current, setCurrent] = useState(''), [password, setPassword] = useState(''), [again, setAgain] = useState('');
   return (
-    <Modal title="비밀번호 변경" className="auth" submit="변경" onClose={onClose} invalid={!current || password.length < 10 || password !== again} onSubmit={async () => {
+    <Modal title={tx('change_password')} className="auth" submit={tx('change')} onClose={onClose} invalid={!current || password.length < 10 || password !== again} onSubmit={async () => {
       try { await api('PUT', 'password', { body: { current_password: current, new_password: password }, keepSession: true }); } catch (e) { if (e instanceof ApiError && e.status === 401) void checkSession(); throw e; }
       onDone();
     }}>
-      <Field label="현재 비밀번호" type="password" name="current-password" autoComplete="current-password" autoFocus value={current} onChange={(e) => setCurrent(e.target.value)} />
+      <Field label={tx('current_password')} type="password" name="current-password" autoComplete="current-password" autoFocus value={current} onChange={(e) => setCurrent(e.target.value)} />
       <NewPassword {...{ password, again, setPassword, setAgain }} />
-      <p className="dim">다른 기기의 로그인은 모두 끊깁니다.</p>
+      <p className="dim">{tx('password_signs_out')}</p>
     </Modal>
   );
 }
 
 function Reauth({ resolve, reject }: { resolve: () => void; reject: (e: unknown) => void }) {
+  const tx = useT();
   const [password, setPassword] = useState(''), [code, setCode] = useState('');
   const [sec, setSec] = useState<Security | null>(null);
   const throttle = useThrottle();
@@ -134,21 +141,22 @@ function Reauth({ resolve, reject }: { resolve: () => void; reject: (e: unknown)
     resolve();
   };
   return (
-    <Modal title="다시 인증" className="auth" onClose={() => reject(new Cancelled())} submit={throttle.left ? `${throttle.left}초 뒤 다시` : '확인'} invalid={!password || throttle.left > 0 || (!!sec?.totp_enabled && !/^\s*(\d\s*){6}$/.test(code))} onSubmit={async () => {
+    <Modal title={tx('reauth')} className="auth" onClose={() => reject(new Cancelled())} submit={throttle.left ? tx('retry_in', { n: throttle.left }) : tx('ok')} invalid={!password || throttle.left > 0 || (!!sec?.totp_enabled && !/^\s*(\d\s*){6}$/.test(code))} onSubmit={async () => {
       try { await api('POST', 'security/reauth', { body: { password, ...(sec?.totp_enabled && { code: code.replace(/\s/g, '') }) }, keepSession: true }); } catch (e) { throttle.note(e); if (e instanceof ApiError && e.status === 401) void checkSession(); throw e; }
       resolve();
     }}>
-      <p className="dim">계정 보안을 바꾸려면 본인 확인이 필요합니다.</p>
-      {sec && sec.passkeys_available && sec.passkeys.length > 0 && passkeysSupported() && <><PasskeyButton label="패스키로 확인" run={byPasskey} /><div className="or">또는 비밀번호</div></>}
-      <Field label="비밀번호" type="password" name="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
-      {sec?.totp_enabled && <Field label="인증 앱의 6자리 코드" className="code" inputMode="numeric" autoComplete="one-time-code" maxLength={9} value={code} onChange={(e) => setCode(e.target.value)} />}
+      <p className="dim">{tx('reauth_text')}</p>
+      {sec && sec.passkeys_available && sec.passkeys.length > 0 && passkeysSupported() && <><PasskeyButton label={tx('passkey_confirm')} run={byPasskey} /><div className="or">{tx('or_password')}</div></>}
+      <Field label={tx('password')} type="password" name="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+      {sec?.totp_enabled && <Field label={tx('totp_code')} className="code" inputMode="numeric" autoComplete="one-time-code" maxLength={9} value={code} onChange={(e) => setCode(e.target.value)} />}
     </Modal>
   );
 }
 
 function Unreachable() {
+  const tx = useT();
   useEffect(() => { const t = setInterval(() => void checkSession(), 3000); return () => clearInterval(t); }, []);
-  return <Modal title="서버에 연결할 수 없습니다" className="auth"><p>API 서버가 응답하지 않습니다. 서버와 네트워크를 확인하세요.</p><p className="dim">3초마다 다시 시도합니다.</p></Modal>;
+  return <Modal title={tx('server_unreachable')} className="auth" extra={<LanguageMenu />}><p>{tx('server_unreachable_text')}</p><p className="dim">{tx('retry_every_3')}</p></Modal>;
 }
 
 /** Sign-in, first-run and re-authentication windows, above whatever page is open. */

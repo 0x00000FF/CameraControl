@@ -1,5 +1,7 @@
 'use client';
+import { useT } from '@/lib/i18n';
 import { Button } from '@/components/ui/controls';
 export default function ErrorPage({ error, reset }: { error: Error; reset: () => void }) {
-  return <div className="empty"><p>화면을 그리다 오류가 났습니다: {error.message}</p><Button onClick={reset}>다시 시도</Button></div>;
+  const tx = useT();
+  return <div className="empty"><p>{tx('render_error', { message: error.message })}</p><Button onClick={reset}>{tx('retry')}</Button></div>;
 }

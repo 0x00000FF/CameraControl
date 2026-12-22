@@ -27,6 +27,7 @@ async function load() {
     syncClock(res.headers.get('date'));
     s = (await res.json()) as Session;
   } catch {
+    if (sessionStore.get().phase !== 'ready' && (await installing())) { location.replace('/install'); return; }
     // Once signed in, a lost connection is shown by the link indicator instead.
     sessionStore.update((x) => (x.phase === 'loading' ? { ...x, phase: 'unreachable' } : x));
     return;
@@ -39,6 +40,13 @@ async function load() {
     }
     return { phase, session: s, owner: phase === 'ready' ? s.username : x.owner, epoch: phase === 'ready' ? x.epoch + 1 : x.epoch };
   });
+}
+/** Whether this system is still waiting for the installation wizard. */
+async function installing() {
+  try {
+    const r = await fetch('/api/install/status', { cache: 'no-store' });
+    return r.ok && ((await r.json()) as { pending?: boolean }).pending === true;
+  } catch { return false; }
 }
 export const sessionLost = () => sessionStore.update((x) => (x.phase === 'ready' ? { ...x, phase: 'signed-out' } : x));
 export async function signOut() {

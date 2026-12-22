@@ -1,6 +1,8 @@
+import { canvasFont, textVersion } from './font';
+import { nameOf, tr } from './i18n';
 import { COLOR } from './overlay';
 import { DAY, lowerBound, MAX_SPAN, type Layer, type Mark, type Span, type TimelineSource } from './timeline-data';
-import { dayStart, fDate, fMinute, fMonthDay, fTime, fTimeMs, fWeekday, now } from './time';
+import { dayStart, fDate, fMinute, fMonthDay, fTime, fTimeMs, fWeekday, now, fSpan } from './time';
 import type { LabelColor } from './types';
 
 export const LABEL_HEX: Record<LabelColor, string> = {
@@ -213,7 +215,7 @@ export class TimelineView {
     if (a !== b) this.view = Math.abs(a.s - b.s) < near && Math.abs(a.e - b.e) < near ? b : { s: a.s + (b.s - a.s) * 0.3, e: a.e + (b.e - a.e) * 0.3 };
     const v = this.view, px = (v.e - v.s) / W;
     const since = this.hooks.recordingSince();
-    const sig = [W, H, dpr, v.s, v.e, this.source.version, this.colorBy, this.live, this.hoverX, head === null ? '' : Math.round((head - v.s) / px), Math.round((t - v.s) / px), since].join();
+    const sig = [W, H, dpr, textVersion(), v.s, v.e, this.source.version, this.colorBy, this.live, this.hoverX, head === null ? '' : Math.round((head - v.s) / px), Math.round((t - v.s) / px), since].join();
     if (sig === this.drawn) return;
     this.drawn = sig;
     if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); this.hatch = null; }
@@ -227,7 +229,7 @@ export class TimelineView {
     const yP = AXIS, yM = yP + pas + 1, yF = yM + mot + 1, bottom = yF + foot;
     g.fillStyle = '#0b0c0d';
     g.fillRect(0, 0, W, H);
-    g.font = '11px "IBM Plex Mono", monospace';
+    g.font = `11px ${canvasFont()}`;
     g.textBaseline = 'middle';
     g.save();
     g.beginPath();
@@ -244,8 +246,8 @@ export class TimelineView {
       this.passages(layer, W, yP, pas);
     } else {
       g.fillStyle = this.source.error ? COLOR.alarm : '#8b9196';
-      g.font = '12px "Pretendard Variable", sans-serif';
-      g.fillText(this.source.error ? `타임라인을 불러오지 못했습니다: ${this.source.error}` : '타임라인 불러오는 중', GUTTER + 12, yP + pas / 2);
+      g.font = `12px ${canvasFont()}`;
+      g.fillText(this.source.error ? tr()('timeline_failed', { why: this.source.error }) : tr()('timeline_loading'), GUTTER + 12, yP + pas / 2);
     }
     const xn = this.xAt(t);
     if (since !== null && xn > GUTTER) { const x = Math.max(GUTTER, this.xAt(since)); g.fillStyle = COLOR.alarm; g.fillRect(x, yF, Math.max(2, xn - x), foot); }
@@ -260,7 +262,7 @@ export class TimelineView {
       const x = Math.round(this.xAt(head));
       g.fillStyle = COLOR.select;
       g.fillRect(x - 1, 0, 2, bottom);
-      g.font = '600 11px "IBM Plex Mono", monospace';
+      g.font = `600 11px ${canvasFont()}`;
       const text = this.pxPerMs() > 1 / 500 ? fTimeMs(head) : fTime(head), w = g.measureText(text).width + 8;
       const fx = Math.min(W - w, Math.max(GUTTER, x - w / 2));
       g.fillRect(fx, 1, w, AXIS - 4);
@@ -276,12 +278,12 @@ export class TimelineView {
     g.fillRect(GUTTER - 1, 0, 1, H);
     g.fillStyle = '#a4aab0';
     g.fillText(fMonthDay(Math.max(v.s, t - MAX_SPAN)), 5, AXIS / 2);
-    g.font = '11px "Pretendard Variable", sans-serif';
-    g.fillText('입장', 5, yP + pas * 0.27);
-    g.fillText('퇴장', 5, yP + pas * 0.75);
-    g.fillText('동작', 5, yM + mot / 2 + 0.5);
-    g.fillText('녹화', 5, yF + foot / 2 + 0.5);
-    g.fillText('31일', 5, H - MAP / 2 - 0.5);
+    g.font = `11px ${canvasFont()}`;
+    g.fillText(tr()('dir_in'), 5, yP + pas * 0.27);
+    g.fillText(tr()('dir_out'), 5, yP + pas * 0.75);
+    g.fillText(tr()('motion_word'), 5, yM + mot / 2 + 0.5);
+    g.fillText(tr()('recording'), 5, yF + foot / 2 + 0.5);
+    g.fillText(fSpan(MAX_SPAN), 5, H - MAP / 2 - 0.5);
   }
 
   private axis(W: number, bottom: number) {
@@ -305,7 +307,7 @@ export class TimelineView {
       if (step || Math.round(d / DAY) % every === 0) {
         g.fillStyle = '#e4e6e8';
         g.fillText(step || dayPx >= 80 ? `${fMonthDay(d)} ` : fMonthDay(d), this.xAt(d) + 3, AXIS / 2);
-        if (step || dayPx >= 80) { g.font = '11px "Pretendard Variable", sans-serif'; g.fillText(fWeekday(d), this.xAt(d) + 41, AXIS / 2); g.font = '11px "IBM Plex Mono", monospace'; }
+        if (step || dayPx >= 80) { g.font = `11px ${canvasFont()}`; g.fillText(fWeekday(d), this.xAt(d) + 41, AXIS / 2); g.font = `11px ${canvasFont()}`; }
       }
       d = next;
     }
@@ -332,13 +334,13 @@ export class TimelineView {
       g.fillRect(x, yP, 1, bottom - yP);
       g.fillRect(x + w - 1, yP, 1, bottom - yP);
       if (w > 60) {
-        g.font = '600 11px "Pretendard Variable", sans-serif';
+        g.font = `600 11px ${canvasFont()}`;
         const tx = Math.max(GUTTER, x) + 6;
         g.fillStyle = '#0b0c0d';
         g.fillRect(tx - 3, yP + 4, 47, 15);
         g.fillStyle = '#ff8f88';
-        g.fillText('녹화 중단', tx, yP + 12);
-        g.font = '11px "IBM Plex Mono", monospace';
+        g.fillText(tr()('outage'), tx, yP + 12);
+        g.font = `11px ${canvasFont()}`;
       }
     }
   }
@@ -400,21 +402,21 @@ export class TimelineView {
       }
       return;
     }
-    g.font = '11px "Pretendard Variable", sans-serif';
+    g.font = `11px ${canvasFont()}`;
     const half = Math.floor(h / 2) - 2, end = { up: -1, dn: -1 }, row = Math.min(half, 18);
     for (let i = from; i < list.length && list[i]!.s < v.e; i++) {
       const m = list[i]!, x = this.xAt(m.s), w = Math.max(3, this.xAt(m.e) - x), out = m.direction === 'out', key = out ? 'dn' : 'up';
       const top = m.direction === 'unknown' ? mid - row / 2 : out ? mid + 2 : mid - row - 1;
       g.fillStyle = this.tint(m);
       g.fillRect(x, top, w, row);
-      const name = m.name ?? '얼굴 없음', tw = g.measureText(name).width;
+      const name = m.personId === null ? tr()('no_face') : nameOf(m), tw = g.measureText(name).width;
       const nextOne = list.slice(i + 1, i + 6).find((n) => (n.direction === 'out') === out);
       const left = Math.max(x, GUTTER), inside = x + w - left > tw + 6, room = nextOne ? this.xAt(nextOne.s) - x - w : Infinity;
       if (inside) { g.fillStyle = '#000'; g.fillText(name, left + 4, top + row / 2 + 0.5); }
       else if (x + w >= GUTTER && room > tw + 8 && end[key] < x) g.fillText(name, x + w + 3, top + row / 2 + 0.5);
       end[key] = x + w;
     }
-    g.font = '11px "IBM Plex Mono", monospace';
+    g.font = `11px ${canvasFont()}`;
   }
 
   /** All 31 days with the current view marked. */

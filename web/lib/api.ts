@@ -1,8 +1,10 @@
+import { reasonText, type Reason } from './i18n';
+
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string, readonly retryAfter: number | null = null, readonly fields: Record<string, string> = {}) { super(message); }
+  constructor(readonly status: number, readonly code: string, message: string, readonly retryAfter: number | null = null, readonly fields: Record<string, Reason | string> = {}, readonly params: Reason['params'] = {}) { super(message); }
 }
 /** The person closed a dialog the request depended on; not worth reporting. */
-export class Cancelled extends Error { constructor() { super('취소했습니다.'); } }
+export class Cancelled extends Error { constructor() { super('cancelled'); } }
 
 type QueryValue = string | number | boolean | null | undefined | readonly (string | number)[];
 export type Query = Record<string, QueryValue>;
@@ -38,14 +40,15 @@ export async function request(method: string, path: string, o: Options = {}, rep
     });
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw e;
-    throw new ApiError(0, 'network', '서버에 연결할 수 없습니다.');
+    throw new ApiError(0, 'network', 'network error');
   }
   if (res.ok) return res;
-  let code = `http_${res.status}`, message = res.status >= 502 ? 'API 서버가 응답하지 않습니다.' : `요청이 실패했습니다 (HTTP ${res.status}).`;
-  let fields: Record<string, string> | undefined;
+  let code = `http_${res.status}`, message = `HTTP ${res.status}`, params: Reason['params'];
+  let fields: Record<string, Reason | string> | undefined;
   try {
-    const { error } = (await res.json()) as { error?: { code?: string; message?: string; fields?: Record<string, string> } };
+    const { error } = (await res.json()) as { error?: { code?: string; message?: string; params?: Reason['params']; fields?: Record<string, Reason | string> } };
     fields = error?.fields;
+    params = error?.params;
     if (error?.code) code = error.code;
     if (error?.message) message = error.message;
   } catch { /* not a JSON error; the generic message stands */ }
@@ -54,7 +57,7 @@ export async function request(method: string, path: string, o: Options = {}, rep
     return request(method, path, o, true);
   }
   if (res.status === 401 && !o.keepSession) hooks.unauthorized();
-  throw new ApiError(res.status, code, message, Number(res.headers.get('retry-after')) || null, fields);
+  throw new ApiError(res.status, code, message, Number(res.headers.get('retry-after')) || null, fields, params);
 }
 
 export async function api<T = void>(method: string, path: string, o?: Options): Promise<T> {
@@ -63,7 +66,12 @@ export async function api<T = void>(method: string, path: string, o?: Options): 
 }
 
 export const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
-export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+export function toReason(e: unknown): Reason {
+  if (!(e instanceof ApiError)) return { code: '', message: e instanceof Error ? e.message : String(e) };
+  const plain = e.code.startsWith('http_') && e.code !== 'http_413';
+  return { code: plain ? (e.status >= 502 ? 'no_answer' : 'http') : e.code, message: e.message, params: { status: e.status, ...(e.retryAfter && { seconds: e.retryAfter }), ...e.params } };
+}
+export const errorText = (e: unknown) => reasonText(toReason(e));
 
 export async function download(path: string, query: Query, filename: string) {
   const url = URL.createObjectURL(await (await request('GET', path, { query })).blob());

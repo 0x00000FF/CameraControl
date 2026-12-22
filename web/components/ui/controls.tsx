@@ -1,4 +1,5 @@
 'use client';
+import { useT } from '@/lib/i18n';
 import { useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref, type TextareaHTMLAttributes } from 'react';
 import { Icon, type IconName } from './icon';
 
@@ -57,6 +58,7 @@ export function RadioGroup<T extends string>({ label, value, options, onChange, 
 interface FieldProps extends InputHTMLAttributes<HTMLInputElement> { label: string; hint?: ReactNode; error?: string | null; bare?: boolean; ref?: Ref<HTMLInputElement> }
 /** `bare` keeps the label for screen readers only. */
 export function Field({ label, hint, error, type, bare, className, ...rest }: FieldProps) {
+  const tx = useT();
   const id = useId();
   const [shown, setShown] = useState(false);
   const secret = type === 'password';
@@ -65,7 +67,7 @@ export function Field({ label, hint, error, type, bare, className, ...rest }: Fi
       <label htmlFor={id} className={bare ? 'sr' : undefined}>{label}</label>
       <div className="input">
         <input id={id} type={secret && shown ? 'text' : type} spellCheck={false} aria-invalid={!!error} aria-describedby={hint || error ? `${id}h` : undefined} {...rest} />
-        {secret && <Button kind="ghost" icon="eye" on={shown} aria-label="비밀번호 표시" tabIndex={-1} onClick={() => setShown(!shown)} />}
+        {secret && <Button kind="ghost" icon="eye" on={shown} aria-label={tx('show_password')} tabIndex={-1} onClick={() => setShown(!shown)} />}
       </div>
       {(error || hint) && <p id={`${id}h`} className={error ? 'bad' : 'dim'}>{error ?? hint}</p>}
     </div>
@@ -100,6 +102,7 @@ export function Slider({ label, value, min, max, step, onChange, text }: { label
 
 /** Number with its unit and our own steppers. Holds what is typed until it is a number in range. */
 export function NumberField({ label, value, min, max, step = 1, unit, onChange, disabled }: { label: string; value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void; disabled?: boolean }) {
+  const tx = useT();
   const [draft, setDraft] = useState<string | null>(null);
   const tidy = (v: number) => Number(Math.min(max, Math.max(min, v)).toFixed(4));
   const n = draft === null ? value : Number(draft), ok = draft === null || (draft.trim() !== '' && Number.isFinite(n) && n >= min && n <= max);
@@ -111,7 +114,7 @@ export function NumberField({ label, value, min, max, step = 1, unit, onChange, 
         onBlur={() => { if (!ok && draft?.trim() && Number.isFinite(n)) onChange(tidy(n)); setDraft(null); }}
         onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); bump(e.key === 'ArrowUp' ? 1 : -1); } }} />
       {unit && <span className="dim">{unit}</span>}
-      <Button kind="ghost" icon="minus" aria-label={`${label} 줄이기`} tabIndex={-1} disabled={disabled || value <= min} onClick={() => bump(-1)} /><Button kind="ghost" icon="plus" aria-label={`${label} 늘리기`} tabIndex={-1} disabled={disabled || value >= max} onClick={() => bump(1)} />
+      <Button kind="ghost" icon="minus" aria-label={tx('decrease', { name: label })} tabIndex={-1} disabled={disabled || value <= min} onClick={() => bump(-1)} /><Button kind="ghost" icon="plus" aria-label={tx('increase', { name: label })} tabIndex={-1} disabled={disabled || value >= max} onClick={() => bump(1)} />
     </div>{!ok && <span className="bad">{min}~{max}</span>}</div>
   );
 }

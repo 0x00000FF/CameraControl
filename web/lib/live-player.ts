@@ -1,11 +1,12 @@
+import { tr } from './i18n';
 import { wsUrl } from './events';
 import { checkSession } from './session';
 
 export type LiveState =
   | { mode: 'connecting' }
   | { mode: 'live' }
-  | { mode: 'retry'; at: number; why: string }
-  | { mode: 'snapshot'; why: string };
+  | { mode: 'retry'; at: number; why: () => string }
+  | { mode: 'snapshot'; why: () => string };
 
 type Source = typeof MediaSource;
 const mediaSource = (): Source | undefined => {
@@ -74,7 +75,7 @@ export class LivePlayer {
 
   private connect = () => {
     this.close();
-    if (!mediaSource()) return this.fallback('이 브라우저는 실시간 스트림 재생(MSE)을 지원하지 않습니다');
+    if (!mediaSource()) return this.fallback(() => tr()('no_mse'));
     if (this.state.mode !== 'snapshot') this.set({ mode: 'connecting' });
     const ws = (this.ws = new WebSocket(wsUrl('live')));
     ws.binaryType = 'arraybuffer';
@@ -88,11 +89,11 @@ export class LivePlayer {
       if (this.ws !== ws) return;
       const opened = this.playing;
       if (!opened) void checkSession();
-      this.retry(e.code === 1012 ? '인코더가 다시 시작되었습니다' : e.code === 1013 ? '영상이 아직 준비되지 않았습니다' : '영상 연결이 끊겼습니다', e.code === 1012 ? 400 : undefined);
+      this.retry(() => (e.code === 1012 ? tr()('encoder_restarted') : e.code === 1013 ? tr()('video_not_ready') : tr()('video_lost')), e.code === 1012 ? 400 : undefined);
     };
   };
 
-  private retry(why: string, wait = Math.min(8000, 500 * 2 ** this.tries)) {
+  private retry(why: () => string, wait = Math.min(8000, 500 * 2 ** this.tries)) {
     this.tries++;
     this.close();
     if (this.stopped) return;
@@ -101,13 +102,13 @@ export class LivePlayer {
   }
 
   /** The stream arrived but could not be decoded. */
-  private failed(why: string) {
+  private failed(why: () => string) {
     this.decodeFailures++;
     if (this.decodeFailures >= 3) this.fallback(why);
     else this.retry(why);
   }
 
-  private fallback(why: string) {
+  private fallback(why: () => string) {
     this.close();
     if (this.stopped) return;
     if (this.state.mode !== 'snapshot') { this.set({ mode: 'snapshot', why }); this.poll(); }
@@ -136,19 +137,19 @@ export class LivePlayer {
   private open(text: string) {
     const Source = mediaSource()!;
     let type: string;
-    try { type = `video/mp4; codecs="${(JSON.parse(text) as { codec: string }).codec}"`; } catch { return this.failed('영상 정보를 읽지 못했습니다'); }
-    if (!Source.isTypeSupported(type)) return this.fallback(`이 브라우저가 영상 코덱을 지원하지 않습니다 (${type.slice(19, -1)})`);
+    try { type = `video/mp4; codecs="${(JSON.parse(text) as { codec: string }).codec}"`; } catch { return this.failed(() => tr()('video_info_bad')); }
+    if (!Source.isTypeSupported(type)) return this.fallback(() => tr()('codec_unsupported', { codec: type.slice(19, -1) }));
     const media = (this.media = new Source());
     this.video.disableRemotePlayback = true; // required by ManagedMediaSource
     this.video.src = this.url = URL.createObjectURL(media);
     media.addEventListener('sourceopen', () => {
       if (this.media !== media) return;
-      try { this.buffer = media.addSourceBuffer(type); } catch { return this.failed('영상 디코더를 열지 못했습니다'); }
+      try { this.buffer = media.addSourceBuffer(type); } catch { return this.failed(() => tr()('decoder_failed')); }
       this.buffer.addEventListener('updateend', this.drain);
-      this.buffer.addEventListener('error', () => { if (this.media === media) this.failed('영상 데이터를 해석하지 못했습니다'); });
+      this.buffer.addEventListener('error', () => { if (this.media === media) this.failed(() => tr()('data_bad')); });
       this.drain();
     }, { once: true });
-    this.video.onerror = () => { if (this.media === media) this.failed('영상 디코딩에 실패했습니다'); };
+    this.video.onerror = () => { if (this.media === media) this.failed(() => tr()('decode_failed')); };
   }
 
   private push(data: ArrayBuffer) {
@@ -157,7 +158,7 @@ export class LivePlayer {
     this.lastChunk = t;
     this.queue.push(data);
     this.queued += data.byteLength;
-    if (this.queued > MAX_QUEUE) return this.retry('영상 처리가 밀려 다시 연결합니다', 0);
+    if (this.queued > MAX_QUEUE) return this.retry(() => tr()('video_behind'), 0);
     this.drain();
   }
 
@@ -174,13 +175,13 @@ export class LivePlayer {
       this.queued -= next.byteLength;
     } catch (e) {
       if (e instanceof DOMException && e.name === 'QuotaExceededError' && at - start > 1) b.remove(start, at - 0.5);
-      else this.failed('영상 버퍼 오류');
+      else this.failed(() => tr()('buffer_error'));
     }
   };
 
   private watch = () => {
     const v = this.video, t = performance.now();
-    if (this.ws && t - this.lastData > SILENCE) return this.retry('영상 신호가 들어오지 않습니다');
+    if (this.ws && t - this.lastData > SILENCE) return this.retry(() => tr()('no_video_data'));
     if (!this.buffer || !v.buffered.length) return;
     const end = v.buffered.end(v.buffered.length - 1), last = v.buffered.start(v.buffered.length - 1);
     // One late chunk must not stall playback, so stay a little more than one chunk behind.
@@ -201,7 +202,7 @@ export class LivePlayer {
       }
     } else if (!document.hidden && t - this.stuckSince > 4000) {
       this.stuckSince = t;
-      this.failed('영상이 멈춰 다시 연결합니다');
+      this.failed(() => tr()('video_stuck'));
     }
   };
 

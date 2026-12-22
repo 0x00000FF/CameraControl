@@ -1,3 +1,5 @@
+import { canvasFont, textVersion } from './font';
+import { nameOf, tr } from './i18n';
 import { Store } from './store';
 import type { NormRect } from './types';
 
@@ -19,6 +21,7 @@ export interface Box {
   personId: number | null;
   passageId: number | null;
   name: string | null;
+  temp_no: number | null;
   registered: boolean;
   similarity: number | null;
 }
@@ -74,7 +77,7 @@ export class Overlay {
     const c = this.canvas, dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight, o = overlayOptions.get();
     if (!W || !H) return;
     this.boxes = o.all ? this.read() : [];
-    const sig = JSON.stringify([W, H, dpr, o, this.size, this.door, this.boxes]);
+    const sig = JSON.stringify([W, H, dpr, textVersion(), o, this.size, this.door, this.boxes]);
     if (this.drawn === sig) return;
     this.drawn = sig;
     if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
@@ -86,7 +89,7 @@ export class Overlay {
     g.beginPath();
     g.rect(...this.place({ x: 0, y: 0, w: 1, h: 1 }));
     g.clip();
-    g.font = `600 ${W < 500 ? 11 : 12}px "Pretendard Variable", sans-serif`;
+    g.font = `600 ${W < 500 ? 11 : 12}px ${canvasFont()}`;
     g.textBaseline = 'middle';
     if (this.door && o.door) {
       const [x, y, w, h] = this.place(this.door);
@@ -95,14 +98,14 @@ export class Overlay {
       g.setLineDash([6, 4]);
       g.strokeRect(x, y, w, h);
       g.setLineDash([]);
-      tag(g, '출입문', x, y + h - 17, COLOR.door, false);
+      tag(g, tr()('door'), x, y + h - 17, COLOR.door, false);
     }
     for (const b of this.boxes) {
       const color = b.personId === null ? COLOR.noface : b.registered ? COLOR.registered : COLOR.unregistered;
       if (b.body && o.body) brackets(g, ...this.place(b.body), color);
       if (b.face && o.face) { g.strokeStyle = color; g.lineWidth = 1.5; g.strokeRect(...this.place(b.face)); }
       const at = (o.body && b.body) || (o.face && b.face) || b.body || b.face;
-      const text = [o.name && (b.personId === null ? '미확인' : (b.name ?? `#${b.personId}`)), o.similarity && b.similarity !== null && `${(b.similarity * 100).toFixed(0)}%`].filter(Boolean).join(' ');
+      const text = [o.name && (b.personId === null ? tr()('not_identified') : nameOf(b)), o.similarity && b.similarity !== null && `${(b.similarity * 100).toFixed(0)}%`].filter(Boolean).join(' ');
       if (at && text) { const [x, y] = this.place(at); tag(g, text, x, y >= 18 ? y - 17 : y, color, true); }
     }
     g.restore();

@@ -1,4 +1,5 @@
 'use client';
+import { type MessageKey, useT } from '@/lib/i18n';
 import Link from 'next/link';
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { saveUrl } from '@/lib/api';
@@ -23,11 +24,12 @@ import { toast, toastError } from './ui/toast';
 
 const RATES = [0.25, 0.5, 1, 2, 4, 8].map((value) => ({ value, label: `${value}×` }));
 const H = 3_600_000;
-const ZOOMS: [string, number][] = [['1분', 60_000], ['10분', 600_000], ['1시간', H], ['6시간', 6 * H], ['1일', DAY], ['7일', 7 * DAY], ['31일', MAX_SPAN]];
+const ZOOMS = [60_000, 600_000, H, 6 * H, DAY, 7 * DAY, MAX_SPAN];
 
 export interface PlayerHandle { goto: (t: number, play?: boolean) => Promise<boolean> }
-/** Picture, transport and timeline, the same on 라이브 and 녹화. */
+/** Picture, transport and timeline, the same on Live and Recordings. */
 export function Player({ ref, stage, span, onData }: { ref?: Ref<PlayerHandle>; stage: Stage; span: number; onData?: (l: Layer) => void }) {
+  const tx = useT();
   const root = useRef<HTMLDivElement>(null), line = useRef<TimelineHandle>(null);
   const live = useRef<HTMLVideoElement>(null), still = useRef<HTMLImageElement>(null), a = useRef<HTMLVideoElement>(null), b = useRef<HTMLVideoElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const mode = useStore(stage.mode), pb = useStore(stage.playback), rate = useStore(stage.rate);
@@ -40,7 +42,7 @@ export function Player({ ref, stage, span, onData }: { ref?: Ref<PlayerHandle>; 
     return stage.attach(
       { live: live.current!, still: still.current!, a: a.current!, b: b.current!, canvas: canvas.current! },
       (x) => { if (x.personId !== null) openPerson(x.personId); else if (x.passageId !== null) windows.set({ kind: 'passage', id: x.passageId }); },
-      (id) => directory.get().byId.get(id)?.registered,
+      (id) => directory.get().byId.get(id),
     );
   }, [stage]);
   useEvent('tracks', (e) => stage.liveTracks.push(e.tracks));
@@ -51,13 +53,13 @@ export function Player({ ref, stage, span, onData }: { ref?: Ref<PlayerHandle>; 
     if (stage.hasLive && now() - t < 1500) { stage.goLive(); return true; }
     const ok = await stage.seek(t, play);
     if (ok) line.current?.reveal(stage.time() ?? t);
-    else toast('이 시각의 녹화는 아직 저장 중입니다. 잠시 뒤 다시 시도하세요.');
+    else toast(tx('err_still_saving'));
     return ok;
   };
   const jump = (dir: 1 | -1) => {
     const m = line.current?.neighbour(dir);
     if (m) void goto(m.s - 2000);
-    else toast(dir > 0 ? '다음 출입이 없습니다' : '이전 출입이 없습니다');
+    else toast(dir > 0 ? tx('no_next') : tx('no_prev'));
   };
   useImperativeHandle(ref, () => ({ goto }));
 
@@ -71,7 +73,7 @@ export function Player({ ref, stage, span, onData }: { ref?: Ref<PlayerHandle>; 
     document.addEventListener('fullscreenchange', f);
     return () => document.removeEventListener('fullscreenchange', f);
   }, []);
-  const snap = () => { stage.snapshot().then((n) => toast(`${n} 저장`), toastError); };
+  const snap = () => { stage.snapshot().then((n) => toast(tx('saved_file', { name: n })), toastError); };
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   useEffect(() => {
@@ -102,44 +104,44 @@ export function Player({ ref, stage, span, onData }: { ref?: Ref<PlayerHandle>; 
   return (
     <div ref={root} className={cx('player', full && 'full')}>
       <div className="stage-bar">
-        {recorded ? <><span className="tagline">녹화 재생</span><PlaybackClock stage={stage} /></> : <><RecLamp /><RecordingMode /><LiveInfo stage={stage} /></>}
+        {recorded ? <><span className="tagline">{tx('playback')}</span><PlaybackClock stage={stage} /></> : <><RecLamp /><RecordingMode /><LiveInfo stage={stage} /></>}
         <span className="grow" />
         {full && <Clock />}
         {!recorded && <MotionMeter />}
         <DisplayMenu />
-        <Button kind="ghost" icon="camera" aria-label="화면 저장 (S)" onClick={snap} />
-        <Button kind="ghost" icon={full ? 'shrink' : 'expand'} aria-label={full ? '전체 화면 끝내기 (F)' : '전체 화면 (F)'} onClick={fullscreen} />
+        <Button kind="ghost" icon="camera" aria-label={tx('snapshot')} onClick={snap} />
+        <Button kind="ghost" icon={full ? 'shrink' : 'expand'} aria-label={full ? tx('fullscreen_exit') : tx('fullscreen')} onClick={fullscreen} />
       </div>
       <div className={cx('stage', recorded ? 'recorded' : 'live')} onDoubleClick={fullscreen}>
-        <video ref={live} className="of-live" muted playsInline autoPlay aria-label="실시간 영상" />
+        <video ref={live} className="of-live" muted playsInline autoPlay aria-label={tx('live_video')} />
         <img ref={still} className="of-live" alt="" />
-        <video ref={a} className="of-rec" data-front="1" muted playsInline aria-label="녹화 영상" />
+        <video ref={a} className="of-rec" data-front="1" muted playsInline aria-label={tx('recorded_video')} />
         <video ref={b} className="of-rec" muted playsInline aria-hidden="true" />
         <canvas ref={canvas} aria-hidden="true" onClick={() => stage.toggle()} />
         <StageMessage stage={stage} />
       </div>
-      <div className="transport" role="toolbar" aria-label="재생">
+      <div className="transport" role="toolbar" aria-label={tx('play')}>
         <span className="set">
-          <Button icon="prev" aria-label="이전 출입 (P)" onClick={() => jump(-1)} />
-          <Button icon="stepBack" aria-label="한 프레임 뒤로 (,)" disabled={!recorded} onClick={() => stage.step(-1)} />
-          <Button icon={pb.playing ? 'pause' : 'play'} className="main" aria-label={pb.playing ? '일시정지 (스페이스)' : '재생 (스페이스)'} disabled={!recorded} onClick={() => stage.toggle()} />
-          <Button icon="stepForward" aria-label="한 프레임 앞으로 (.)" disabled={!recorded} onClick={() => stage.step(1)} />
-          <Button icon="next" aria-label="다음 출입 (N)" onClick={() => jump(1)} />
+          <Button icon="prev" aria-label={tx('prev_passage')} onClick={() => jump(-1)} />
+          <Button icon="stepBack" aria-label={tx('frame_back')} disabled={!recorded} onClick={() => stage.step(-1)} />
+          <Button icon={pb.playing ? 'pause' : 'play'} className="main" aria-label={pb.playing ? tx('pause_key') : tx('play_key')} disabled={!recorded} onClick={() => stage.toggle()} />
+          <Button icon="stepForward" aria-label={tx('frame_forward')} disabled={!recorded} onClick={() => stage.step(1)} />
+          <Button icon="next" aria-label={tx('next_passage')} onClick={() => jump(1)} />
         </span>
-        <Select label="재생 속도" options={RATES} value={rate} onChange={(r) => stage.setRate(r)} className="rate" />
-        {stage.hasLive && <Button className="to-live" on={!recorded} aria-label="라이브로 (L)" onClick={() => stage.goLive()}><i aria-hidden="true" />LIVE</Button>}
-        <Button icon="clock" onClick={() => setAsking(true)} title="시각으로 이동 (G)">이동</Button>
-        <Button icon="down" disabled={!recorded || !pb.segment} title={pb.segment ? `${fDateTime(pb.segment.start)} 녹화 파일 받기` : undefined} onClick={() => { if (pb.segment) saveUrl(`/api/recordings/${pb.segment.id}.mp4?download=1`, `cctv-${fStamp(pb.segment.start)}.mp4`); }}>받기</Button>
-        <Button icon="shield" disabled={!recorded || !pb.segment} title="이 녹화의 해시와 시점 증명" onClick={() => { if (pb.segment) windows.set({ kind: 'integrity', id: pb.segment.id }); }}>무결성</Button>
-        <Button onClick={() => windows.set({ kind: 'verify' })}>파일 검증</Button>
+        <Select label={tx('speed')} options={RATES} value={rate} onChange={(r) => stage.setRate(r)} className="rate" />
+        {stage.hasLive && <Button className="to-live" on={!recorded} aria-label={tx('to_live')} onClick={() => stage.goLive()}><i aria-hidden="true" />LIVE</Button>}
+        <Button icon="clock" onClick={() => setAsking(true)} title={tx('goto_key')}>{tx('goto')}</Button>
+        <Button icon="down" disabled={!recorded || !pb.segment} title={pb.segment ? tx('download_recording', { time: fDateTime(pb.segment.start) }) : undefined} onClick={() => { if (pb.segment) saveUrl(`/api/recordings/${pb.segment.id}.mp4?download=1`, `cctv-${fStamp(pb.segment.start)}.mp4`); }}>{tx('download')}</Button>
+        <Button icon="shield" disabled={!recorded || !pb.segment} title={tx('integrity_hint')} onClick={() => { if (pb.segment) windows.set({ kind: 'integrity', id: pb.segment.id }); }}>{tx('integrity')}</Button>
+        <Button onClick={() => windows.set({ kind: 'verify' })}>{tx('verify_file')}</Button>
         <span className="grow" />
-        <Select multiple label="인물" search placeholder="인물 전체" options={people} value={filter.people} onChange={(v) => setFilter({ ...filter, people: v })} />
-        <Select multiple label="라벨" placeholder="라벨 전체" options={labels} value={filter.labels} onChange={(v) => setFilter({ ...filter, labels: v })} />
-        <Select label="출입 색" options={[{ value: 'state', label: '등록 상태 색' }, { value: 'label', label: '라벨 색' }]} value={colorBy} onChange={setColorBy} />
-        <span className="set zooms" role="group" aria-label="타임라인 범위">
-          <Button icon="minus" aria-label="축소" onClick={() => line.current?.zoomBy(1 / 0.6)} />
-          {ZOOMS.map(([n, s]) => <Button key={n} onClick={() => line.current?.zoomTo(s)}>{n}</Button>)}
-          <Button icon="plus" aria-label="확대" onClick={() => line.current?.zoomBy(0.6)} />
+        <Select multiple label={tx('person')} search placeholder={tx('all_people')} options={people} value={filter.people} onChange={(v) => setFilter({ ...filter, people: v })} />
+        <Select multiple label={tx('label')} placeholder={tx('all_labels')} options={labels} value={filter.labels} onChange={(v) => setFilter({ ...filter, labels: v })} />
+        <Select label={tx('mark_color')} options={[{ value: 'state', label: tx('color_by_state') }, { value: 'label', label: tx('color_by_label') }]} value={colorBy} onChange={setColorBy} />
+        <span className="set zooms" role="group" aria-label={tx('timeline_range')}>
+          <Button icon="minus" aria-label={tx('zoom_out')} onClick={() => line.current?.zoomBy(1 / 0.6)} />
+          {ZOOMS.map((s) => <Button key={s} onClick={() => line.current?.zoomTo(s)}>{fSpan(s)}</Button>)}
+          <Button icon="plus" aria-label={tx('zoom_in')} onClick={() => line.current?.zoomBy(0.6)} />
         </span>
       </div>
       <Timeline ref={line} stage={stage} span={span} filter={filter} colorBy={colorBy} onSeek={(t) => void goto(t)} onGoto={() => setAsking(true)} onData={onData} />
@@ -149,37 +151,41 @@ export function Player({ ref, stage, span, onData }: { ref?: Ref<PlayerHandle>; 
 }
 
 function GotoModal({ initial, onClose, onGo }: { initial: number; onClose: () => void; onGo: (t: number) => void }) {
+  const tx = useT();
   const [t, setT] = useState(() => Math.floor(initial / 1000) * 1000), [ok, setOk] = useState(true);
-  const quick: [string, number][] = [['1분 전', 60_000], ['10분 전', 600_000], ['1시간 전', H], ['하루 전', DAY], ['7일 전', 7 * DAY]];
+  const quick = [60_000, 600_000, H, DAY, 7 * DAY];
   return (
-    <Modal title="시각으로 이동" className="goto" submit="이동" invalid={!ok} onClose={onClose} onSubmit={() => { const active = document.activeElement as HTMLInputElement | null; active?.blur(); onGo(t); }}>
-      <div className="field"><span>날짜와 시각</span><DateTimeField label="이동할 시각" value={t} onChange={setT} onValidity={setOk} /></div>
-      <p className="dim">시각만 써도 됩니다. 예: 14:05:30.250</p>
-      <div className="quick">{quick.map(([n, d]) => <Button key={n} onClick={() => onGo(now() - d)}>{n}</Button>)}</div>
+    <Modal title={tx('goto_title')} className="goto" submit={tx('goto')} invalid={!ok} onClose={onClose} onSubmit={() => { const active = document.activeElement as HTMLInputElement | null; active?.blur(); onGo(t); }}>
+      <div className="field"><span>{tx('date_time')}</span><DateTimeField label={tx('goto_time')} value={t} onChange={setT} onValidity={setOk} /></div>
+      <p className="dim">{tx('goto_hint')}</p>
+      <div className="quick">{quick.map((d) => <Button key={d} onClick={() => onGo(now() - d)}>{tx('ago', { span: fSpan(d) })}</Button>)}</div>
     </Modal>
   );
 }
 
-const PARTS: [keyof OverlayOptions, string][] = [['body', '몸 사각형'], ['face', '얼굴 사각형'], ['name', '이름'], ['similarity', '유사도'], ['door', '출입문 영역']];
+const PARTS = [['body', 'box_body'], ['face', 'box_face'], ['name', 'name'], ['similarity', 'similarity'], ['door', 'door_area']] as const satisfies readonly (readonly [keyof OverlayOptions, MessageKey])[];
 function DisplayMenu() {
+  const tx = useT();
   const o = useStore(overlayOptions), [open, setOpen] = useState(false), anchor = useRef<HTMLButtonElement>(null);
   return <>
-    <Button ref={anchor} kind="ghost" icon="target" aria-label="영상 위 표시 설정" aria-expanded={open} className={o.all ? undefined : 'dim'} onClick={() => setOpen(!open)}>표시{!o.all && ' 꺼짐'}</Button>
-    {open && <Popup anchor={anchor} wide onClose={() => setOpen(false)}><div className="display" role="group" aria-label="영상 위 표시">
-      <Checkbox checked={o.all} onChange={(all) => overlayOptions.set({ ...o, all })}>전체 표시 <kbd>B</kbd></Checkbox>
-      {PARTS.map(([k, n]) => <Checkbox key={k} checked={o[k]} disabled={!o.all} onChange={(v) => overlayOptions.set({ ...o, [k]: v })}>{n}</Checkbox>)}
+    <Button ref={anchor} kind="ghost" icon="target" aria-label={tx('display_settings')} aria-expanded={open} className={o.all ? undefined : 'dim'} onClick={() => setOpen(!open)}>{o.all ? tx('display') : tx('display_off')}</Button>
+    {open && <Popup anchor={anchor} wide onClose={() => setOpen(false)}><div className="display" role="group" aria-label={tx('display_group')}>
+      <Checkbox checked={o.all} onChange={(all) => overlayOptions.set({ ...o, all })}>{tx('show_all')} <kbd>B</kbd></Checkbox>
+      {PARTS.map(([k, n]) => <Checkbox key={k} checked={o[k]} disabled={!o.all} onChange={(v) => overlayOptions.set({ ...o, [k]: v })}>{tx(n)}</Checkbox>)}
     </div></Popup>}
   </>;
 }
 
 function RecordingMode() {
+  const tx = useT();
   const m = useStoreValue(statusStore, (s) => s?.recording.mode);
-  return m ? <span className="dim">{m === 'motion' ? '동작 감지 녹화' : '24시간 녹화'}</span> : null;
+  return m ? <span className="dim">{m === 'motion' ? tx('mode_motion') : tx('mode_continuous')}</span> : null;
 }
 function LiveInfo({ stage }: { stage: Stage }) {
+  const tx = useT();
   const ref = useRef<HTMLSpanElement>(null), s = useStore(stage.live);
-  useEffect(() => { const t = setInterval(() => { if (ref.current) ref.current.textContent = stage.live.get().mode === 'live' ? `지연 ${stage.liveTracks.delay().toFixed(1)}초` : ''; }, 500); return () => clearInterval(t); }, [stage]);
-  return <>{s.mode === 'snapshot' && <span className="warn cut" title={s.why}>정지 화면 모드: {s.why}</span>}<span ref={ref} className="num dim" /></>;
+  useEffect(() => { const t = setInterval(() => { if (ref.current) ref.current.textContent = stage.live.get().mode === 'live' ? tx('delay_n', { n: stage.liveTracks.delay().toFixed(1) }) : ''; }, 500); return () => clearInterval(t); }, [stage, tx]);
+  return <>{s.mode === 'snapshot' && <span className="warn cut" title={s.why()}>{tx('snapshot_mode', { why: s.why() })}</span>}<span ref={ref} className="num dim" /></>;
 }
 function PlaybackClock({ stage }: { stage: Stage }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -193,6 +199,7 @@ function PlaybackClock({ stage }: { stage: Stage }) {
 }
 
 function StageMessage({ stage }: { stage: Stage }) {
+  const tx = useT();
   const mode = useStore(stage.mode), live = useStore(stage.live), pb = useStore(stage.playback), notice = useStore(stage.notice);
   const setup = useStoreValue(settingsStore, (d) => !!d?.missing?.length), online = useStoreValue(statusStore, (s) => s?.capture.online);
   const [clock, setClock] = useState(0), [gone, setGone] = useState<number | null>(null);
@@ -201,18 +208,18 @@ function StageMessage({ stage }: { stage: Stage }) {
   useEffect(() => { if (!notice) return; const t = setTimeout(() => setGone(notice.at), notice.idle ? 2500 : 6000); return () => clearTimeout(t); }, [notice]);
   let big: ReactNode = null, small: ReactNode = null;
   if (mode === 'live') {
-    if (setup) { big = '아직 설정하지 않았습니다'; small = <>카메라와 저장 위치를 정하면 영상이 나옵니다. <Link href="/settings?setup=1">설정 시작</Link></>; }
-    else if (online === false) { big = '신호 없음'; small = '카메라가 연결되어 있지 않습니다.'; }
-    else if (live.mode === 'connecting') big = <><span className="spin" />영상 연결 중</>;
-    else if (live.mode === 'retry') { big = live.why; small = `${Math.max(0, Math.ceil((live.at - (clock || live.at)) / 1000))}초 뒤 다시 연결`; }
-  } else if (pb.error) big = pb.error;
-  else if (!pb.segment && !pb.loading) { big = '재생할 시각을 고르세요'; small = '아래 타임라인이나 출입 목록을 누르면 재생합니다.'; }
+    if (setup) { big = tx('not_set_up'); small = <>{tx('setup_needed_text')} <Link href="/settings?setup=1">{tx('start_setup')}</Link></>; }
+    else if (online === false) { big = tx('no_signal'); small = tx('camera_offline'); }
+    else if (live.mode === 'connecting') big = <><span className="spin" />{tx('connecting')}</>;
+    else if (live.mode === 'retry') { big = live.why(); small = tx('reconnect_in', { n: Math.max(0, Math.ceil((live.at - (clock || live.at)) / 1000)) }); }
+  } else if (pb.error) big = pb.error();
+  else if (!pb.segment && !pb.loading) { big = tx('pick_time'); small = tx('pick_time_text'); }
   else if (pb.loading) big = <span className="spin" />;
   const note = mode === 'playback' && notice && gone !== notice.at ? notice : null;
   return <>
     {big && <div className="message" role="status"><p>{big}</p>{small && <p className="dim">{small}</p>}</div>}
     {(note || (mode === 'playback' && pb.ended)) && <p className="note" role="status">{note
-      ? note.idle ? `녹화가 없는 ${fSpan(note.to - note.from)}을 건너뛰었습니다` : `${fTime(note.from)}에는 녹화가 없어 가장 가까운 ${fDateTime(note.to)} 녹화로 옮겼습니다`
-      : '가장 최근 녹화까지 재생했습니다'}</p>}
+      ? note.idle ? tx('skipped_idle', { span: fSpan(note.to - note.from) }) : tx('moved_nearest', { from: fTime(note.from), to: fDateTime(note.to) })
+      : tx('played_all')}</p>}
   </>;
 }

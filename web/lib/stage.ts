@@ -1,3 +1,5 @@
+import type { Person } from './types';
+import { tr } from './i18n';
 import { saveUrl, request } from './api';
 import { statusStore } from './events';
 import { LivePlayer, type LiveState } from './live-player';
@@ -28,7 +30,7 @@ export class Stage {
 
   constructor(readonly hasLive: boolean) { this.mode = new Store<'live' | 'playback'>(hasLive ? 'live' : 'playback'); }
 
-  attach(els: StageElements, onPick: (b: Box) => void, isRegistered: (id: number) => boolean | undefined) {
+  attach(els: StageElements, onPick: (b: Box) => void, known: (id: number) => Person | undefined) {
     this.els = els;
     const stream = (this.stream = new LivePlayer(els.live, els.still, this.live.set));
     const player = (this.player = new SegmentPlayer(els.a, els.b, this.playback.set));
@@ -37,7 +39,7 @@ export class Stage {
     player.setRate(this.rate.get());
     this.liveTracks.delay = () => (this.live.get().mode === 'live' ? stream.latency : 0);
     overlay.onPick = onPick;
-    this.liveTracks.isRegistered = isRegistered;
+    this.liveTracks.known = known;
     overlay.read = () => {
       const cam = statusStore.get()?.camera, v = this.mode.get() === 'live' ? els.live : player.video();
       overlay.door = this.mode.get() === 'live' || player.frameTime() !== null ? (cam?.door ?? null) : null;
@@ -90,7 +92,7 @@ export class Stage {
     if (this.mode.get() === 'live') blob = await (await request('GET', 'live/snapshot.jpg')).blob();
     else {
       const v = this.player?.video();
-      if (!v?.videoWidth) throw new Error('저장할 화면이 없습니다.');
+      if (!v?.videoWidth) throw new Error(tr()('nothing_to_save'));
       t = this.player!.frameTime() ?? t;
       const c = document.createElement('canvas');
       c.width = v.videoWidth;
@@ -98,7 +100,7 @@ export class Stage {
       c.getContext('2d')!.drawImage(v, 0, 0);
       blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/jpeg', 0.95));
     }
-    if (!blob) throw new Error('화면을 저장하지 못했습니다.');
+    if (!blob) throw new Error(tr()('snapshot_failed'));
     const url = URL.createObjectURL(blob);
     saveUrl(url, name(t));
     setTimeout(() => URL.revokeObjectURL(url), 60_000);

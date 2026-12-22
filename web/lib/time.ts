@@ -1,3 +1,5 @@
+import { currentLocale } from './i18n';
+
 // Every time on screen is in the server's timezone, taken from /api/session.
 let zone = 'UTC';
 let fmt = make(zone);
@@ -25,7 +27,14 @@ export const iso = (t: number) => new Date(t).toISOString();
 
 export interface Wall { y: number; mo: number; d: number; h: number; mi: number; s: number; ms: number; wd: number }
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-export const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+const weekdayCache = new Map<string, string[]>();
+/** Short names, Sunday first, in the chosen language. */
+export function weekdays(): string[] {
+  const l = currentLocale();
+  let w = weekdayCache.get(l);
+  if (!w) { const f = new Intl.DateTimeFormat(l, { weekday: 'short', timeZone: 'UTC' }); weekdayCache.set(l, (w = Array.from({ length: 7 }, (_, i) => f.format(Date.UTC(2023, 0, 1 + i))))); }
+  return w;
+}
 
 export function wall(t: number): Wall {
   const w: Wall = { y: 0, mo: 0, d: 0, h: 0, mi: 0, s: 0, ms: ((Math.floor(t) % 1000) + 1000) % 1000, wd: 0 };
@@ -59,7 +68,7 @@ export const fTime = (t: number) => { const w = wall(t); return `${p2(w.h)}:${p2
 export const fTimeMs = (t: number) => `${fTime(t)}.${p3(wall(t).ms)}`;
 export const fDateTime = (t: number) => `${fDate(t)} ${fTime(t)}`;
 export const fShort = (t: number) => `${fMonthDay(t)} ${fTime(t)}`;
-export const fWeekday = (t: number) => WEEKDAYS[wall(t).wd] ?? '';
+export const fWeekday = (t: number) => weekdays()[wall(t).wd] ?? '';
 export const fStamp = (t: number) => `${fDate(t).replaceAll('-', '')}-${fTime(t).replaceAll(':', '')}`;
 
 /** Reads `YYYY-MM-DD HH:MM[:SS[.mmm]]`; the time may be left out, as may the date if `base` gives it. */
@@ -73,14 +82,20 @@ export function parseWall(text: string, base?: number): number | null {
   return w.mo === b.mo && w.d === b.d ? t : null;
 }
 
+type Unit = 'second' | 'minute' | 'hour' | 'day';
+const unitCache = new Map<string, Intl.NumberFormat>();
+function unit(n: number, u: Unit) {
+  // Narrow is `5s` in Japanese too, so it gets the short form; neither CJK language puts a space before the unit.
+  const l = currentLocale(), key = `${l} ${u}`;
+  let f = unitCache.get(key);
+  if (!f) unitCache.set(key, (f = new Intl.NumberFormat(l, { style: 'unit', unit: u, unitDisplay: l === 'ja' ? 'short' : 'narrow' })));
+  return l === 'en' ? f.format(n) : f.format(n).replace(/\s/g, '');
+}
+/** A duration in its two largest units. */
 export function fSpan(milli: number) {
-  const s = Math.max(0, Math.round(milli / 1000));
-  if (s < 60) return `${s}초`;
-  if (s < 3600) return s % 60 ? `${Math.floor(s / 60)}분 ${s % 60}초` : `${s / 60}분`;
-  const m = Math.floor(s / 60);
-  if (m < 1440) return m % 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분` : `${m / 60}시간`;
-  const h = Math.floor(m / 60);
-  return h % 24 ? `${Math.floor(h / 24)}일 ${h % 24}시간` : `${h / 24}일`;
+  const s = Math.max(0, Math.round(milli / 1000)), m = Math.floor(s / 60), h = Math.floor(m / 60);
+  const [a, au, b, bu]: [number, Unit, number, Unit] = s < 60 ? [s, 'second', 0, 'second'] : s < 3600 ? [m, 'minute', s % 60, 'second'] : m < 1440 ? [h, 'hour', m % 60, 'minute'] : [Math.floor(h / 24), 'day', h % 24, 'hour'];
+  return b ? `${unit(a, au)} ${unit(b, bu)}` : unit(a, au);
 }
 export function fBytes(n: number) {
   const u = ['B', 'KB', 'MB', 'GB', 'TB'];

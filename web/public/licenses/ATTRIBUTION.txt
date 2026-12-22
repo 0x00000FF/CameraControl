@@ -1,0 +1,9 @@
+Third-party assets served by this console
+
+Noto Sans KR, Noto Sans JP (the web cuts of Noto Sans CJK)
+  Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
+  SIL Open Font License 1.1, see NotoSansCJK-OFL.txt
+
+Font Awesome Free 7 by @fontawesome - https://fontawesome.com
+  License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Code: MIT)
+  Copyright Fonticons, Inc.; see FontAwesomeFree.txt

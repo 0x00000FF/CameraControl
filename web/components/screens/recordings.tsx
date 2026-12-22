@@ -1,11 +1,12 @@
 'use client';
+import { nameOf, useT } from '@/lib/i18n';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@/lib/query';
 import { Stage } from '@/lib/stage';
 import { fMonthDay, fTime, fWeekday, parseWall } from '@/lib/time';
 import type { Layer, Mark } from '@/lib/timeline-data';
-import { DIRECTION_TEXT, type Passage } from '@/lib/types';
+import { DIRECTION_KEY, type Passage } from '@/lib/types';
 import { PassageDetail } from '../passage-detail';
 import { Face } from '../people-bits';
 import { Player, type PlayerHandle } from '../player';
@@ -15,6 +16,7 @@ import { VirtualGrid } from '../ui/virtual';
 const markId = (m: Mark) => m.id;
 
 export function Recordings() {
+  const tx = useT();
   const [stage] = useState(() => new Stage(false));
   const player = useRef<PlayerHandle>(null);
   const params = useSearchParams(), router = useRouter(), at = params.get('t');
@@ -48,14 +50,14 @@ export function Recordings() {
     <div className="split">
       <Player ref={player} stage={stage} span={86_400_000} onData={setLayer} />
       <aside className="side">
-        <h2 className="pane-title">출입 <span className="num">{items.length}</span></h2>
+        <h2 className="pane-title">{tx('passages')} <span className="num">{items.length}</span></h2>
         <VirtualGrid label="marks" className="h28 marks" rowHeight={28} items={items} rowId={markId} selected={pick ?? near} reveal={near} onSelect={(m) => { setPick(m.id); void player.current?.goto(m.s - 2000, true); }}
-          empty={layer ? '출입 없음' : '불러오는 중'}
+          empty={layer ? tx('no_passages_here') : tx('loading')}
           row={(m) => <>
             <span role="gridcell" className={cx('num', m.id === near && 'now')}>{fMonthDay(m.s)} {fWeekday(m.s)} {fTime(m.s)}</span>
-            <span role="gridcell"><Face url={m.personId === null ? null : `/api/passages/${m.id}/face.jpg`} person={m.personId === null ? null : { id: m.personId, name: m.name ?? '' }} kind={m.personId === null ? 'noface' : m.registered ? 'registered' : 'unregistered'} /></span>
-            <span role="gridcell" className={cx('grow cut', m.personId === null ? 'noface' : m.registered ? 'registered' : 'unregistered')}>{m.name ?? '얼굴 없음'}</span>
-            <span role="gridcell" className={cx('dir', m.direction)}>{DIRECTION_TEXT[m.direction]}</span>
+            <span role="gridcell"><Face url={m.personId === null ? null : `/api/passages/${m.id}/face.jpg`} person={m.personId === null ? null : { id: m.personId, name: m.name, temp_no: m.temp_no }} kind={m.personId === null ? 'noface' : m.registered ? 'registered' : 'unregistered'} /></span>
+            <span role="gridcell" className={cx('grow cut', m.personId === null ? 'noface' : m.registered ? 'registered' : 'unregistered')}>{m.personId === null ? tx('no_face') : nameOf(m)}</span>
+            <span role="gridcell" className={cx('dir', m.direction)}>{tx(DIRECTION_KEY[m.direction])}</span>
           </>} />
         {x && <PassageDetail key={x.id} passage={x} media={<></>} onChange={(p) => detail.setData(() => p)} onDelete={() => setPick(null)} />}
       </aside>

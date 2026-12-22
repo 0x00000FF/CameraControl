@@ -41,15 +41,15 @@ function addFace(person, img) {
   faces.set(f.id, f);
   return f;
 }
-function addPerson(name, registered, note = '') {
+function addPerson(name, registered, note = '', temp_no = null) {
   const id = nextPerson++, at = boot - rnd() * 60 * DAY;
-  people.set(id, { id, label_ids: registered ? [id === 5 ? 2 : id === 7 ? 3 : 1, ...(id === 5 ? [1] : [])] : id % 5 === 0 ? [4] : id % 7 === 0 ? [5] : [], name, registered, note, consent_at: registered ? iso(at) : null, created_at: iso(registered ? at : boot - rnd() * DAY * 0.8) });
+  people.set(id, { id, label_ids: registered ? [id === 5 ? 2 : id === 7 ? 3 : 1, ...(id === 5 ? [1] : [])] : id % 5 === 0 ? [4] : id % 7 === 0 ? [5] : [], name, temp_no, registered, note, consent_at: registered ? iso(at) : null, created_at: iso(registered ? at : boot - rnd() * DAY * 0.8) });
   const n = registered ? 1 + Math.floor(rnd() * 5) : 1 + Math.floor(rnd() * 3);
   for (let i = 0; i < n; i++) addFace(id, media.faces[(id - 1) % media.faces.length]);
   return id;
 }
 for (const [n, note] of [['김서준', '개발팀'], ['이하윤', '개발팀'], ['박도현', '디자인'], ['최지우', '경영지원'], ['정민재', '대표'], ['한소율', '인턴 (~2월)'], ['Alexander Kowalczyk-Brennan', '해외 협력사 방문, 정문 출입증 14번'], ['윤채원', '']]) addPerson(n, true, note);
-for (let i = 1; i <= 14; i++) addPerson(`미등록 #${i}`, false);
+for (let i = 1; i <= 14; i++) addPerson(null, false, '', i);
 
 const labelsOf = (p) => p.label_ids.map((l) => labels.get(l)).filter(Boolean);
 const personOut = (id) => {
@@ -58,7 +58,7 @@ const personOut = (id) => {
 };
 const passageOut = (x) => {
   const p = people.get(x.person_id);
-  return { id: x.id, started_at: x.started_at, ended_at: x.ended_at, direction: x.direction, person: p ? { id: p.id, name: p.name, registered: p.registered, labels: labelsOf(p) } : null, similarity: x.similarity, face_quality: x.face_quality, face_url: x.face_quality === null ? null : `/api/passages/${x.id}/face.jpg`, snapshot_url: `/api/passages/${x.id}/snapshot.jpg`, note: x.note };
+  return { id: x.id, started_at: x.started_at, ended_at: x.ended_at, direction: x.direction, person: p ? { id: p.id, name: p.name, temp_no: p.temp_no ?? null, registered: p.registered, labels: labelsOf(p) } : null, similarity: x.similarity, face_quality: x.face_quality, face_url: x.face_quality === null ? null : `/api/passages/${x.id}/face.jpg`, snapshot_url: `/api/passages/${x.id}/snapshot.jpg`, note: x.note };
 };
 function addPassage(start, direction, person_id) {
   const p = { id: nextPassage++, started_at: iso(start), ended_at: iso(start + 2000 + rnd() * 9000), direction, person_id, similarity: person_id ? 0.41 + rnd() * 0.5 : null, face_quality: person_id ? 0.4 + rnd() * 0.58 : null, note: '', shot: Math.floor(rnd() * 4) + (direction === 'out' ? 4 : 0), face: media.faces[((person_id ?? 1) - 1) % media.faces.length] };
@@ -76,7 +76,7 @@ for (let t = boot - DAYS * DAY; t < boot - 30_000; t += 3 * MIN + rnd() * 14 * M
 }
 function log(username, action, detail, ip = '100.92.14.7') { audit.unshift({ id: nextAudit++, at: iso(Date.now()), username, action, detail, ip }); }
 for (let i = 0; i < 260; i++) {
-  audit.unshift({ id: nextAudit++, at: iso(boot - (260 - i) * 47 * MIN), username: 'admin', ip: pick(['100.92.14.7', '192.168.0.23', '127.0.0.1']), ...pick([{ action: 'login', detail: '' }, { action: 'recording.play', detail: `녹화 #${29_000_000 + i}` }, { action: 'login_failed', detail: '비밀번호 불일치' }, { action: 'passages.export', detail: 'CSV 412건' }, { action: 'person.register', detail: '미등록 #3 → 윤채원' }, { action: 'passage.delete', detail: `출입 기록 #${i}` }]) });
+  audit.unshift({ id: nextAudit++, at: iso(boot - (260 - i) * 47 * MIN), username: 'admin', ip: pick(['100.92.14.7', '192.168.0.23', '127.0.0.1']), ...pick([{ action: 'login', detail: '' }, { action: 'recording.play', detail: `녹화 #${29_000_000 + i}` }, { action: 'login_failed', detail: 'wrong password' }, { action: 'passages.export', detail: 'CSV 412건' }, { action: 'person.register', detail: '미등록 #3 → 윤채원' }, { action: 'passage.delete', detail: `출입 기록 #${i}` }]) });
 }
 
 const SEG0 = boot - DAYS * DAY;
@@ -102,7 +102,7 @@ const clipOf = (x) => media.clips.get(`${x.off}-${Math.round((x.e - x.s) / 1000)
 /** Boxes where the drawn figure really is in each recording, named after the passages around it. */
 function tracks(q) {
   const from = Date.parse(q.get('from')), to = Date.parse(q.get('to')), out = new Map();
-  if (!(to > from) || to - from > 10 * MIN) throw bad('조회 범위는 10분까지입니다.');
+  if (!(to > from) || to - from > 10 * MIN) throw bad('invalid request');
   for (const x of recs) {
     if (x.e <= from || x.s >= to) continue;
     for (let t = Math.max(from, x.s + ((100 - (x.s % 100)) % 100)); t < Math.min(to, x.e); t += 100) {
@@ -111,7 +111,7 @@ function tracks(q) {
       const id = `${x.take}-${Math.floor((t - m * 1000) / 60000)}-${Math.floor(m / CYCLE)}`;
       if (!out.has(id)) {
         const p = passages.reduce((b, c) => (Math.abs(Date.parse(c.started_at) - t) < Math.abs(Date.parse(b.started_at) - t) ? c : b)), who = people.get(p.person_id);
-        out.set(id, { track_id: id, passage_id: p.id, person: who ? { id: who.id, name: who.name, registered: who.registered, color: labelsOf(who)[0]?.color ?? null } : null, similarity: p.similarity, points: [] });
+        out.set(id, { track_id: id, passage_id: p.id, person: who ? { id: who.id, name: who.name, temp_no: who.temp_no ?? null, registered: who.registered, color: labelsOf(who)[0]?.color ?? null } : null, similarity: p.similarity, points: [] });
       }
       out.get(id).points.push({ t: Math.round(t - from), body: figureBody(fx), face: figureFace(fx) });
     }
@@ -133,7 +133,7 @@ function merge(list, cap = 2000, gap = 1500) {
 }
 function timeline(q) {
   const from = Date.parse(q.get('from')), to = Date.parse(q.get('to'));
-  if (!(to > from) || to - from > 31 * DAY) throw bad('조회 범위는 31일까지입니다.');
+  if (!(to > from) || to - from > 31 * DAY) throw bad('invalid request');
   const within = (x) => x.e > from && x.s < to, raw = recs.filter(within).map((x) => ({ s: x.s, e: x.e, id: x.id, peak: 0 }));
   const ps = passages.filter((p) => Date.parse(p.ended_at) > from && Date.parse(p.started_at) < to).reverse();
   const seen = new Set(filtered(q));
@@ -142,7 +142,7 @@ function timeline(q) {
     offline: offline.filter(within).map((x) => ({ started_at: iso(x.s), ended_at: iso(x.e) })),
     recordings: (raw.length > 2000 ? merge(raw) : raw).map((x) => ({ id: x.id, started_at: iso(x.s), ended_at: iso(x.e) })),
     motion: merge(moves.filter(within)).map((x) => ({ started_at: iso(x.s), ended_at: iso(x.e), peak: x.peak })),
-    passages: ps.filter((p) => seen.has(p)).map((x) => { const p = people.get(x.person_id); return { id: x.id, started_at: x.started_at, ended_at: x.ended_at, direction: x.direction, person_id: p?.id ?? null, name: p?.name ?? null, registered: !!p?.registered, color: p ? labelsOf(p)[0]?.color ?? null : null }; }),
+    passages: ps.filter((p) => seen.has(p)).map((x) => { const p = people.get(x.person_id); return { id: x.id, started_at: x.started_at, ended_at: x.ended_at, direction: x.direction, person_id: p?.id ?? null, name: p?.name ?? null, temp_no: p?.temp_no ?? null, registered: !!p?.registered, color: p ? labelsOf(p)[0]?.color ?? null : null }; }),
   };
 }
 
@@ -160,11 +160,11 @@ const challenge = () => { const c = randomBytes(32).toString('base64url'); chall
 function knownPasskey(b) {
   const data = JSON.parse(Buffer.from(b.credential.response.clientDataJSON, 'base64url').toString());
   const k = challenges.delete(data.challenge) && security.passkeys.find((p) => p.cred === b.credential.id);
-  if (!k) throw new Fail(401, 'bad_credentials', '등록되지 않은 패스키입니다.');
+  if (!k) throw new Fail(401, 'invalid_credentials', 'bad credentials');
   k.last_used_at = iso(Date.now());
 }
 const requestOptions = () => { const c = challenge(); return { challenge_id: c, options: { publicKey: { challenge: c, rpId: 'localhost', timeout: 60000, userVerification: 'required', allowCredentials: [] } } }; };
-const passkeyReason = process.env.MOCK_NO_PASSKEY ? '설정 파일에 server.public_url이 없어 패스키를 쓸 수 없습니다.' : null;
+const passkeyReason = process.env.MOCK_NO_PASSKEY ? { code: 'passkeys_no_url', params: {}, message: 'server.public_url is not set' } : null;
 
 const settings = {
   version: 4,
@@ -200,26 +200,26 @@ const restamped = new Map();
 function recordingOut(x) {
   const age = Date.now() - x.e, fresh = age < 8000, failed = x.id % 7 === 3 && !restamped.has(x.id);
   return { id: x.id, started_at: iso(x.s), ended_at: iso(x.e), bytes: clipOf(x).bytes, had_motion: x.moved, sha256: fresh ? null : sha(x), timestamps: fresh ? [] : [
-    { service_id: 'freetsa', name: 'freeTSA.org', kind: 'rfc3161', status: failed ? 'failed' : Date.now() - (restamped.get(x.id) ?? 0) < 4000 ? 'queued' : 'confirmed', time: failed ? null : iso(x.e + 3200), bitcoin_block: null, error: failed ? '서버가 응답하지 않습니다 (3회 시도).' : null },
+    { service_id: 'freetsa', name: 'freeTSA.org', kind: 'rfc3161', status: failed ? 'failed' : Date.now() - (restamped.get(x.id) ?? 0) < 4000 ? 'queued' : 'confirmed', time: failed ? null : iso(x.e + 3200), bitcoin_block: null, error: failed ? { code: 'stamp_unreachable', params: { detail: 'connection timed out' }, message: 'The timestamp service could not be reached' } : null },
     { service_id: 'ots-alice', name: 'OpenTimestamps Alice', kind: 'opentimestamps', status: age > 6 * 3600_000 ? 'confirmed' : 'pending', time: age > 6 * 3600_000 ? iso(x.e + 3 * 3600_000) : null, bitcoin_block: age > 6 * 3600_000 ? 930_000 - Math.floor(age / 600_000) : null, error: null },
   ] };
 }
-const encoders = [['vaapi', 'h264', true], ['vaapi', 'hevc', true], ['vaapi', 'av1', false, '이 GPU는 AV1 인코딩을 지원하지 않습니다.'], ['software', 'h264', true], ['software', 'hevc', true], ['software', 'av1', false, 'ffmpeg에 libsvtav1이 없습니다.']].map(([encoder, codec, available, reason = null]) => ({ encoder, codec, available, reason }));
+const encoders = [['vaapi', 'h264', true], ['vaapi', 'hevc', true], ['vaapi', 'av1', false, { code: 'encoder_unavailable', params: { detail: 'no usable encoding profile found' }, message: 'This encoder does not work here' }], ['software', 'h264', true], ['software', 'hevc', true], ['software', 'av1', false, { code: 'encoder_unavailable', params: { detail: 'ffmpeg lacks libsvtav1' }, message: 'This encoder does not work here' }]].map(([encoder, codec, available, reason = null]) => ({ encoder, codec, available, reason }));
 const roots = ['/srv/cctv', '/mnt/backup'], dirs = new Set(['/srv/cctv', '/srv/cctv/footage', '/srv/cctv/old', '/srv/cctv/old/2025', '/mnt/backup', '/mnt/backup/cctv']);
 const volumes = [{ path: '/srv/cctv', fs: 'ext4', total_bytes: 982e9, free_bytes: 611e9, writable: true }, { path: '/mnt/backup', fs: 'xfs', total_bytes: 4e12, free_bytes: 3.4e12, writable: false }];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function settingsApi(m, parts, q, req, json, done, user) {
   const s = sessions.get(cookieOf(req)), what = parts.slice(1).join('/');
-  if (m !== 'GET' && Date.now() - s.fresh > 10 * MIN) throw new Fail(403, 'reauth_required', '다시 인증해야 합니다.');
+  if (m !== 'GET' && Date.now() - s.fresh > 10 * MIN) throw new Fail(403, 'reauth_required', 'reauth required');
   const out = () => ({ settings: settings.value, version: settings.version, missing: missingSettings(), system_timezone: TZ });
   if (!what && m === 'GET') return json(out());
   if (!what && m === 'PUT') {
     const b = await readJson(req), v = b.settings, fields = {};
-    if (b.version !== settings.version) throw new Fail(409, 'version_conflict', '다른 곳에서 설정이 먼저 바뀌었습니다.');
-    if (v.video.bitrate_kbps < 200) fields['video.bitrate_kbps'] = '200 이상이어야 합니다.';
-    if (!v.camera.name.trim()) fields['camera.name'] = '이름을 입력하세요.';
-    if (Object.keys(fields).length) throw Object.assign(new Fail(422, 'invalid_settings', '설정 값이 올바르지 않습니다.'), { fields });
-    if (v.camera.fps === 60 && settings.value.camera.fps !== 60 && !q.has('force')) { await sleep(2500); throw new Fail(422, 'camera_failed', '10초 안에 카메라 영상이 들어오지 않아 이전 설정으로 되돌렸습니다.'); }
+    if (b.version !== settings.version) throw new Fail(409, 'version_conflict', 'version conflict');
+    if (v.video.bitrate_kbps < 200) fields['video.bitrate_kbps'] = { code: 'out_of_range', params: { min: 200, max: 50000 }, message: 'must be within 200..50000' };
+    if (!v.camera.name.trim()) fields['camera.name'] = { code: 'required', params: {}, message: 'required' };
+    if (Object.keys(fields).length) throw Object.assign(new Fail(422, 'invalid_settings', 'invalid settings'), { fields });
+    if (v.camera.fps === 60 && settings.value.camera.fps !== 60 && !q.has('force')) { await sleep(2500); throw new Fail(422, 'camera_failed', 'no frames'); }
     await sleep(600);
     if (!settings.value.camera.device && v.camera.device) state.online = true;
     settings.value = v; settings.version++;
@@ -227,15 +227,15 @@ async function settingsApi(m, parts, q, req, json, done, user) {
     return json({ ...out(), restarted: ['capture'] });
   }
   if (what === 'timestamp-presets') return json(presets);
-  if (what === 'timestamp-test') { const b = await readJson(req); await sleep(500); const ok = !b.url.includes('bad'); return json({ ok, time: ok ? iso(Date.now()) : null, latency_ms: 412, error: ok ? null : 'TLS 인증서를 확인할 수 없습니다.' }); }
+  if (what === 'timestamp-test') { const b = await readJson(req); await sleep(500); const ok = !b.url.includes('bad'); return json({ ok, time: ok ? iso(Date.now()) : null, latency_ms: 412, error: ok ? null : { code: 'stamp_unreachable', params: { detail: 'invalid peer certificate' }, message: 'The TLS certificate could not be verified' } }); }
   if (what === 'cameras') return json(cameras);
-  if (what === 'camera/controls') { if (m === 'PUT') { for (const [k, x] of Object.entries(await readJson(req))) { const c = cameraControls.find((y) => y.name === k); if (!c) throw bad(`없는 항목: ${k}`); c.value = x; } return done(); } return json(activity()); }
+  if (what === 'camera/controls') { if (m === 'PUT') { for (const [k, x] of Object.entries(await readJson(req))) { const c = cameraControls.find((y) => y.name === k); if (!c) throw bad(`unknown control ${k}`); c.value = x; } return done(); } return json(activity()); }
   if (what === 'encoders') return json(encoders);
   if (what === 'storage/volumes') return json(volumes);
   if (what === 'storage/directories') {
     const p = m === 'POST' ? (await readJson(req)).path : q.get('path');
-    if (!roots.some((r) => p === r || p.startsWith(`${r}/`))) throw new Fail(403, 'outside_roots', '허용된 저장 위치 밖입니다.');
-    if (m === 'POST') { if (dirs.has(p)) throw new Fail(409, 'exists', '이미 있는 폴더입니다.'); dirs.add(p); return done(); }
+    if (!roots.some((r) => p === r || p.startsWith(`${r}/`))) throw new Fail(403, 'outside_roots', 'outside roots');
+    if (m === 'POST') { if (dirs.has(p)) throw new Fail(409, 'exists', 'exists'); dirs.add(p); return done(); }
     return json([...dirs].filter((d) => d.startsWith(`${p}/`) && !d.slice(p.length + 1).includes('/')).map((d) => ({ name: d.split('/').at(-1), path: d, writable: d.startsWith('/srv') })));
   }
   throw missing();
@@ -260,9 +260,9 @@ function status() {
 }
 
 class Fail extends Error { constructor(status, code, message, headers) { super(message); Object.assign(this, { status, code, headers }); } }
-const bad = (m) => new Fail(400, 'bad_request', m), missing = () => new Fail(404, 'not_found', '찾을 수 없습니다.');
+const bad = (m) => new Fail(400, 'invalid_request', m), missing = () => new Fail(404, 'not_found', 'not found');
 async function readBody(req) { const b = []; for await (const c of req) b.push(c); return Buffer.concat(b); }
-const readJson = async (req) => { try { return JSON.parse((await readBody(req)).toString() || '{}'); } catch { throw bad('JSON 형식이 아닙니다.'); } };
+const readJson = async (req) => { try { return JSON.parse((await readBody(req)).toString() || '{}'); } catch { throw bad('invalid request'); } };
 const cookieOf = (req, name = 'session') => new RegExp(`(?:^|; )cctv_${name}=([^;]+)`).exec(req.headers.cookie ?? '')?.[1];
 const userOf = (req) => sessions.get(cookieOf(req))?.user;
 const sameOrigin = (req) => !req.headers.origin || [req.headers.host, req.headers['x-forwarded-host']].includes(new URL(req.headers.origin).host);
@@ -273,7 +273,7 @@ function filtered(q) {
   return passages.filter((x) => {
     const t = Date.parse(x.started_at), p = people.get(x.person_id);
     return t >= from && t < to && (!dir || x.direction === dir) && (!pids.length || pids.includes(x.person_id)) &&
-      (!lids.length || p?.label_ids.some((l) => lids.includes(l))) && (!s || x.note.includes(s) || p?.name.includes(s) || (p && labelsOf(p).some((l) => l.name.includes(s)))) &&
+      (!lids.length || p?.label_ids.some((l) => lids.includes(l))) && (!s || x.note.includes(s) || p?.name?.includes(s) || (p && labelsOf(p).some((l) => l.name.includes(s)))) &&
       (!kind || (kind === 'noface' ? !p : kind === 'registered' ? p?.registered : p && !p.registered));
   });
 }
@@ -288,16 +288,17 @@ async function api(req, res, url) {
   const json = (v, s = 200) => { res.writeHead(s, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(v)); };
   const done = (h = {}) => { res.writeHead(204, h); res.end(); };
   const jpeg = (b) => { res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=60' }); res.end(b); };
-  if (m !== 'GET' && !sameOrigin(req)) throw new Fail(403, 'bad_origin', '허용되지 않은 출처입니다.');
+  if (m !== 'GET' && !sameOrigin(req)) throw new Fail(403, 'bad_origin', 'bad origin');
   const user = userOf(req), route = `${m} ${parts[0]}`;
   const signIn = () => { const id = randomUUID(); sessions.set(id, { user: state.user, fresh: Date.now() }); log(state.user, 'login', ''); res.setHeader('set-cookie', `cctv_session=${id}; HttpOnly; SameSite=Strict; Path=/`); json({ status: 'ok' }); };
 
+  if (route === 'GET install/status') return json({ pending: !!process.env.MOCK_INSTALL });
   if (route === 'GET session') return json({ authenticated: !!user, setup_required: state.setup, username: user ?? null, timezone: settings.value.camera.timezone ?? TZ, camera_name: settings.value.camera.name });
   if (route === 'POST setup') {
     const b = await readJson(req);
-    if (!state.setup) throw new Fail(409, 'already_set_up', '이미 설정이 끝났습니다.');
-    if (b.setup_token !== 'setup-token') throw new Fail(403, 'bad_token', '설정 토큰이 올바르지 않습니다.');
-    if ((b.password ?? '').length < 10) throw bad('비밀번호는 10자 이상이어야 합니다.');
+    if (!state.setup) throw new Fail(409, 'already_set_up', 'already set up');
+    if (b.setup_token !== 'setup-token') throw new Fail(403, 'invalid_setup_token', 'bad token');
+    if ((b.password ?? '').length < 10) throw new Fail(400, 'weak_password', 'too short');
     Object.assign(state, { setup: false, user: b.username, password: b.password });
     return done();
   }
@@ -309,16 +310,16 @@ async function api(req, res, url) {
   }
   if (route === 'POST session' && parts[1]) {
     const b = await readJson(req);
-    if (!pending.has(cookieOf(req, 'pending'))) throw new Fail(401, 'pending_expired', '로그인 단계가 만료되었습니다. 처음부터 다시 시도하세요.');
-    if (parts[1] === 'totp' ? !codeOk(security.secret, b.code) : !security.recovery.includes(b.code)) throw new Fail(401, 'bad_code', '코드가 올바르지 않습니다.');
+    if (!pending.has(cookieOf(req, 'pending'))) throw new Fail(401, 'pending_expired', 'pending expired');
+    if (parts[1] === 'totp' ? !codeOk(security.secret, b.code) : !security.recovery.includes(b.code)) throw new Fail(401, 'invalid_code', 'bad code');
     security.recovery = security.recovery.filter((c) => c !== b.code);
     pending.delete(cookieOf(req, 'pending'));
     return signIn();
   }
   if (route === 'POST session') {
     const b = await readJson(req);
-    if (state.fails >= 5) { setTimeout(() => (state.fails = 0), 8000); throw new Fail(429, 'throttled', '로그인 시도가 너무 많습니다.', { 'retry-after': '8' }); }
-    if (b.username !== state.user || b.password !== state.password) { state.fails++; throw new Fail(401, 'bad_credentials', '사용자 이름 또는 비밀번호가 올바르지 않습니다.'); }
+    if (state.fails >= 5) { setTimeout(() => (state.fails = 0), 8000); throw new Fail(429, 'too_many_attempts', 'too_many_attempts', { 'retry-after': '8' }); }
+    if (b.username !== state.user || b.password !== state.password) { state.fails++; throw new Fail(401, 'invalid_credentials', 'bad credentials'); }
     state.fails = 0;
     if (security.secret) {
       const id = randomUUID(); pending.set(id, 1);
@@ -327,12 +328,12 @@ async function api(req, res, url) {
     }
     return signIn();
   }
-  if (!user) throw new Fail(401, 'unauthenticated', '로그인이 필요합니다.');
+  if (!user) throw new Fail(401, 'unauthorized', 'unauthorized');
   if (route === 'DELETE session') { sessions.delete(cookieOf(req)); return done(); }
   if (route === 'PUT password') {
     const b = await readJson(req);
-    if (b.current_password !== state.password) throw new Fail(403, 'bad_credentials', '현재 비밀번호가 올바르지 않습니다.');
-    if ((b.new_password ?? '').length < 10) throw bad('비밀번호는 10자 이상이어야 합니다.');
+    if (b.current_password !== state.password) throw new Fail(403, 'invalid_credentials', 'bad credentials');
+    if ((b.new_password ?? '').length < 10) throw new Fail(400, 'weak_password', 'too short');
     state.password = b.new_password; log(user, 'password.change', ''); return done();
   }
   if (parts[0] === 'security') {
@@ -342,16 +343,16 @@ async function api(req, res, url) {
       if (parts[2] === 'options') return json(requestOptions());
       const b = await readJson(req);
       if (b.credential) knownPasskey(b);
-      else if (b.password !== state.password) throw new Fail(403, 'bad_credentials', '비밀번호가 올바르지 않습니다.');
-      else if (security.secret && !codeOk(security.secret, b.code)) throw new Fail(403, 'bad_code', '코드가 올바르지 않습니다.');
+      else if (b.password !== state.password) throw new Fail(403, 'invalid_credentials', 'bad credentials');
+      else if (security.secret && !codeOk(security.secret, b.code)) throw new Fail(403, 'invalid_code', 'bad code');
       s.fresh = Date.now(); return done();
     }
-    if (Date.now() - s.fresh > 10 * MIN) throw new Fail(403, 'reauth_required', '다시 인증해야 합니다.');
+    if (Date.now() - s.fresh > 10 * MIN) throw new Fail(403, 'reauth_required', 'reauth required');
     if (what === 'totp') {
       if (m === 'DELETE') { security.secret = null; security.recovery = []; log(user, 'totp.disable', ''); return done(); }
       if (parts[2] === 'begin') { security.pendingSecret = Array.from(randomBytes(32), (b) => B32[b & 31]).join(''); return json({ secret: security.pendingSecret, otpauth_uri: `otpauth://totp/CCTV:${encodeURIComponent(user)}?secret=${security.pendingSecret}&issuer=CCTV&algorithm=SHA1&digits=6&period=30` }); }
       const b = await readJson(req);
-      if (!security.pendingSecret || !codeOk(security.pendingSecret, b.code)) throw new Fail(422, 'bad_code', '코드가 올바르지 않습니다.');
+      if (!security.pendingSecret || !codeOk(security.pendingSecret, b.code)) throw new Fail(422, 'invalid_code', 'bad code');
       security.secret = security.pendingSecret; security.pendingSecret = null; log(user, 'totp.enable', '');
       return json({ recovery_codes: newRecovery() });
     }
@@ -382,14 +383,14 @@ async function api(req, res, url) {
     if (m === 'GET') return json([...labels.values()].map(out));
     if (m === 'DELETE') { labels.delete(id); for (const p of people.values()) p.label_ids = p.label_ids.filter((x) => x !== id); return done(); }
     const b = await readJson(req);
-    if ([...labels.values()].some((x) => x.name === b.name && x.id !== id)) throw new Fail(409, 'duplicate', '같은 이름의 라벨이 있습니다.');
+    if ([...labels.values()].some((x) => x.name === b.name && x.id !== id)) throw new Fail(409, 'label_exists', 'label_exists');
     if (m === 'POST') { const n = { id: nextLabel++, name: b.name, color: b.color }; labels.set(n.id, n); return json(out(n)); }
     if (!l) throw missing();
     Object.assign(l, b); return json(out(l));
   }
   if (route === 'POST faces' && parts[1] === 'search') {
     const b = (await readBody(req)).toString('latin1');
-    if (b.includes('no_face')) throw new Fail(422, 'no_face', '얼굴을 찾지 못했습니다.');
+    if (b.includes('no_face')) throw new Fail(422, 'no_face', 'no face');
     return json([[4, 0.78], [12, 0.44], [2, 0.39]].filter(([i]) => people.has(i)).map(([i, similarity]) => ({ person: personOut(i), similarity })));
   }
   if (route === 'GET status') return json(status());
@@ -410,7 +411,7 @@ async function api(req, res, url) {
     if (m === 'DELETE') { passages.splice(passages.indexOf(x), 1); log(user, 'passage.delete', `#${x.id}`); return done(); }
     if (m === 'PATCH') {
       const b = await readJson(req);
-      if (b.person_id !== undefined && !people.has(b.person_id)) throw bad('없는 인물입니다.');
+      if (b.person_id !== undefined && !people.has(b.person_id)) throw bad('invalid request');
       if (b.learn && people.get(b.person_id ?? x.person_id)?.registered) addFace(b.person_id ?? x.person_id, x.face);
       for (const k of ['person_id', 'direction', 'note']) if (b[k] !== undefined) x[k] = b[k];
       log(user, 'passage.update', `#${x.id}`);
@@ -423,27 +424,27 @@ async function api(req, res, url) {
     if (!parts[1]) {
       if (m === 'POST') {
         const b = await readJson(req);
-        if (b.consent !== true) throw new Fail(422, 'consent_required', '동의가 필요합니다.');
+        if (b.consent !== true) throw new Fail(422, 'consent_required', 'consent required');
         const n = nextPerson++;
-        people.set(n, { id: n, label_ids: [], name: b.name, registered: true, note: b.note ?? '', consent_at: iso(Date.now()), created_at: iso(Date.now()) });
+        people.set(n, { id: n, label_ids: [], name: b.name, temp_no: null, registered: true, note: b.note ?? '', consent_at: iso(Date.now()), created_at: iso(Date.now()) });
         log(user, 'person.create', b.name);
         return json(personOut(n));
       }
       const r = q.get('registered'), s = q.get('q') ?? '', lids = q.getAll('label_id').map(Number);
-      return json([...people.values()].filter((p) => (r === null || String(p.registered) === r) && p.name.includes(s) && (!lids.length || p.label_ids.some((l) => lids.includes(l)))).map((p) => personOut(p.id)));
+      return json([...people.values()].filter((p) => (r === null || String(p.registered) === r) && (!s || p.name?.includes(s)) && (!lids.length || p.label_ids.some((l) => lids.includes(l)))).map((p) => personOut(p.id)));
     }
     const p = people.get(id);
     if (!p) throw missing();
     if (parts[2] === 'labels') { p.label_ids = (await readJson(req)).label_ids; return json(personOut(id)); }
     if (parts[2] === 'register') {
       const b = await readJson(req);
-      if (b.consent !== true) throw new Fail(422, 'consent_required', '동의가 필요합니다.');
-      Object.assign(p, { registered: true, name: b.name, note: b.note ?? '', consent_at: iso(Date.now()) });
+      if (b.consent !== true) throw new Fail(422, 'consent_required', 'consent required');
+      Object.assign(p, { registered: true, temp_no: null, name: b.name, note: b.note ?? '', consent_at: iso(Date.now()) });
       log(user, 'person.register', b.name); return json(personOut(id));
     }
     if (parts[2] === 'merge') {
       const b = await readJson(req);
-      if (!people.has(b.into_id) || b.into_id === id) throw bad('합칠 대상이 올바르지 않습니다.');
+      if (!people.has(b.into_id) || b.into_id === id) throw bad('invalid request');
       for (const x of passages) if (x.person_id === id) x.person_id = b.into_id;
       for (const f of faces.values()) if (f.person === id) f.person = b.into_id;
       people.delete(id); log(user, 'person.merge', `${p.name}`); return json(personOut(b.into_id));
@@ -452,7 +453,7 @@ async function api(req, res, url) {
       if (m === 'DELETE') { faces.delete(Number(parts[3])); return done(); }
       if (m === 'POST') {
         const b = await readBody(req), name = /filename="([^"]*)"/.exec(b.toString('latin1'))?.[1] ?? '';
-        for (const [k, msg] of [['no_face', '얼굴을 찾지 못했습니다.'], ['multiple_faces', '얼굴이 여러 개입니다.'], ['low_quality', '얼굴 품질이 낮습니다.']]) if (name.includes(k)) throw new Fail(422, k, msg);
+        for (const [k, msg] of [['no_face', 'no face'], ['multiple_faces', 'several faces'], ['low_quality', 'low quality']]) if (name.includes(k)) throw new Fail(422, k, msg);
         const f = addFace(id, b.subarray(b.indexOf('\r\n\r\n') + 4, b.lastIndexOf('\r\n--')));
         return json({ id: f.id, quality: f.quality, created_at: f.created_at, url: `/api/faces/${f.id}.jpg` });
       }
@@ -477,7 +478,7 @@ async function api(req, res, url) {
       const x = recs.find((r) => r.id === parseInt(parts[1]));
       if (!x) throw missing();
       const { file, bytes } = clipOf(x);
-      if (parts[2] === 'verify') { await sleep(400); const r = recordingOut(x); return json({ sha256_ok: true, timestamps: r.timestamps.map((t) => ({ ...t, valid: t.status === 'confirmed', reason: t.status === 'confirmed' ? null : t.status === 'pending' ? '아직 비트코인 블록에 들어가지 않았습니다.' : '증명이 없습니다.' })) }); }
+      if (parts[2] === 'verify') { await sleep(400); const r = recordingOut(x); return json({ sha256_ok: true, timestamps: r.timestamps.map((t) => ({ ...t, valid: t.status === 'confirmed', reason: t.status === 'confirmed' ? null : t.status === 'pending' ? { code: 'stamp_pending', params: {}, message: 'Not in a Bitcoin block yet' } : { code: 'stamp_missing', params: {}, message: 'There is no proof' } })) }); }
       if (parts[2] === 'timestamp') { restamped.set(x.id, Date.now()); return done(); }
       if (parts[2] === 'proof.zip') { res.writeHead(200, { 'content-type': 'application/zip' }); return res.end(Buffer.from('504b0506000000000000000000000000000000000000', 'hex')); }
       if (!parts[1].endsWith('.mp4')) return json(recordingOut(x));
@@ -487,7 +488,7 @@ async function api(req, res, url) {
       return createReadStream(file, { start: a, end: z }).on('error', () => res.destroy()).pipe(res);
     }
     const from = Date.parse(q.get('from')), to = Date.parse(q.get('to'));
-    if (!(to > from) || to - from > DAY) throw bad('조회 범위는 24시간까지입니다.');
+    if (!(to > from) || to - from > DAY) throw bad('invalid request');
     return json(recs.filter((x) => x.e > from && x.s < to).map(recordingOut));
   }
   throw missing();
@@ -516,7 +517,7 @@ const server = http.createServer((req, res) => {
     if (!(e instanceof Fail)) console.error(e);
     if (res.headersSent) return res.destroy();
     res.writeHead(e.status ?? 500, { 'content-type': 'application/json', ...e.headers });
-    res.end(JSON.stringify({ error: { code: e.code ?? 'internal', message: e.message, fields: e.fields } }));
+    res.end(JSON.stringify({ error: { code: e.code ?? 'internal', params: e.params ?? {}, message: e.message, fields: e.fields } }));
   });
 });
 server.on('upgrade', (req, socket, head) => {

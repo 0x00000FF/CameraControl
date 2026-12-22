@@ -1,7 +1,7 @@
 import { api } from './api';
 import { mix, type Box } from './overlay';
 import { iso, now } from './time';
-import type { NormRect, RecordedTrack, Track } from './types';
+import type { NormRect, Person, RecordedTrack, Track } from './types';
 
 /** Points further apart than this are a gap, not a movement. */
 const GAP = 1000, BIN = 120_000, PAD = 2000;
@@ -11,7 +11,7 @@ export class LiveTracks {
   private samples: { at: number; tracks: Track[] }[] = [];
   /** Seconds of video buffered ahead of the frame on screen. */
   delay: () => number = () => 0;
-  isRegistered: (id: number) => boolean | undefined = () => undefined;
+  known: (id: number) => Person | undefined = () => undefined;
 
   push(tracks: Track[]) {
     this.samples.push({ at: performance.now(), tracks });
@@ -25,11 +25,11 @@ export class LiveTracks {
     if (!a || t - a.at > GAP) return [];
     const k = b ? (t - a.at) / Math.max(1, b.at - a.at) : 0;
     return a.tracks.map((x) => {
-      const y = b?.tracks.find((o) => o.track_id === x.track_id) ?? x;
+      const who = x.person_id === null ? undefined : this.known(x.person_id), y = b?.tracks.find((o) => o.track_id === x.track_id) ?? x;
       return {
-        body: mix(x.body, y.body, k), face: mix(x.face, y.face, k), personId: x.person_id, passageId: null, name: x.label || null, similarity: x.similarity,
-        // The event does not say; the label is a fallback until the directory knows the id.
-        registered: x.person_id !== null && (this.isRegistered(x.person_id) ?? !x.label?.startsWith('미등록')),
+        body: mix(x.body, y.body, k), face: mix(x.face, y.face, k), personId: x.person_id, passageId: null, name: who ? who.name : x.label || null, temp_no: who?.temp_no ?? null, similarity: x.similarity,
+        // The event does not say; the directory soon knows every id.
+        registered: who?.registered ?? false,
       };
     });
   };
@@ -59,7 +59,7 @@ export class RecordedTracks {
       const from = n * BIN - PAD;
       api<{ tracks: RecordedTrack[] }>('GET', 'tracks', { query: { from: iso(from), to: iso((n + 1) * BIN + PAD) } }).then(({ tracks }) => {
         bin.paths = tracks.map((x) => ({
-          box: { personId: x.person?.id ?? null, passageId: x.passage_id, name: x.person?.name ?? null, registered: !!x.person?.registered, similarity: x.similarity },
+          box: { personId: x.person?.id ?? null, passageId: x.passage_id, name: x.person?.name ?? null, temp_no: x.person?.temp_no ?? null, registered: !!x.person?.registered, similarity: x.similarity },
           points: x.points.map((p) => ({ ...p, t: p.t + from })),
         }));
       }, () => { bin.at = Date.now(); }).finally(() => { bin.loading = false; });
