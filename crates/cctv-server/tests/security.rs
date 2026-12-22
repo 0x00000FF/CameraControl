@@ -20,6 +20,8 @@ async fn first_run_and_nothing_without_a_session() {
     let c = r.client();
     let (_, s) = c.get("/api/session").await;
     assert_eq!((s["authenticated"].clone(), s["setup_required"].clone()), (json!(false), json!(true)));
+    // The start makes one too, which would replace this.
+    r.until("the start is over", async || r.app.auth.has_setup_token()).await;
     let token = r.app.auth.new_setup_token();
     let setup = |t: &str, p: &str| json!({"setup_token": t, "username": "admin", "password": p});
     assert_eq!(code(&c.post("/api/setup", setup("wrong", PASSWORD)).await.1), "invalid_setup_token");

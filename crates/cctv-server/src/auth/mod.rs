@@ -112,6 +112,10 @@ impl Auth {
         let t = self.setup_token.lock().unwrap_or_else(|e| e.into_inner());
         t.is_some_and(|t| util::same(&t, &util::sha256(given.trim())))
     }
+    #[doc(hidden)]
+    pub fn has_setup_token(&self) -> bool {
+        self.setup_token.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
     pub fn end_setup(&self) {
         *self.setup_token.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
