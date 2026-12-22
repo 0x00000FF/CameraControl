@@ -29,11 +29,14 @@ fn observations(faces: &[Face]) -> Observations {
     let blank = || Bgr::new(1, 1);
     let items = faces
         .iter()
-        .filter_map(|f| {
+        .enumerate()
+        .filter_map(|(i, f)| {
             let embedding: Embedding = f.embedding.as_slice().try_into().ok()?;
             Some(Observation {
                 embedding,
                 quality: f.quality,
+                // Older results do not say; then each face counts.
+                at: f.at.unwrap_or(i as f64),
                 crop: blank(),
                 aligned: blank(),
             })

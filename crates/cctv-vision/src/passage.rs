@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::{
     geom::Rect,
-    identity::{Observation, Observations, dot, identify},
+    identity::{LiveName, Observation, Observations, dot, identify},
     image::Bgr,
     tracker::Appearance,
 };
@@ -96,7 +96,9 @@ pub struct Person {
     /// The latest face, the body it was on and when that was.
     pub face_now: Option<(Rect, Rect, f64)>,
     pub embedded_at: f64,
+    /// What the log would say now.
     pub identity: Option<(i64, f32)>,
+    pub live: LiveName,
     snapshot: Snapshot,
     /// What the body looked like when it was first and last seen.
     looks: Option<(Appearance, Appearance)>,
@@ -117,6 +119,7 @@ impl Person {
             face_now: None,
             embedded_at: f64::NEG_INFINITY,
             identity: None,
+            live: LiveName::default(),
             snapshot: Snapshot {
                 now,
                 frame: frame.clone(),
@@ -379,6 +382,7 @@ impl Person {
             .faces
             .consensus()
             .and_then(|c| identify(&c, gallery, threshold));
+        self.live.follow(self.identity, threshold);
     }
 
     /// This lost person was found again as `newer`. `part` is the one of the
@@ -386,6 +390,7 @@ impl Person {
     pub fn absorb(&mut self, newer: Person, part: u64) {
         self.trail.extend(newer.trail);
         self.faces.absorb(newer.faces);
+        self.live.absorb(newer.live);
         self.looks = match (self.looks.take(), newer.looks) {
             (Some((first, _)), Some((_, last))) => Some((first, last)),
             (mine, theirs) => mine.or(theirs),

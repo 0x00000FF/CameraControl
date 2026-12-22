@@ -8,8 +8,11 @@ use crate::image::Bgr;
 pub const MAX_OBSERVATIONS: usize = 10;
 /// Best person must beat the next one by this much.
 const MARGIN: f32 = 0.05;
-/// Extra similarity demanded while there is only one embedding to go by.
+/// Extra similarity demanded while there is only one moment to go by.
 const SINGLE_EXTRA: f32 = 0.05;
+/// Faces closer together than this, in seconds, are nearly the same picture and
+/// count as one piece of evidence.
+const ONE_MOMENT: f64 = 0.19;
 /// Below this two faces of a track are treated as different people.
 const SAME_CLUSTER: f32 = 0.25;
 
@@ -30,6 +33,8 @@ pub fn normalised(mut e: Embedding) -> Option<Embedding> {
 pub struct Observation {
     pub embedding: Embedding,
     pub quality: f32,
+    /// When it was seen, in seconds.
+    pub at: f64,
     /// For people to look at.
     pub crop: Bgr,
     /// What the model saw.
@@ -47,6 +52,13 @@ pub struct Consensus<'a> {
     pub embedding: Embedding,
     pub best: &'a Observation,
     members: Vec<&'a Observation>,
+}
+
+impl Consensus<'_> {
+    fn one_moment(&self) -> bool {
+        let times = || self.members.iter().map(|o| o.at);
+        times().fold(f64::MIN, f64::max) - times().fold(f64::MAX, f64::min) < ONE_MOMENT
+    }
 }
 
 impl Observations {
@@ -116,6 +128,53 @@ impl Observations {
     }
 }
 
+/// Added to the match threshold before a name is shown live. The log decides
+/// with every face of a passage; live, a stranger may look like somebody for a
+/// moment, and a wrong name on the screen is worse than none yet.
+const LIVE_EXTRA: f32 = 0.10;
+
+/// The name shown while somebody is in view. It is stricter than the log, and
+/// has no say in it.
+#[derive(Debug, Clone, Default)]
+pub struct LiveName {
+    shown: Option<(i64, f32)>,
+    /// Who was shown first. The same track never shows anybody else.
+    first: Option<i64>,
+    /// Two tracks shown as different people turned out to be one.
+    disputed: bool,
+}
+
+impl LiveName {
+    pub fn shown(&self) -> Option<(i64, f32)> {
+        self.shown
+    }
+
+    /// Follows the vote: a name needs more to appear than to stay, and goes
+    /// when the faces no longer agree on it.
+    pub fn follow(&mut self, vote: Option<(i64, f32)>, threshold: f32) {
+        self.shown = vote.filter(|&(person, similarity)| {
+            !self.disputed
+                && self.first.is_none_or(|f| f == person)
+                && (self.shown.is_some() || similarity >= threshold + LIVE_EXTRA)
+        });
+        self.first = self.first.or(self.shown.map(|s| s.0));
+    }
+
+    pub fn absorb(&mut self, newer: LiveName) {
+        self.disputed |=
+            newer.disputed || matches!((self.first, newer.first), (Some(a), Some(b)) if a != b);
+        self.first = self.first.or(newer.first);
+        self.shown = self.shown.or(newer.shown).filter(|_| !self.disputed);
+    }
+
+    /// Somebody who was removed, or merged into another entry, blocks nobody.
+    pub fn forget_removed(&mut self, gallery: &[GalleryEntry]) {
+        if (self.first).is_some_and(|f| gallery.iter().all(|g| g.person_id != f)) {
+            *self = Self::default();
+        }
+    }
+}
+
 /// Similarity to each person's closest entry, best person first.
 fn ranked(e: &Embedding, gallery: &[GalleryEntry]) -> Vec<(i64, f32)> {
     let mut best: HashMap<i64, f32> = HashMap::new();
@@ -135,7 +194,7 @@ fn ranked(e: &Embedding, gallery: &[GalleryEntry]) -> Vec<(i64, f32)> {
 pub fn identify(c: &Consensus, gallery: &[GalleryEntry], threshold: f32) -> Option<(i64, f32)> {
     let scores = ranked(&c.embedding, gallery);
     let &(person, similarity) = scores.first()?;
-    let needed = if c.members.len() == 1 {
+    let needed = if c.one_moment() {
         threshold + SINGLE_EXTRA
     } else {
         threshold
@@ -170,11 +229,16 @@ mod tests {
         Observation {
             embedding,
             quality,
+            at: 0.0,
             crop: Bgr::new(1, 1),
             aligned: Bgr::new(1, 1),
         }
     }
-    fn track(items: Vec<Observation>) -> Observations {
+    /// Faces far enough apart to count one by one.
+    fn track(mut items: Vec<Observation>) -> Observations {
+        for (i, o) in items.iter_mut().enumerate() {
+            o.at = i as f64;
+        }
         Observations { items }
     }
     fn who(t: &Observations, g: &[GalleryEntry]) -> Option<i64> {
@@ -236,7 +300,39 @@ mod tests {
         let e = face(0, 2.16, 1);
         let g = [entry(1, face(0, 0.0, 2))];
         assert_eq!(who(&track(vec![obs(e, 0.8)]), &g), None);
-        assert_eq!(who(&track(vec![obs(e, 0.8), obs(e, 0.7)]), &g), Some(1));
+        let mut two = track(vec![obs(e, 0.8), obs(e, 0.7)]);
+        assert_eq!(who(&two, &g), Some(1));
+        two.items[1].at = 0.1;
+        assert_eq!(who(&two, &g), None, "the next frame is no second opinion");
+    }
+
+    #[test]
+    fn a_live_name_is_strict_and_never_swapped() {
+        let mut n = LiveName::default();
+        n.follow(Some((1, 0.56)), 0.5);
+        assert_eq!(n.shown(), None, "enough for the log only");
+        n.follow(Some((1, 0.61)), 0.5);
+        n.follow(Some((1, 0.52)), 0.5);
+        assert_eq!(n.shown(), Some((1, 0.52)), "no flicker");
+        n.follow(Some((2, 0.9)), 0.5);
+        assert_eq!(n.shown(), None);
+        n.follow(Some((2, 0.9)), 0.5);
+        assert_eq!(n.shown(), None, "withdrawn, not swapped");
+        n.follow(Some((1, 0.55)), 0.5);
+        assert_eq!(n.shown(), None, "has to be earned again");
+        n.follow(Some((1, 0.7)), 0.5);
+        assert_eq!(n.shown(), Some((1, 0.7)));
+        n.follow(None, 0.5);
+        assert_eq!(n.shown(), None);
+
+        let mut other = LiveName::default();
+        other.follow(Some((2, 0.8)), 0.5);
+        n.absorb(other);
+        n.follow(Some((1, 0.9)), 0.5);
+        assert_eq!(n.shown(), None, "one track said 1, the other 2");
+        n.forget_removed(&[entry(2, face(0, 0.0, 2))]);
+        n.follow(Some((2, 0.9)), 0.5);
+        assert_eq!(n.shown(), Some((2, 0.9)), "1 was merged into 2");
     }
 
     #[test]

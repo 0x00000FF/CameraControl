@@ -13,7 +13,7 @@ use crate::{
     engine::{Eyes, QUALITY_FLOOR},
     face::Face,
     geom::{Rect, assign},
-    identity::{Observation, Observations, dot},
+    identity::{MAX_OBSERVATIONS, Observation, Observations, dot},
     passage::{Person, Step, in_door},
     tracker::{Detection, Tracker},
 };
@@ -337,7 +337,7 @@ impl Pipeline {
     /// Who is in view, as far as known.
     fn names(&self) -> Vec<(u64, Option<i64>)> {
         let mut v: Vec<_> = (self.people.iter())
-            .map(|(id, p)| (*id, p.identity.map(|i| i.0)))
+            .map(|(id, p)| (*id, p.live.shown().map(|i| i.0)))
             .collect();
         v.sort_unstable();
         v
@@ -377,9 +377,11 @@ impl Pipeline {
             if c.quality < QUALITY_FLOOR {
                 continue;
             }
-            // Quickly at first, then only now and then or for a better view.
+            // Every time until there is a name, then only now and then or for
+            // a better view.
             // Often enough to notice somebody else taking over the track.
             let wait = match person.faces.len() {
+                0..MAX_OBSERVATIONS if person.live.shown().is_none() => 0.0,
                 0..3 => 0.1,
                 _ if !person.strange.is_empty() => 0.05,
                 _ => 0.15,
@@ -404,6 +406,7 @@ impl Pipeline {
             let face = Observation {
                 embedding,
                 quality: c.quality,
+                at: now,
                 crop: self.engine.face_crop(frame, rect),
                 aligned: c.aligned,
             };
@@ -471,9 +474,10 @@ impl Pipeline {
         let current = self.gallery.load_full();
         if !Arc::ptr_eq(&current, &self.known) {
             self.known = current;
-            self.people
-                .values_mut()
-                .for_each(|p| p.identify(&self.known, self.threshold));
+            self.people.values_mut().for_each(|p| {
+                p.live.forget_removed(&self.known);
+                p.identify(&self.known, self.threshold);
+            });
         }
     }
 
@@ -566,8 +570,8 @@ impl Pipeline {
                     track_id: t.id,
                     body: Some(t.rect.to_norm(w, h)),
                     face: p.face_in(&t.rect, self.clock.now).map(|f| f.to_norm(w, h)),
-                    person_id: p.identity.map(|i| i.0),
-                    similarity: p.identity.map(|i| i.1),
+                    person_id: p.live.shown().map(|i| i.0),
+                    similarity: p.live.shown().map(|i| i.1),
                 })
             })
             .collect();

@@ -47,7 +47,7 @@ Changes need recent authentication (403 `reauth_required`) and are audited with 
 - `WS /api/live`: first text message `{"codec":"avc1.xxxxxx"}`, then binary: init segment, then fMP4 chunks starting at a keyframe. Closed with 1012 on encoder restart; reconnect.
 - `GET /api/live/snapshot.jpg`: newest frame
 - `WS /api/events`: text messages
-  - `{"type":"tracks","captured_at","tracks":[TrackBox + {name|null, temp_no|null, registered, color|null}]}` where TrackBox is `{track_id, body, face, person_id, similarity}` and rects are `{x,y,w,h}` in 0..1
+  - `{"type":"tracks","captured_at","tracks":[TrackBox + {name|null, temp_no|null, registered, color|null}]}` where TrackBox is `{track_id, body, face, person_id, similarity}` and rects are `{x,y,w,h}` in 0..1. `person_id` is stricter than the log: it appears once the similarity is 0.10 above the match threshold, goes back to null when later faces disagree, and never becomes somebody else on the same track
   - `{"type":"motion","active","person","score","regions"}` (on change, max 5/s); `person`: somebody is being followed, moving or not, which keeps recording going
   - `{"type":"passage","passage":Passage}`
   - `{"type":"status", ...same as /api/status}` every 2 s

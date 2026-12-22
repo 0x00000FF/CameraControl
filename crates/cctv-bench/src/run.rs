@@ -49,6 +49,8 @@ pub struct Seen {
 pub struct Face {
     pub embedding: Vec<f32>,
     pub quality: f32,
+    #[serde(default)]
+    pub at: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -448,6 +450,7 @@ pub fn faces_of(s: &mut Stepper, n: &mut Notes) -> HashMap<u64, Vec<Face>> {
             let face = |x: &cctv_vision::identity::Observation| Face {
                 embedding: x.embedding.to_vec(),
                 quality: x.quality,
+                at: Some(x.at),
             };
             (f.track_id, f.faces.items.iter().map(face).collect())
         })
