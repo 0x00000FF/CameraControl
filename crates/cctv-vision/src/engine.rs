@@ -6,8 +6,9 @@ use std::path::Path;
 use crate::{
     face::{Face, align, quality},
     geom::{Rect, nms},
-    image::{Bgr, check_frame, frame_region},
+    image::{Bgr, check_frame, frame_region, frame_to_bgr},
     models::{FACE_SIDE, Models},
+    tracker::Appearance,
 };
 
 /// Faces below this quality are never used for identity.
@@ -21,6 +22,21 @@ const CROP_SIDE: usize = 256;
 pub struct Engine {
     models: Models,
     min_face_px: f32,
+}
+
+/// What the pipeline asks about a picture. The engine answers with the models;
+/// crates/cctv-bench answers from a recording of such answers, so that tracking
+/// and identity rules can be compared without decoding or inference.
+#[doc(hidden)]
+pub trait Eyes: Send + Sync {
+    fn persons(&self, frame: &Frame) -> Result<Vec<(Rect, f32)>>;
+    fn look(&self, frame: &Frame, body: &Rect) -> Appearance;
+    fn faces_of(&self, frame: &Frame, bodies: &[Rect]) -> Result<Vec<Face>>;
+    fn candidate(&self, frame: &Frame, face: &Face) -> Option<Candidate>;
+    fn embed(&self, c: &Candidate) -> Result<Embedding>;
+    /// Picture of a face for people to look at.
+    fn face_crop(&self, frame: &Frame, face: Rect) -> Bgr;
+    fn picture(&self, frame: &Frame) -> Bgr;
 }
 
 /// A face cut out and scored, not yet embedded.
@@ -85,8 +101,10 @@ impl Engine {
         }
         Ok(found)
     }
+}
 
-    pub fn persons(&self, frame: &Frame) -> Result<Vec<(Rect, f32)>> {
+impl Eyes for Engine {
+    fn persons(&self, frame: &Frame) -> Result<Vec<(Rect, f32)>> {
         check_frame(frame)?;
         self.models.persons(frame)
     }
@@ -94,7 +112,7 @@ impl Engine {
     /// Faces near the top of the given bodies, in frame pixels. The area is
     /// taken at native resolution, because shrinking 1080p to the model input
     /// would leave a face at the door with a third of its pixels.
-    pub fn faces_of(&self, frame: &Frame, bodies: &[Rect]) -> Result<Vec<Face>> {
+    fn faces_of(&self, frame: &Frame, bodies: &[Rect]) -> Result<Vec<Face>> {
         check_frame(frame)?;
         let mut found = Vec::new();
         for body in bodies {
@@ -112,7 +130,7 @@ impl Engine {
     }
 
     /// The face cut out for embedding, or `None` when it is too small.
-    pub fn candidate(&self, frame: &Frame, face: &Face) -> Option<Candidate> {
+    fn candidate(&self, frame: &Frame, face: &Face) -> Option<Candidate> {
         if face.rect.w.max(face.rect.h) < self.min_face_px {
             return None;
         }
@@ -125,8 +143,20 @@ impl Engine {
         })
     }
 
-    pub fn embed(&self, c: &Candidate) -> Result<Embedding> {
+    fn embed(&self, c: &Candidate) -> Result<Embedding> {
         self.models.embed(&c.aligned)
+    }
+
+    fn look(&self, frame: &Frame, body: &Rect) -> Appearance {
+        Appearance::of(frame, body)
+    }
+
+    fn face_crop(&self, frame: &Frame, face: Rect) -> Bgr {
+        shrink_crop(frame_region(frame, grown(face, 1.6)).0)
+    }
+
+    fn picture(&self, frame: &Frame) -> Bgr {
+        frame_to_bgr(frame)
     }
 }
 
@@ -136,7 +166,7 @@ fn scaled(n: usize, scale: f32) -> usize {
 
 /// Where the head of a person can be. A body cut off by the frame or seen
 /// steeply from above is short, so the head takes up more of it.
-fn head_region(body: &Rect) -> Rect {
+pub fn head_region(body: &Rect) -> Rect {
     let h = (body.h * 0.5).max(body.h.min(body.w * 0.9));
     Rect::new(
         body.x - body.w * 0.1,
@@ -162,9 +192,4 @@ fn shrink_crop(img: Bgr) -> Bgr {
 
 fn face_crop(img: &Bgr, face: Rect) -> Bgr {
     shrink_crop(img.crop(grown(face, 1.6)))
-}
-
-/// Picture of a face for people to look at.
-pub fn frame_face_crop(frame: &Frame, face: Rect) -> Bgr {
-    shrink_crop(frame_region(frame, grown(face, 1.6)).0)
 }

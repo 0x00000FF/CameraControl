@@ -18,6 +18,8 @@ use crate::{Engine, pipeline::Pipeline};
 
 /// Analysis rate for people who stand still.
 pub(crate) const CALM_FPS: u32 = 2;
+/// Looks start so much before they are due, to catch the frame that is.
+const EARLY: Duration = Duration::from_millis(10);
 /// Without video for this long, live tracks are closed.
 const STALL: Duration = Duration::from_secs(5);
 /// How long shutdown waits for the receiver to take the last passages.
@@ -97,8 +99,14 @@ impl Worker {
                 Wake::Frame(frame) => {
                     let motion = self.motion.borrow().clone();
                     let period = if motion.active { self.busy } else { self.calm };
-                    self.next = Instant::now() + period;
-                    self.guarded(|p| p.step(&frame, &motion))
+                    // A little early, or timer jitter would skip frames.
+                    self.next = Instant::now() + period - EARLY.min(period / 3);
+                    let boxes = self.guarded(|p| p.see(&frame, &motion));
+                    drop(frame);
+                    if !self.send(boxes) {
+                        return;
+                    }
+                    self.guarded(|p| p.study())
                 }
             };
             if !self.send(events) {
@@ -115,8 +123,13 @@ impl Worker {
         }
         // Motion starting again ends a calm period at once.
         let calm = !self.motion.borrow().active;
+        let waiting = self.next > Instant::now();
         tokio::select! {
-            _ = sleep_until(self.next) => {}
+            _ = sleep_until(self.next), if waiting => {
+                // What came meanwhile is old by now; the next one is not.
+                self.frames.mark_unchanged();
+            }
+            _ = std::future::ready(()), if !waiting => {}
             r = self.motion.wait_for(|m| m.active), if calm => if r.is_err() { return Wake::Stop },
         }
         loop {

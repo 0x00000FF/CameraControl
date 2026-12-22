@@ -1,8 +1,10 @@
 //! Finds people and faces in camera frames and reports who passed the door.
 //! See docs/ARCHITECTURE.md.
-mod engine;
+#[doc(hidden)]
+pub mod engine;
 mod passage;
-mod tracker;
+#[doc(hidden)]
+pub mod tracker;
 mod worker;
 
 // Public for examples/eval.rs, crates/cctv-bench and the integration tests only.

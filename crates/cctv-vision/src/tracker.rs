@@ -9,10 +9,10 @@ use crate::geom::{Rect, assign};
 
 /// Score needed to start a track or to revive a lost one.
 const STRONG: f32 = 0.5;
-/// Frames a track may miss and still be matched by overlap alone.
-const FRESH_MISSES: u32 = 3;
+/// A track unseen for longer is only found again by its looks.
+const FRESH: f64 = 0.35;
 /// Colour likeness (0..1) below which a lost track is not revived.
-const REVIVE_LIKENESS: f32 = 0.75;
+const REVIVE_LIKENESS: f32 = 0.9;
 /// Colour likeness below which an overlapping box is somebody else.
 const SAME_LIKENESS: f32 = 0.45;
 pub const MAX_TRACKS: usize = 16;
@@ -22,7 +22,7 @@ const LUMA_BINS: usize = 8;
 
 /// Colour distribution of the torso.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Appearance([f32; CHROMA_BINS * CHROMA_BINS + LUMA_BINS]);
+pub struct Appearance(pub [f32; CHROMA_BINS * CHROMA_BINS + LUMA_BINS]);
 
 impl Appearance {
     pub fn of(frame: &Frame, body: &Rect) -> Self {
@@ -90,6 +90,18 @@ pub struct Track {
     look: Appearance,
 }
 
+/// Weight of a new value for exponential smoothing over `time` seconds.
+fn blend(dt: f32, time: f32) -> f32 {
+    1.0 - (-dt / time).exp()
+}
+
+/// How much a box must overlap where the track is expected. Boxes shortly after
+/// each other overlap well, so one that does not is the next person in line.
+fn least_overlap(since: f64) -> f32 {
+    let (lax, strict, slope) = (0.2, 0.5, 2.3);
+    (strict - (since as f32 - 0.067) * slope).clamp(lax, strict)
+}
+
 impl Track {
     fn predicted(&self, now: f64) -> Rect {
         // Trust the motion for half a second, then wait where it leads.
@@ -110,13 +122,14 @@ impl Track {
                 (d.rect.cx() - self.rect.cx()) / dt,
                 (d.rect.cy() - self.rect.cy()) / dt,
             ];
-            let rate = if self.hits < 3 { 0.7 } else { 0.4 };
+            // The same smoothing at every frame rate.
+            let rate = if self.hits < 3 { 0.7 } else { blend(dt, 0.2) };
             for (old, new) in self.velocity.iter_mut().zip(v) {
                 *old += (new - *old) * rate;
             }
         }
         if isolated {
-            self.look.blend(&d.look, 0.15);
+            self.look.blend(&d.look, blend(dt, 0.6));
         }
         self.rect = d.rect;
         self.last_seen = now;
@@ -163,20 +176,20 @@ impl Tracker {
         round(&self.tracks, &|t, at, d| {
             let (iou, like) = (at.iou(&d.rect), t.look.likeness(&d.look));
             (d.score >= STRONG
-                && t.misses <= FRESH_MISSES
-                && iou >= 0.2
+                && now - t.last_seen <= FRESH
+                && iou >= least_overlap(now - t.last_seen)
                 && (like >= SAME_LIKENESS || (t.misses == 0 && iou >= 0.7)))
                 .then_some(1.0 - iou + 0.5 * (1.0 - like))
         });
         round(&self.tracks, &|t, at, d| {
             let iou = at.iou(&d.rect);
-            (d.score < STRONG && t.misses <= FRESH_MISSES && iou >= 0.4).then_some(1.0 - iou)
+            (d.score < STRONG && now - t.last_seen <= FRESH && iou >= 0.4).then_some(1.0 - iou)
         });
         round(&self.tracks, &|t, at, d| {
             let like = t.look.likeness(&d.look);
             let size = at.h.max(d.rect.h).max(1.0);
             let apart = (at.cx() - d.rect.cx()).hypot(at.cy() - d.rect.cy()) / size;
-            let reach = 0.35 + 0.6 * (now - t.last_seen) as f32;
+            let reach = 0.2 + 0.3 * (now - t.last_seen) as f32;
             let ratio = d.rect.area() / at.area().max(1.0);
             (d.score >= STRONG
                 && like >= REVIVE_LIKENESS
@@ -242,6 +255,19 @@ impl Tracker {
     }
 
     /// `newer` turned out to be the lost person `older`, who goes on with the
+    /// The track was taken over by somebody else at `cut`: they get an id of
+    /// their own, and the first person counts as lost since then.
+    pub fn split(&mut self, id: u64, cut: f64, last: Rect) -> Option<u64> {
+        let new = self.next_id;
+        let t = self.tracks.iter_mut().find(|t| t.id == id)?;
+        self.next_id += 1;
+        let mut older = t.clone();
+        (t.id, t.first_seen) = (new, cut);
+        (older.last_seen, older.rect, older.misses) = (cut, last, 1);
+        self.tracks.push(older);
+        Some(new)
+    }
+
     /// newer position.
     pub fn merge(&mut self, older: u64, newer: u64) {
         let Some(n) = self.get(newer).cloned() else {

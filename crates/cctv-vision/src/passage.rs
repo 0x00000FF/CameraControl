@@ -5,12 +5,26 @@ use std::sync::Arc;
 
 use crate::{
     geom::Rect,
-    identity::{Observations, identify},
-    image::frame_to_bgr,
+    identity::{Observation, Observations, dot, identify},
+    image::Bgr,
 };
 
-/// Observations at each end of a track that decide where it was.
-const ENDS: usize = 3;
+/// A face less like the others than this may be somebody else's.
+const OTHER_PERSON: f32 = 0.25;
+/// Such faces count when they look alike, and when there are enough.
+const ALIKE: f32 = 0.4;
+const STRANGE_FACES: usize = 2;
+/// Looks at each end of a track that decide where it was: so many at least,
+/// and all within this time.
+const MIN_ENDS: usize = 3;
+const END_SECONDS: f64 = 0.25;
+/// Shorter appearances are flicker of the detector.
+const MIN_SECONDS: f64 = 0.15;
+/// Bounds the memory for somebody who stays: minutes at full rate.
+const MAX_STEPS: usize = 6000;
+const KEPT_ENDS: usize = 500;
+/// A face is drawn for so long without being seen again.
+const FACE_SECONDS: f64 = 0.3;
 
 /// Whether a body is in the doorway. The camera looks down, so someone in the
 /// room but in front of the door covers it too; their feet give them away.
@@ -29,142 +43,262 @@ pub fn direction(started_in_door: bool, ended_in_door: bool) -> Direction {
 }
 
 /// Where a track began and ended relative to the door. Constant size.
-#[derive(Debug, Default, Clone)]
-pub struct DoorHistory {
-    first: Vec<bool>,
-    last: Vec<bool>,
-    seen: u32,
+/// Direction from where the first and the last `ends` boxes were. A single odd
+/// box at either end is outvoted unless the track is very short.
+fn vote(inside: &[bool], ends: usize) -> Direction {
+    let (Some(&first), Some(&last)) = (inside.first(), inside.last()) else {
+        return Direction::Unknown;
+    };
+    if inside.len() < 2 * ends {
+        return direction(first, last);
+    }
+    let most = |v: &[bool]| v.iter().filter(|b| **b).count() * 2 > v.len();
+    direction(most(&inside[..ends]), most(&inside[inside.len() - ends..]))
 }
 
-impl DoorHistory {
-    pub fn push(&mut self, inside: bool) {
-        self.seen += 1;
-        if self.first.len() < ENDS {
-            self.first.push(inside);
-        }
-        if self.last.len() == ENDS {
-            self.last.remove(0);
-        }
-        self.last.push(inside);
-    }
-
-    fn continue_with(&mut self, newer: &DoorHistory) {
-        newer.last.iter().for_each(|&v| self.push(v));
-        self.seen += newer.seen;
-    }
-
-    pub fn direction(&self) -> Direction {
-        let (Some(&first), Some(&last)) = (self.first.first(), self.last.last()) else {
-            return Direction::Unknown;
-        };
-        let most = |v: &[bool]| v.iter().filter(|b| **b).count() * 2 > v.len();
-        // A short track has no room for a vote at both ends.
-        if self.seen < 2 * ENDS as u32 {
-            direction(first, last)
-        } else {
-            direction(most(&self.first), most(&self.last))
-        }
-    }
+/// One look at a person.
+#[derive(Debug, Clone, Copy)]
+pub struct Step {
+    /// Seconds on the pipeline's clock.
+    pub now: f64,
+    pub at: DateTime<Utc>,
+    pub rect: Rect,
+    pub score: f32,
+    /// In the door area, if there is one.
+    pub inside: Option<bool>,
+    pub moving: bool,
 }
 
+struct Snapshot {
+    now: f64,
+    frame: Arc<Frame>,
+    rank: f32,
+}
+
+/// What is remembered of a tracked person until the passage is reported.
 pub struct Person {
-    pub started_at: DateTime<Utc>,
-    pub ended_at: DateTime<Utc>,
-    pub door: DoorHistory,
+    trail: Vec<Step>,
     pub faces: Observations,
-    pub face_now: Option<Rect>,
+    /// The latest faces, if they do not look like the ones before.
+    pub strange: Vec<(f64, Observation)>,
+    /// When a face last agreed with the others.
+    pub agreed_at: f64,
+    /// The latest face, the body it was on and when that was.
+    pub face_now: Option<(Rect, Rect, f64)>,
     pub embedded_at: f64,
     pub identity: Option<(i64, f32)>,
-    start: Rect,
-    seen: u32,
-    seen_moving: u32,
-    seen_displaced: u32,
-    best_score: f32,
-    snapshot: Arc<Frame>,
-    snapshot_rank: f32,
+    snapshot: Snapshot,
+    /// The best view before that one, in case the track has to be split.
+    earlier: Option<Snapshot>,
 }
 
 impl Person {
-    pub fn new(frame: &Arc<Frame>, rect: Rect) -> Self {
+    pub fn new(frame: &Arc<Frame>, now: f64) -> Self {
         Self {
-            started_at: frame.captured_at,
-            ended_at: frame.captured_at,
-            door: DoorHistory::default(),
+            trail: vec![],
             faces: Observations::default(),
+            strange: vec![],
+            agreed_at: f64::NEG_INFINITY,
             face_now: None,
             embedded_at: f64::NEG_INFINITY,
             identity: None,
-            start: rect,
-            seen: 0,
-            seen_moving: 0,
-            seen_displaced: 0,
-            best_score: 0.0,
-            snapshot: frame.clone(),
-            snapshot_rank: 0.0,
+            snapshot: Snapshot {
+                now,
+                frame: frame.clone(),
+                rank: 0.0,
+            },
+            earlier: None,
         }
     }
 
-    pub fn observe(
-        &mut self,
-        frame: &Arc<Frame>,
-        rect: Rect,
-        score: f32,
-        door: Option<bool>,
-        moving: bool,
-    ) {
-        self.ended_at = frame.captured_at;
-        self.seen = self.seen.saturating_add(1);
-        self.seen_moving = self.seen_moving.saturating_add(moving.into());
-        self.best_score = self.best_score.max(score);
-        self.face_now = None;
-        if let Some(inside) = door {
-            self.door.push(inside);
+    pub fn observe(&mut self, frame: &Arc<Frame>, step: Step) {
+        if self.trail.len() >= MAX_STEPS {
+            // Somebody stands here for long: thin out the middle, because the
+            // ends decide the direction.
+            let (keep, mut n) = (KEPT_ENDS..self.trail.len() - KEPT_ENDS, 0);
+            self.trail.retain(|_| {
+                n += 1;
+                !keep.contains(&(n - 1)) || n % 2 == 0
+            });
         }
-        let (a, b) = (&self.start, &rect);
-        let grew = b.area() / a.area().max(1.0);
-        if (a.cx() - b.cx()).abs() > 0.25 * a.w
-            || (a.cy() - b.cy()).abs() > 0.15 * a.h
-            || !(0.67..1.5).contains(&grew)
-        {
-            self.seen_displaced = self.seen_displaced.saturating_add(1);
-        }
-        self.offer_snapshot(frame, score * rect.h / frame.height as f32);
+        self.trail.push(step);
+        let rank = step.score * step.rect.h / frame.height as f32;
+        self.offer_snapshot(frame, step.now, rank);
     }
 
     /// Any usable face outranks a view without one.
-    pub fn offer_face_snapshot(&mut self, frame: &Arc<Frame>, quality: f32) {
-        self.offer_snapshot(frame, 10.0 + quality);
+    pub fn offer_face_snapshot(&mut self, frame: &Arc<Frame>, now: f64, quality: f32) {
+        self.offer_snapshot(frame, now, 10.0 + quality);
     }
 
-    fn offer_snapshot(&mut self, frame: &Arc<Frame>, rank: f32) {
-        if rank > self.snapshot_rank + 0.02 {
-            self.snapshot = frame.clone();
-            self.snapshot_rank = rank;
+    fn offer_snapshot(&mut self, frame: &Arc<Frame>, now: f64, rank: f32) {
+        if rank > self.snapshot.rank + 0.02 {
+            let new = Snapshot {
+                now,
+                frame: frame.clone(),
+                rank,
+            };
+            let old = std::mem::replace(&mut self.snapshot, new);
+            if self.earlier.as_ref().is_none_or(|e| now - e.now > 1.0) {
+                self.earlier = Some(old);
+            }
         }
     }
 
     pub fn displaced(&self) -> bool {
-        self.seen_displaced >= 2
+        let Some(a) = self.trail.first().map(|s| s.rect) else {
+            return false;
+        };
+        let moved = |b: &Rect| {
+            let grew = b.area() / a.area().max(1.0);
+            (a.cx() - b.cx()).abs() > 0.25 * a.w
+                || (a.cy() - b.cy()).abs() > 0.15 * a.h
+                || !(0.67..1.5).contains(&grew)
+        };
+        self.trail
+            .iter()
+            .filter(|s| moved(&s.rect))
+            .nth(1)
+            .is_some()
     }
 
     fn moving_share(&self) -> f32 {
-        self.seen_moving as f32 / self.seen.max(1) as f32
+        self.trail.iter().filter(|s| s.moving).count() as f32 / self.trail.len().max(1) as f32
     }
 
     /// Never left its place and nothing moved there: an object.
     pub fn is_static(&self) -> bool {
-        !self.displaced() && self.moving_share() < 0.2
+        self.moving_share() < 0.2 && !self.displaced()
     }
 
     /// Whether this was a person rather than a detector's mistake. A missing
     /// face alone never rules somebody out.
     pub fn is_real(&self, min_seen: u32) -> bool {
+        let (Some(first), Some(last)) = (self.trail.first(), self.trail.last()) else {
+            return false;
+        };
+        let best = self.trail.iter().map(|s| s.score).fold(0.0, f32::max);
         let moving = self.moving_share();
-        self.seen >= min_seen
-            && self.best_score >= 0.55
+        self.trail.len() >= min_seen as usize
+            && last.now - first.now >= MIN_SECONDS
+            && best >= 0.55
             && (self.displaced()
                 || (moving >= 0.3 && !self.faces.is_empty())
-                || (moving >= 0.6 && self.best_score >= 0.8))
+                || (moving >= 0.6 && best >= 0.8))
+    }
+
+    pub fn direction(&self) -> Direction {
+        let inside: Vec<bool> = self.trail.iter().filter_map(|s| s.inside).collect();
+        let (Some(first), Some(last)) = (self.trail.first(), self.trail.last()) else {
+            return Direction::Unknown;
+        };
+        // As long at every frame rate.
+        let near = |t: f64| {
+            let close = |s: &&Step| (s.now - t).abs() <= END_SECONDS;
+            self.trail.iter().filter(close).count()
+        };
+        let ends = near(first.now).min(near(last.now)).max(MIN_ENDS);
+        match vote(&inside, ends) {
+            Direction::Unknown if inside.first() == Some(&true) && inside.last() == Some(&true) => {
+                self.approach(ends)
+            }
+            d => d,
+        }
+    }
+
+    /// For somebody who was in the door area at both ends: the camera is
+    /// inside, so who comes in gets taller and lower in the picture, and who
+    /// leaves the opposite. Both must be clear.
+    fn approach(&self, ends: usize) -> Direction {
+        if self.trail.len() < 2 * ends {
+            return Direction::Unknown;
+        }
+        let middle = |part: &[Step], of: fn(&Rect) -> f32| {
+            let mut v: Vec<f32> = part.iter().map(|s| of(&s.rect)).collect();
+            v.sort_by(f32::total_cmp);
+            v[v.len() / 2]
+        };
+        let (a, b) = (&self.trail[..ends], &self.trail[self.trail.len() - ends..]);
+        let height = |p| middle(p, |r| r.h);
+        let (grew, lower) = (
+            height(b) / height(a).max(1.0),
+            (middle(b, Rect::bottom) - middle(a, Rect::bottom)) / height(a).max(1.0),
+        );
+        let (ratio, shift) = (1.15, 0.05);
+        if grew >= ratio && lower >= shift {
+            Direction::In
+        } else if grew <= 1.0 / ratio && lower <= -shift {
+            Direction::Out
+        } else {
+            Direction::Unknown
+        }
+    }
+
+    /// Two people have been taken for one, the second showing up between the
+    /// two times. Keeps the first and returns the second with the time of the
+    /// handover, which is where the boxes fit each other worst.
+    pub fn split(&mut self, from: f64, until: f64, frame: &Arc<Frame>) -> Option<(Person, f64)> {
+        let fit = |i: usize| self.trail[i - 1].rect.iou(&self.trail[i].rect);
+        let i = (1..self.trail.len())
+            .filter(|&i| self.trail[i].now > from && self.trail[i].now <= until)
+            .min_by(|&a, &b| fit(a).total_cmp(&fit(b)))?;
+        let mut newer = Person::new(frame, self.trail[i].now);
+        newer.trail = self.trail.split_off(i);
+        let cut = newer.trail.first()?.now;
+        for (now, o) in self.strange.drain(..) {
+            newer.agreed_at = now;
+            newer.faces.push(o);
+        }
+        newer.embedded_at = self.embedded_at;
+        newer.face_now = self.face_now.take();
+        if self.snapshot.now >= cut {
+            let theirs = |s: &Snapshot| s.now < cut;
+            if let Some(mine) = self.earlier.take().filter(theirs) {
+                newer.snapshot = std::mem::replace(&mut self.snapshot, mine);
+            }
+        }
+        Some((newer, cut))
+    }
+
+    /// Where the face is now that the body is at `body`: faces are looked at
+    /// after the boxes are out, and in turns.
+    pub fn face_in(&self, body: &Rect, now: f64) -> Option<Rect> {
+        let (then, face, _) = self.face_now.filter(|f| now - f.2 <= FACE_SECONDS)?;
+        let s = body.w / then.w.max(1.0);
+        Some(Rect::new(
+            body.x + (face.x - then.x) * s,
+            body.y + (face.y - then.y) * s,
+            face.w * s,
+            face.h * s,
+        ))
+    }
+
+    pub fn last_score(&self) -> f32 {
+        self.trail.last().map_or(0.0, |s| s.score)
+    }
+
+    pub fn last_rect(&self) -> Option<Rect> {
+        self.trail.last().map(|s| s.rect)
+    }
+
+    /// Takes in another face. Faces that stop looking like the earlier ones
+    /// but agree with each other belong to somebody else; then the result is
+    /// the time since when that may be so.
+    pub fn add_face(&mut self, face: Observation, now: f64) -> Option<f64> {
+        let agrees = self
+            .faces
+            .consensus()
+            .is_none_or(|c| dot(&c.embedding, &face.embedding) >= OTHER_PERSON);
+        if agrees {
+            self.strange.clear();
+            self.agreed_at = now;
+            self.faces.push(face);
+            return None;
+        }
+        self.strange
+            .retain(|(_, o)| dot(&o.embedding, &face.embedding) >= ALIKE);
+        self.strange.push((now, face));
+        (self.strange.len() >= STRANGE_FACES).then_some(self.agreed_at)
     }
 
     pub fn identify(&mut self, gallery: &[GalleryEntry], threshold: f32) {
@@ -176,23 +310,19 @@ impl Person {
 
     /// This lost person was found again as `newer`.
     pub fn absorb(&mut self, newer: Person) {
-        self.ended_at = newer.ended_at;
-        self.door.continue_with(&newer.door);
+        self.trail.extend(newer.trail);
         self.faces.absorb(newer.faces);
+        self.strange.clear();
+        self.agreed_at = newer.agreed_at;
         self.face_now = newer.face_now;
         self.embedded_at = newer.embedded_at;
-        self.seen += newer.seen;
-        self.seen_moving += newer.seen_moving;
-        self.seen_displaced += newer.seen_displaced;
-        self.best_score = self.best_score.max(newer.best_score);
-        if newer.snapshot_rank > self.snapshot_rank {
+        if newer.snapshot.rank > self.snapshot.rank {
             self.snapshot = newer.snapshot;
-            self.snapshot_rank = newer.snapshot_rank;
         }
     }
 
-    pub fn into_passage(self, track_id: u64) -> Passage {
-        let jpeg = |img: crate::image::Bgr, quality| {
+    pub fn into_passage(self, track_id: u64, picture: impl FnOnce(&Frame) -> Bgr) -> Passage {
+        let jpeg = |img: Bgr, quality| {
             img.encode_jpeg(quality).unwrap_or_else(|e| {
                 tracing::error!("encoding picture of track {track_id}: {e:#}");
                 vec![]
@@ -203,15 +333,16 @@ impl Person {
             quality: c.best.quality,
             crop_jpeg: jpeg(c.best.crop.clone(), 90),
         });
+        let seen = self.snapshot.frame.captured_at;
         Passage {
             track_id,
-            started_at: self.started_at,
-            ended_at: self.ended_at,
-            direction: self.door.direction(),
+            started_at: self.trail.first().map_or(seen, |s| s.at),
+            ended_at: self.trail.last().map_or(seen, |s| s.at),
+            direction: self.direction(),
             person_id: self.identity.map(|i| i.0),
             similarity: self.identity.map(|i| i.1),
             face,
-            snapshot_jpeg: jpeg(frame_to_bgr(&self.snapshot), 85),
+            snapshot_jpeg: jpeg(picture(&self.snapshot.frame), 85),
         }
     }
 }
@@ -228,11 +359,8 @@ mod tests {
     };
 
     fn walk(places: &[Rect]) -> Direction {
-        let mut h = DoorHistory::default();
-        places
-            .iter()
-            .for_each(|r| h.push(in_door(r, &DOOR, 1080.0)));
-        h.direction()
+        let inside: Vec<bool> = places.iter().map(|r| in_door(r, &DOOR, 1080.0)).collect();
+        vote(&inside, 3)
     }
     fn doorway() -> Rect {
         Rect::new(650.0, 250.0, 280.0, 760.0)
@@ -307,6 +435,47 @@ mod tests {
         );
     }
 
+    fn step(i: u32, rect: Rect, score: f32, moving: bool) -> Step {
+        Step {
+            now: f64::from(i) * 0.1,
+            at: Utc::now(),
+            rect,
+            score,
+            inside: None,
+            moving,
+        }
+    }
+
+    #[test]
+    fn a_track_is_split_where_the_boxes_jump() {
+        let f = frame();
+        let mut p = Person::new(&f, 0.0);
+        for i in 0..20 {
+            let x = if i < 12 {
+                i as f32 * 2.0
+            } else {
+                100.0 + i as f32
+            };
+            p.observe(&f, step(i, Rect::new(x, 0.0, 30.0, 30.0), 0.9, true));
+        }
+        let (newer, cut) = p.split(0.5, 1.7, &f).unwrap();
+        assert!((cut - 1.2).abs() < 1e-6);
+        assert_eq!((p.trail.len(), newer.trail.len()), (12, 8));
+        assert!(p.split(5.0, 6.0, &f).is_none());
+    }
+
+    #[test]
+    fn a_long_stay_is_bounded_and_keeps_its_ends() {
+        let f = frame();
+        let mut p = Person::new(&f, 0.0);
+        for i in 0..3 * MAX_STEPS as u32 {
+            p.observe(&f, step(i, Rect::new(0.0, 0.0, 10.0, 30.0), 0.9, true));
+        }
+        assert!(p.trail.len() <= MAX_STEPS);
+        assert_eq!(p.trail[0].now, 0.0);
+        assert!(p.trail.is_sorted_by_key(|s| s.now));
+    }
+
     fn frame() -> Arc<Frame> {
         Arc::new(Frame {
             seq: 0,
@@ -320,15 +489,17 @@ mod tests {
     #[test]
     fn ghosts_are_told_from_faceless_people() {
         let f = frame();
-        let seen = |n: u32, step: f32, score: f32, moving: bool| {
-            let mut p = Person::new(&f, Rect::new(0.0, 0.0, 10.0, 30.0));
+        let seen = |n: u32, pace: f32, score: f32, moving: bool| {
+            let mut p = Person::new(&f, 0.0);
             (0..n).for_each(|i| {
                 p.observe(
                     &f,
-                    Rect::new(i as f32 * step, 0.0, 10.0, 30.0),
-                    score,
-                    None,
-                    moving,
+                    step(
+                        i,
+                        Rect::new(i as f32 * pace, 0.0, 10.0, 30.0),
+                        score,
+                        moving,
+                    ),
                 )
             });
             p
@@ -350,9 +521,9 @@ mod tests {
     #[test]
     fn passage_of_a_faceless_person_has_a_snapshot() {
         let f = frame();
-        let mut p = Person::new(&f, Rect::new(0.0, 0.0, 10.0, 30.0));
-        p.observe(&f, Rect::new(0.0, 0.0, 10.0, 30.0), 0.9, Some(true), true);
-        let p = p.into_passage(5);
+        let mut p = Person::new(&f, 0.0);
+        p.observe(&f, step(0, Rect::new(0.0, 0.0, 10.0, 30.0), 0.9, true));
+        let p = p.into_passage(5, crate::image::frame_to_bgr);
         assert!(p.face.is_none() && p.person_id.is_none());
         assert_eq!(p.snapshot_jpeg[..2], [0xff, 0xd8]);
     }

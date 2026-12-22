@@ -8,6 +8,7 @@ use cctv_core::{
 };
 use cctv_vision::{
     Engine,
+    engine::Eyes,
     geom::Rect,
     image::{Bgr, bgr_to_nv12},
     start,

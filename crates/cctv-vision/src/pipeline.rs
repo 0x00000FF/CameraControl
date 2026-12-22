@@ -10,23 +10,27 @@ use std::{
 };
 
 use crate::{
-    engine::{Engine, QUALITY_FLOOR, frame_face_crop},
+    engine::{Eyes, QUALITY_FLOOR},
     face::Face,
     geom::{Rect, assign},
     identity::{Observation, Observations, dot},
-    passage::{Person, in_door},
-    tracker::{Appearance, Detection, Tracker},
+    passage::{Person, Step, in_door},
+    tracker::{Detection, Tracker},
 };
 
 /// Smallest body taken for a person, as a part of frame height.
 const MIN_BODY: f32 = 0.12;
+/// Part of a body inside an ignored area that makes it ignored.
+const IGNORED_PART: f32 = 0.8;
 /// Bodies searched for a face in one step, longest-waiting first.
-const FACES_PER_STEP: usize = 4;
-const EMBEDS_PER_STEP: usize = 2;
+const FACES_PER_STEP: usize = 2;
+const EMBEDS_PER_STEP: usize = 1;
 /// An object mistaken for a person is ignored after this many seconds.
 const STATIC_AFTER: f64 = 10.0;
 const ZONE_LIFETIME: f64 = 600.0;
 const MAX_ZONES: usize = 16;
+/// Detector score with which somebody is shown on first sight.
+const SURE: f32 = 0.7;
 /// Added to the match threshold to join a new track to a lost one by face.
 const REJOIN_EXTRA: f32 = 0.1;
 /// Failures in a row after which live tracks are closed.
@@ -107,18 +111,32 @@ pub struct Finished {
 #[derive(Default)]
 pub struct Probe {
     pub finished: Vec<Finished>,
-    /// Person boxes by frame number, used instead of the model when present.
-    pub persons: HashMap<u64, Vec<(Rect, f32)>>,
     /// Milliseconds spent on people, faces and the rest in the last step.
     pub spent: [f32; 3],
 }
 
+/// What `see` leaves for `study`.
+struct Seen {
+    frame: Arc<Frame>,
+    now: f64,
+    bodies: Vec<(u64, Rect)>,
+}
+
+/// Whether a body is where nobody is to be followed. Somebody who only walks
+/// past the area is mostly outside it.
+fn ignored(body: &Rect, areas: &[Rect]) -> bool {
+    areas
+        .iter()
+        .any(|a| body.intersection(a) >= IGNORED_PART * body.area())
+}
+
 pub struct Pipeline {
     pub probe: Option<Box<Probe>>,
-    engine: Arc<Engine>,
+    engine: Arc<dyn Eyes>,
     gallery: Gallery,
     known: Arc<Vec<GalleryEntry>>,
     door: Option<NormRect>,
+    ignore: Vec<NormRect>,
     threshold: f32,
     timeout: f64,
     min_seen: u32,
@@ -130,6 +148,7 @@ pub struct Pipeline {
     frame_size: (u32, u32),
     /// Capture reports where motion is, so an empty list means nowhere.
     regions_known: bool,
+    pending: Option<Seen>,
     announced: bool,
     detecting: Backoff,
     finding: Backoff,
@@ -137,7 +156,7 @@ pub struct Pipeline {
 }
 
 impl Pipeline {
-    pub fn new(engine: Arc<Engine>, cfg: &Config, gallery: Gallery) -> Self {
+    pub fn new(engine: Arc<dyn Eyes>, cfg: &Config, gallery: Gallery) -> Self {
         let fps = cfg.vision.fps.max(1);
         Self {
             probe: None,
@@ -145,6 +164,7 @@ impl Pipeline {
             known: gallery.load_full(),
             gallery,
             door: cfg.camera.door,
+            ignore: cfg.vision.ignore.clone(),
             threshold: cfg.vision.match_threshold,
             timeout: (cfg.vision.track_timeout_ms as f64 / 1e3).max(3.0 / f64::from(fps)),
             min_seen: if fps >= 5 { 3 } else { 2 },
@@ -156,6 +176,7 @@ impl Pipeline {
             clock: Clock::default(),
             frame_size: (0, 0),
             regions_known: false,
+            pending: None,
             announced: false,
             detecting: Backoff::new("person detection"),
             finding: Backoff::new("face detection"),
@@ -167,7 +188,17 @@ impl Pipeline {
         !self.tracker.tracks.is_empty()
     }
 
+    /// Both halves of a step.
     pub fn step(&mut self, frame: &Arc<Frame>, motion: &MotionState) -> Vec<VisionEvent> {
+        let mut events = self.see(frame, motion);
+        events.extend(self.study());
+        events
+    }
+
+    /// Finds and tracks people. The boxes can go out before anything else is
+    /// done, with the names known so far.
+    pub fn see(&mut self, frame: &Arc<Frame>, motion: &MotionState) -> Vec<VisionEvent> {
+        self.pending = None;
         let mut events = vec![];
         if self.frame_size != (frame.width, frame.height) {
             events.extend(self.flush());
@@ -179,12 +210,7 @@ impl Pipeline {
             return events;
         }
         let began = Instant::now();
-        let seen_before = self
-            .probe
-            .as_ref()
-            .and_then(|p| p.persons.get(&frame.seq).cloned());
-        let found = seen_before.map_or_else(|| self.engine.persons(frame), Ok);
-        let Some(found) = self.detecting.check(found) else {
+        let Some(found) = self.detecting.check(self.engine.persons(frame)) else {
             if self.detecting.failures >= GIVE_UP_AFTER {
                 events.extend(self.flush());
             }
@@ -192,9 +218,6 @@ impl Pipeline {
         };
 
         let detected = began.elapsed();
-        if let Some(p) = &mut self.probe {
-            p.persons.insert(frame.seq, found.clone());
-        }
 
         let (fw, fh) = (frame.width as f32, frame.height as f32);
         self.regions_known |= !motion.regions.is_empty();
@@ -209,11 +232,15 @@ impl Pipeline {
                 .sum();
             covered > 0.05 * r.area()
         };
+        let ignore: Vec<Rect> = (self.ignore.iter())
+            .map(|r| Rect::from_norm(*r, fw, fh))
+            .collect();
         self.zones.retain(|z| z.until > now);
         let mut dets = vec![];
         for (rect, score) in found
             .into_iter()
             .filter(|(r, _)| r.h >= MIN_BODY * fh && r.w > 1.0)
+            .filter(|(r, _)| !ignored(r, &ignore))
         {
             let zone = self.zones.iter_mut().find(|z| z.rect.iou(&rect) > 0.6);
             if let Some(z) = zone
@@ -225,7 +252,7 @@ impl Pipeline {
             dets.push(Detection {
                 rect,
                 score,
-                look: Appearance::of(frame, &rect),
+                look: self.engine.look(frame, &rect),
             });
         }
 
@@ -237,34 +264,65 @@ impl Pipeline {
             let person = self
                 .people
                 .entry(id)
-                .or_insert_with(|| Person::new(frame, d.rect));
-            person.observe(
-                frame,
-                d.rect,
-                d.score,
-                door.map(|door| in_door(&d.rect, &door, fh)),
-                moving(&d.rect),
-            );
+                .or_insert_with(|| Person::new(frame, now));
+            let step = Step {
+                now,
+                at: frame.captured_at,
+                rect: d.rect,
+                score: d.score,
+                inside: door.map(|door| in_door(&d.rect, &door, fh)),
+                moving: moving(&d.rect),
+            };
+            person.observe(frame, step);
             seen.push((id, d.rect));
         }
 
-        let tracked = began.elapsed();
-        self.look_at_faces(frame, &seen, now);
+        events.extend(self.report(frame));
+        if let Some(p) = &mut self.probe {
+            let ms = |d: Duration| d.as_secs_f32() * 1e3;
+            p.spent = [ms(detected), 0.0, ms(began.elapsed() - detected)];
+        }
+        self.pending = Some(Seen {
+            frame: frame.clone(),
+            now,
+            bodies: seen,
+        });
+        events
+    }
+
+    /// Looks at the faces of the people just seen. Names that change are
+    /// reported at once.
+    pub fn study(&mut self) -> Vec<VisionEvent> {
+        let mut events = vec![];
+        let Some(Seen { frame, now, bodies }) = self.pending.take() else {
+            return events;
+        };
+        let began = Instant::now();
+        let names = self.names();
+        self.look_at_faces(&frame, &bodies, now);
         let looked = began.elapsed();
         self.refresh_gallery();
         self.drop_objects(now);
         let gone = self.tracker.expire(now, self.timeout);
         events.extend(gone.into_iter().filter_map(|id| self.finish(id)));
-        events.extend(self.report(frame));
+        if self.names() != names {
+            events.extend(self.report(&frame));
+        }
         if let Some(p) = &mut self.probe {
             let ms = |d: Duration| d.as_secs_f32() * 1e3;
-            p.spent = [
-                ms(detected),
-                ms(looked - tracked),
-                ms(began.elapsed() - looked + tracked - detected),
-            ];
+            p.spent[1] = ms(looked);
+            p.spent[2] += ms(began.elapsed() - looked);
         }
         events
+    }
+
+    /// Who is in view, as far as known.
+    fn names(&self) -> Vec<(u64, Option<i64>)> {
+        let mut v: Vec<_> = (self.people.iter())
+            .map(|(id, p)| (*id, p.identity.map(|i| i.0)))
+            .collect();
+        v.sort_unstable();
+        v
     }
 
     fn look_at_faces(&mut self, frame: &Arc<Frame>, seen: &[(u64, Rect)], now: f64) {
@@ -294,18 +352,19 @@ impl Pipeline {
             let Some(person) = self.people.get_mut(&id) else {
                 continue;
             };
-            person.face_now = Some(faces[f].rect);
+            person.face_now = Some((seen[b].1, faces[f].rect, now));
             let Some(c) = self.engine.candidate(frame, &faces[f]) else {
                 continue;
             };
-            if c.quality < QUALITY_FLOOR || !person.faces.wants(c.quality) {
+            if c.quality < QUALITY_FLOOR {
                 continue;
             }
             // Quickly at first, then only now and then or for a better view.
+            // Often enough to notice somebody else taking over the track.
             let wait = match person.faces.len() {
-                0..3 => 0.15,
-                3..6 => 0.5,
-                _ => 2.0,
+                0..3 => 0.1,
+                _ if !person.strange.is_empty() => 0.05,
+                _ => 0.15,
             };
             if now - person.embedded_at >= wait || c.quality > person.faces.best_quality() + 0.1 {
                 wanted.push((id, faces[f].rect, c));
@@ -323,15 +382,37 @@ impl Pipeline {
                 continue;
             };
             person.embedded_at = now;
-            person.offer_face_snapshot(frame, c.quality);
-            person.faces.push(Observation {
+            person.offer_face_snapshot(frame, now, c.quality);
+            let face = Observation {
                 embedding,
                 quality: c.quality,
-                crop: frame_face_crop(frame, rect),
+                crop: self.engine.face_crop(frame, rect),
                 aligned: c.aligned,
-            });
+            };
+            if let Some(cut) = person.add_face(face, now) {
+                self.split(id, cut, now, frame);
+                continue;
+            }
             person.identify(&self.known, self.threshold);
             self.rejoin(id);
+        }
+    }
+
+    /// Gives the second of two people in one track a track of their own.
+    fn split(&mut self, id: u64, since: f64, now: f64, frame: &Arc<Frame>) {
+        let Some(person) = self.people.get_mut(&id) else {
+            return;
+        };
+        let Some((mut newer, cut)) = person.split(since, now, frame) else {
+            return;
+        };
+        let last = person.last_rect().unwrap_or(Rect::new(0.0, 0.0, 1.0, 1.0));
+        person.identify(&self.known, self.threshold);
+        newer.identify(&self.known, self.threshold);
+        if let Some(new) = self.tracker.split(id, cut, last) {
+            tracing::debug!("track {id} was taken over by {new}");
+            self.people.insert(new, newer);
+            self.searched.insert(new, now);
         }
     }
 
@@ -417,7 +498,9 @@ impl Pipeline {
             return None;
         }
         person.identify(&self.known, self.threshold);
-        Some(VisionEvent::Passage(Box::new(person.into_passage(id))))
+        Some(VisionEvent::Passage(Box::new(
+            person.into_passage(id, |f| self.engine.picture(f)),
+        )))
     }
 
     /// Closes every live track.
@@ -431,13 +514,17 @@ impl Pipeline {
     fn report(&mut self, frame: &Frame) -> Option<VisionEvent> {
         let (w, h) = (frame.width as f32, frame.height as f32);
         let tracks: Vec<TrackBox> = (self.tracker.tracks.iter())
-            .filter(|t| t.misses == 0 && t.hits >= self.min_seen)
+            .filter(|t| t.misses == 0)
             .filter_map(|t| {
                 let p = self.people.get(&t.id)?;
+                // Shown at once when the detector is sure, else the second time.
+                if t.hits < 2 && p.last_score() < SURE {
+                    return None;
+                }
                 Some(TrackBox {
                     track_id: t.id,
                     body: Some(t.rect.to_norm(w, h)),
-                    face: p.face_now.map(|f| f.to_norm(w, h)),
+                    face: p.face_in(&t.rect, self.clock.now).map(|f| f.to_norm(w, h)),
                     person_id: p.identity.map(|i| i.0),
                     similarity: p.identity.map(|i| i.1),
                 })
@@ -518,5 +605,14 @@ mod tests {
         b.check::<()>(Err(anyhow::anyhow!("x")));
         assert!(b.retry_at.unwrap() > first);
         assert!(b.check(Ok(1)).is_some() && b.ready() && b.failures == 0);
+    }
+
+    #[test]
+    fn only_bodies_inside_an_ignored_area_are_dropped() {
+        let glass = [Rect::new(1000.0, 0.0, 300.0, 1000.0)];
+        assert!(ignored(&Rect::new(1050.0, 200.0, 200.0, 700.0), &glass));
+        // Walking past, partly in front of it.
+        assert!(!ignored(&Rect::new(900.0, 200.0, 250.0, 700.0), &glass));
+        assert!(!ignored(&Rect::new(1050.0, 200.0, 200.0, 700.0), &[]));
     }
 }

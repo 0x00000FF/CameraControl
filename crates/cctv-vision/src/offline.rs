@@ -6,7 +6,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use std::sync::Arc;
 
 use crate::{
-    Engine,
+    engine::Eyes,
     pipeline::{Pipeline, Probe},
     worker::CALM_FPS,
 };
@@ -24,7 +24,7 @@ pub struct Stepper {
 }
 
 impl Stepper {
-    pub fn new(engine: Arc<Engine>, cfg: &Config, gallery: Gallery) -> Self {
+    pub fn new(engine: Arc<dyn Eyes>, cfg: &Config, gallery: Gallery) -> Self {
         let fps = cfg.vision.fps.max(1);
         let period = |fps: u32| TimeDelta::microseconds(1_000_000 / i64::from(fps));
         let mut pipeline = Pipeline::new(engine, cfg, gallery);

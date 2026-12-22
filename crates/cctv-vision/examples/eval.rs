@@ -9,6 +9,7 @@ use anyhow::{Context, Result, bail};
 use cctv_core::{Embedding, Frame, MotionState, VisionEvent, config::Vision};
 use cctv_vision::{
     Engine,
+    engine::Eyes,
     identity::dot,
     image::{Bgr, bgr_to_nv12},
 };
