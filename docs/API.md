@@ -37,7 +37,7 @@ Changes need recent authentication (403 `reauth_required`) and are audited with 
 
 ## Backup and retention hold
 - `GET /api/backups` → `{items:[{name, at, bytes, ok}], last_error|null}`; `POST /api/backups` makes one now
-- `GET /api/retention` → `{paused, reason:"reinstalled"|"manual"|null, would_delete:{recordings, passages, bytes, oldest_at|null}}`; `POST /api/retention/pause`, `POST /api/retention/resume` (re-authentication)
+- `GET /api/retention` → `{paused, reason:"reinstalled"|"manual"|null, would_delete:{recordings, passages, bytes, oldest_at|null}}`; `POST /api/retention/pause`, `POST /api/retention/resume` (re-authentication). The pause protects footage, passages and backups; the face data of unregistered people still expires after `unknown_face_ttl_hours`, also after a reinstall
 - `GET /api/integrity` → `{running, checked, total, mismatched, missing}` for the check after a reinstall; `POST` starts one
 
 ## Status
