@@ -70,11 +70,11 @@ Changes need recent authentication (403 `reauth_required`) and are audited with 
 - `GET /api/timeline/thumb.jpg?t=`: nearest preview (320 px wide, one per 10 s), 404 when none within 30 s; previews exist only for recorded time
 
 ## Recordings
-- `GET /api/recordings?from&to` → `[Recording]` oldest first, max 24 h. `Recording` = `{id, started_at, ended_at, bytes, had_motion, hashes:{xxh3, sha256}|null, timestamps:[Stamp]}`, hex digests, `hashes` null while being computed. `Stamp` = `{service_id, name, kind:"rfc3161"|"opentimestamps", status:"queued"|"pending"|"confirmed"|"failed", time|null, bitcoin_block|null, error|null}`; `pending` is an OpenTimestamps proof not yet in a Bitcoin block (takes hours), `time` is the time the service attests
+- `GET /api/recordings?from&to` → `[Recording]` oldest first, max 24 h. `Recording` = `{id, started_at, ended_at, bytes, had_motion, sha256|null, timestamps:[Stamp]}`; `sha256` is hex, null while being computed. `Stamp` = `{service_id, name, kind:"rfc3161"|"opentimestamps", status:"queued"|"pending"|"confirmed"|"failed", time|null, bitcoin_block|null, error|null}`; `pending` is an OpenTimestamps proof not yet in a Bitcoin block (takes hours), `time` is the time the service attests
 - `GET /api/recordings/{id}` → `Recording`
-- `POST /api/recordings/{id}/verify` → `{xxh3_ok, sha256_ok, timestamps:[Stamp + {valid, reason|null}]}`, rereads the file
+- `POST /api/recordings/{id}/verify` → `{sha256_ok, timestamps:[Stamp + {valid, reason|null}]}`, rereads the file
 - `POST /api/recordings/{id}/timestamp`: queue again for services without a proof
-- `GET /api/recordings/{id}/proof.zip`: digests, `.tsr`, `.ots`, certificates and instructions for checking with `openssl` and `ots`
+- `GET /api/recordings/{id}/proof.zip`: digest, `.tsr`, `.ots`, certificates and instructions for checking with `openssl` and `ots`
 - `GET /api/verify?sha256=` → `Recording`-like record without `id` playback, also for expired footage, or 404; for checking an exported file hashed in the browser
 - `GET /api/recordings/{id}.mp4`: supports Range; `?download=1`
 - `GET /api/recordings/at?t=` → `{id, offset_s}` or 404
