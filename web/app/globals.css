@@ -21,7 +21,7 @@ button:disabled { cursor: default; opacity: .42; }
 * { scrollbar-width: thin; scrollbar-color: #3a3f44 transparent; }
 [hidden] { display: none !important; }
 
-.num { font-variant-numeric: tabular-nums; }
+code, kbd, pre { font-family: inherit; } .num { font-variant-numeric: tabular-nums; }
 .dim { color: var(--dim); } .bad { color: #ff8178; } .warn { color: var(--amber); }
 .registered { color: var(--green); } .unregistered { color: var(--amber); } .noface { color: var(--dim); }
 .grow { flex: 1; min-width: 0; } .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .right { text-align: right; justify-content: flex-end; }
