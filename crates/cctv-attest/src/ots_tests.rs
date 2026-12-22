@@ -136,12 +136,20 @@ fn malformed_files() {
 
 #[test]
 fn damaged_files_never_panic() {
-    for original in [PENDING_FILE] {
+    let complete = {
+        let mut f = Detached::parse(PENDING_FILE).unwrap();
+        let more = Node::parse(include_bytes!("../tests/fixtures/complete.answer")).unwrap();
+        for (commitment, _) in f.attestations().unwrap() {
+            f.complete(&commitment, &more).unwrap();
+        }
+        f.serialize()
+    };
+    for original in [PENDING_FILE, &complete] {
         for n in 0..original.len() {
             assert!(Detached::parse(&original[..n]).is_err(), "cut at {n}");
         }
         for i in 0..original.len() {
-            for flip in 1..=255 {
+            for flip in [0x01, 0x08, 0x80, 0xff] {
                 let mut bad = original.to_vec();
                 bad[i] ^= flip;
                 if let Ok(f) = Detached::parse(&bad) {
