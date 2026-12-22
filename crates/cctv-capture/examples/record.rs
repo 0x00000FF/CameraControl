@@ -1,7 +1,7 @@
 //! Runs capture on a real camera and prints what happens.
 //!
 //! record --config FILE [--seconds N] [--live FILE] [--kill-ffmpeg-at S]...
-//!        [--stop-ffmpeg-at S] [--stall-camera-at S] [--break-camera-at S]
+//!        [--stop-ffmpeg-at S] [--halt-camera-at S] [--break-camera-at S]
 //!
 //! --live joins the feed after five seconds and saves what a viewer would get.
 //! The fault options act on this process and its own ffmpeg only.
@@ -29,7 +29,7 @@ async fn main() -> Result<()> {
             "--config" => config = Some(PathBuf::from(v)),
             "--seconds" => seconds = v.parse()?,
             "--live" => live = Some(PathBuf::from(v)),
-            "--kill-ffmpeg-at" | "--stop-ffmpeg-at" | "--stall-camera-at" | "--break-camera-at" => faults.push((v.parse::<f64>()?, a)),
+            "--kill-ffmpeg-at" | "--stop-ffmpeg-at" | "--halt-camera-at" | "--break-camera-at" => faults.push((v.parse::<f64>()?, a)),
             _ => bail!("unknown option {a}"),
         }
     }
@@ -161,9 +161,8 @@ fn fault(what: &str, device: &Path) -> Result<()> {
         }
         return Ok(());
     }
-    // Replaces the camera descriptor behind the library's back: a pipe that
-    // never becomes readable looks like a hung camera, /dev/null like a
-    // device that is gone.
+    // Acts on the camera descriptor behind the library's back: "halt" ends the
+    // stream, "break" makes every call fail as on a device that is gone.
     for entry in std::fs::read_dir("/proc/self/fd")?.flatten() {
         if std::fs::read_link(entry.path()).is_ok_and(|t| t == device) {
             let fd: i32 = entry.file_name().to_string_lossy().parse()?;
@@ -172,14 +171,9 @@ fn fault(what: &str, device: &Path) -> Result<()> {
                 // SAFETY: both descriptors are valid.
                 unsafe { libc::dup2(null.as_raw_fd(), fd) };
             } else {
-                // SAFETY: as documented above; STREAMOFF takes a pointer to int.
-                unsafe {
-                    let mut kind = 1i32;
-                    libc::ioctl(fd, 0x4004_5613, &mut kind);
-                    let mut p = [0; 2];
-                    libc::pipe(p.as_mut_ptr());
-                    libc::dup2(p[0], fd);
-                }
+                let mut kind = 1i32;
+                // SAFETY: VIDIOC_STREAMOFF takes a pointer to int.
+                unsafe { libc::ioctl(fd, 0x4004_5613, &mut kind) };
             }
         }
     }

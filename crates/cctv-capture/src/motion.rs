@@ -10,7 +10,7 @@ const BLOCK: usize = 16;
 const MIN_DIFF: f32 = 6.0;
 const MAX_DIFF: f32 = 25.0;
 /// Nothing is reported this long after start; the picture is still building up.
-const BLIND_MS: f32 = 500.0;
+const BLIND_MS: f32 = 1500.0;
 /// Exposure and white balance of a camera settle within this.
 const WARMUP_MS: f32 = 3000.0;
 /// Motion must last this long, so a single damaged frame does not trigger.
@@ -92,12 +92,13 @@ impl Motion {
 
     pub fn update(&mut self, luma: &[u8], width: u32, height: u32, elapsed_ms: f32) -> Outcome {
         let (w, h) = (width as usize, height as usize);
-        let dt = elapsed_ms.clamp(1.0, 500.0);
         let fresh = (self.cols, self.rows) != (w.div_ceil(BLOCK), h.div_ceil(BLOCK));
         if fresh {
             self.reset();
             (self.cols, self.rows) = (w.div_ceil(BLOCK), h.div_ceil(BLOCK));
         }
+        // The first frame has no predecessor to measure from.
+        let dt = if fresh { 1.0 } else { elapsed_ms.clamp(1.0, 500.0) };
         block_means(luma, w, self.cols, &mut self.current);
         if fresh {
             self.blocks = self.current.iter().map(|&c| Block { background: c, noise: 1.0, recent: c, previous: c, still_ms: 0.0 }).collect();
