@@ -1,8 +1,8 @@
 [Unit]
 Description=CCTV recorder and entry log
 Documentation=https://github.com/0x00000FF/CameraControl
-Wants=network-online.target
-After=network-online.target time-sync.target
+Wants=network-online.target postgresql.service
+After=network-online.target time-sync.target postgresql.service
 # Never start on an empty mount point when the footage disk is missing.
 RequiresMountsFor=@DATA_DIR@
 StartLimitIntervalSec=0

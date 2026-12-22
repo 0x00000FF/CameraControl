@@ -8,7 +8,7 @@ StartLimitIntervalSec=0
 [Service]
 DynamicUser=yes
 WorkingDirectory=@PREFIX@/share/cctv/web
-Environment=NODE_ENV=production HOSTNAME=127.0.0.1 PORT=@WEB_PORT@ CCTV_API_URL=http://@API@ NEXT_TELEMETRY_DISABLED=1
+Environment=NODE_ENV=production HOSTNAME=127.0.0.1 PORT=@WEB_PORT@ NEXT_TELEMETRY_DISABLED=1
 ExecStart=@NODE@ server.js
 Restart=always
 RestartSec=3

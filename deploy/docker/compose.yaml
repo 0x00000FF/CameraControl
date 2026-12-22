@@ -1,6 +1,23 @@
 # cp .env.example .env, edit it, then: docker compose up -d --build
 name: cctv
 services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    # No TCP at all: only containers sharing the socket volume can connect.
+    network_mode: none
+    command: ["postgres", "-c", "listen_addresses="]
+    environment: { POSTGRES_USER: cctv, POSTGRES_DB: cctv, POSTGRES_HOST_AUTH_METHOD: trust }
+    volumes:
+      - pg-socket:/var/run/postgresql
+      - type: bind
+        source: ${CCTV_DB_DIR:?set in .env}
+        target: /var/lib/postgresql
+        bind: { create_host_path: false }
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "cctv"]
+      interval: 5s
+
   api:
     build:
       context: ../..
@@ -21,7 +38,12 @@ services:
     # /dev is mounted whole so a replugged camera is seen again; the cgroup
     # rules allow only video4linux (81) and DRM (226).
     device_cgroup_rules: ["c 81:* rw", "c 226:* rw"]
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      CCTV_DATABASE_URL: postgresql://cctv@/cctv?host=/var/run/postgresql
     volumes:
+      - pg-socket:/var/run/postgresql
       - /dev:/dev
       - ${CCTV_CONFIG:?set in .env}:/etc/cctv/config.toml:ro
       - type: bind
@@ -43,12 +65,10 @@ services:
     image: cctv-web:local
     restart: unless-stopped
     init: true
-    depends_on: [api]
     network_mode: host
     environment:
       HOSTNAME: 127.0.0.1
       PORT: ${CCTV_WEB_PORT:-3000}
-      CCTV_API_URL: ${CCTV_API_URL:-http://127.0.0.1:8080}
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -56,3 +76,20 @@ services:
     logging:
       driver: local
       options: { max-size: 10m, max-file: "5" }
+
+  haproxy:
+    image: haproxy:3.2-alpine
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      CCTV_BIND: ${CCTV_BIND:-127.0.0.1:8000}
+      CCTV_API: ${CCTV_API:-127.0.0.1:8080}
+      CCTV_WEB: 127.0.0.1:${CCTV_WEB_PORT:-3000}
+    volumes:
+      - ../haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  pg-socket:

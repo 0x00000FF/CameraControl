@@ -1,0 +1,35 @@
+[Unit]
+Description=CCTV front web server (HAProxy)
+Documentation=https://github.com/0x00000FF/CameraControl
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+DynamicUser=yes
+Environment=CCTV_BIND=@BIND@ CCTV_API=@API@ CCTV_WEB=127.0.0.1:@WEB_PORT@
+ExecStart=@HAPROXY@ -Ws -f @PREFIX@/share/cctv/haproxy.cfg
+Restart=always
+RestartSec=3
+LimitNOFILE=16384
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
