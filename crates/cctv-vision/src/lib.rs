@@ -1,1 +1,17 @@
+//! Finds people and faces in camera frames and reports who passed the door.
 //! See docs/ARCHITECTURE.md.
+mod engine;
+
+// Public for examples/eval.rs and the integration tests only.
+#[doc(hidden)]
+pub mod face;
+#[doc(hidden)]
+pub mod geom;
+#[doc(hidden)]
+pub mod identity;
+#[doc(hidden)]
+pub mod image;
+#[doc(hidden)]
+pub mod models;
+
+pub use engine::Engine;

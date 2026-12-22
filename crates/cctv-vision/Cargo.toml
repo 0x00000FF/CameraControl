@@ -7,6 +7,14 @@ license.workspace = true
 [dependencies]
 cctv-core.workspace = true
 anyhow.workspace = true
+arc-swap.workspace = true
+chrono.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# Release candidate with breaking changes between versions, so pinned exactly.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls", "api-24"] }
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+tracing-subscriber.workspace = true
