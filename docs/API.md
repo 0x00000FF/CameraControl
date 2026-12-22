@@ -22,7 +22,7 @@ Changes need a sign-in or re-authentication within the last 10 minutes, else 403
 
 ## Settings
 Changes need recent authentication (403 `reauth_required`) and are audited with old and new values.
-- `GET /api/settings` → `{settings: Settings, version, missing:["camera.device","storage.data_dir"]}`; `Settings` as in cctv-core
+- `GET /api/settings` → `{settings: Settings, version, system_timezone, missing:["camera.device","storage.data_dir"]}`; `Settings` as in cctv-core; `camera.timezone` null means the system zone. Elsewhere the API reports the zone in effect
 - `PUT /api/settings` `{version, settings}` → `{settings, version, restarted:["capture","vision"]}`. 409 `version_conflict`; 422 `invalid_settings` with `error.fields: {"camera.fps": "…"}`. If capture delivers no frames within 10 s of a camera or video change, the old settings return and the answer is 422 `camera_failed`; `?force=true` keeps them.
 - `GET /api/settings/cameras` → `[{device, name, in_use, formats:[{format, width, height, fps:[]}]}]`
 - `GET /api/settings/camera/controls` → `[{name, label, type:"int"|"bool"|"menu", min, max, step, default, value, inactive, menu:[{value,label}]}]`; `PUT` `{name: value}` applies at once for preview, unsaved until in `settings.camera.controls`
