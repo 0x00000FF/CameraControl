@@ -48,10 +48,9 @@ impl Tracks {
                 seen: Instant::now(),
             });
             l.seen = Instant::now();
-            if t.person_id.is_some() {
-                l.person_id = t.person_id;
-                l.similarity = t.similarity;
-            }
+            // Also when vision takes a name back.
+            l.person_id = t.person_id;
+            l.similarity = t.similarity;
             if t.body.is_some() || t.face.is_some() {
                 l.points.push(TrackPoint {
                     at: u.captured_at,

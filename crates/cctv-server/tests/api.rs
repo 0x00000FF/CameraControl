@@ -721,6 +721,26 @@ async fn boxes_for_playback_show_who_it_is_now() {
     );
 }
 
+/// Vision takes a name back when later faces disagree.
+#[tokio::test]
+async fn a_withdrawn_name_is_gone_from_playback() {
+    let (r, c) = rig().await;
+    let (t, run) = (ago(5), next_run());
+    let known = r.pass(ago(50), Some(embedding(0))).await.person.unwrap().id;
+    let person = async || {
+        let range = format!("from={}&to={}", time(t), time(t + Duration::minutes(1)));
+        let (_, v) = c.get(&format!("/api/tracks?{range}")).await;
+        v["tracks"][0]["person"].clone()
+    };
+    r.app.tracks.add(run, &boxes(t, 1, Some(known)));
+    assert_eq!(person().await["id"], known);
+    let later = t + Duration::seconds(1);
+    r.app.tracks.add(run, &boxes(later, 1, None));
+    assert_eq!(person().await, Value::Null);
+    r.app.tracks.flush(&r.app.store).await;
+    assert_eq!(person().await, Value::Null, "nor once the boxes are stored");
+}
+
 /// Somebody lost for a moment has two tracks but one passage.
 #[tokio::test]
 async fn boxes_of_joined_tracks_carry_the_passage_s_name() {
