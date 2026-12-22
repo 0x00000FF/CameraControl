@@ -150,13 +150,40 @@ impl Store {
     /// whose file is gone, on every mounted disk. Safe while recording: open
     /// files end in `.part`.
     pub async fn reconcile_recordings(&self) -> Result<()> {
+        let mut broken = 0;
         for l in self.present().await? {
-            self.reconcile(&l).await?;
+            broken += self.reconcile(&l).await?;
         }
+        self.0.broken.store(broken, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     }
 
-    async fn reconcile(&self, l: &Arc<Location>) -> Result<()> {
+    /// Files that capture could neither finish nor repair, as of the last
+    /// reconciliation.
+    pub fn broken_files(&self) -> usize {
+        self.0.broken.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Start of the file being written now, if any.
+    pub async fn open_recording(&self) -> Result<Option<DateTime<Utc>>> {
+        let l = self.active().await?;
+        self.blocking(move |_| {
+            // Its day in whatever time zone names the directories.
+            let mut dir = l.dir.root().join(DIR);
+            for _ in 0..3 {
+                let names = std::fs::read_dir(&dir)?.flatten().filter_map(|e| e.file_name().into_string().ok());
+                match names.filter(|n| n.bytes().all(|b| b.is_ascii_digit())).max() {
+                    Some(n) => dir.push(n),
+                    None => return Ok(None),
+                }
+            }
+            let names = std::fs::read_dir(&dir)?.flatten().filter_map(|e| e.file_name().into_string().ok());
+            Ok(names.filter_map(|n| start_from_name(n.strip_suffix(".part")?)).max())
+        })
+        .await
+    }
+
+    async fn reconcile(&self, l: &Arc<Location>) -> Result<usize> {
         // Query first, then look at the disk: a recording finished in between
         // is found on disk, and the insert below leaves its entry alone.
         let set = async |q: &'static str| -> Result<HashSet<String>> {
@@ -172,6 +199,7 @@ impl Store {
                 Ok(files)
             })
             .await?;
+        let broken = files.iter().filter(|p| p.ends_with(".broken")).count();
         let on_disk: HashSet<String> = files.into_iter().filter(|p| p.ends_with(".mp4")).collect();
         let doomed = set("SELECT path FROM trash WHERE location_id = $1").await?;
 
@@ -223,7 +251,7 @@ impl Store {
         if added > 0 {
             tracing::info!(added, "indexed recordings found on disk");
         }
-        Ok(())
+        Ok(broken)
     }
 
     /// Recordings that overlap the range, oldest first.

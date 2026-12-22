@@ -151,7 +151,12 @@ impl Running {
     pub async fn converge(&mut self, app: &App, s: &Settings) {
         let sup = &app.supervisor;
         let Some(cfg) = Config::assemble(&app.boot, s) else {
-            set(&sup.storage_error, None);
+            // Without a camera, earlier footage and backups still need it.
+            let storage = match &s.storage.data_dir {
+                Some(dir) => check_storage(app, dir, false).await,
+                None => None,
+            };
+            set(&sup.storage_error, storage);
             self.stop_capture(app).await;
             self.stop_vision(app).await;
             return;

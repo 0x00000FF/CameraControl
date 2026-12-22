@@ -55,6 +55,7 @@ Every `error`, `error.fields.*` and `reason` is `{code, params, message}`. A cod
 | `merge_into_unregistered` | 409 |  | A registered person cannot be merged into an unregistered one. |
 | `invalid_image` | 400 |  | Not a readable JPEG, PNG or WebP picture, or too large. |
 | `no_face` | 422 |  | No usable face. |
+| `old_face_model` | 409 |  | This face was recorded with an earlier recognition model and cannot be learned from. |
 | `multiple_faces` | 422 | `count` | The picture shows {count} faces; one is needed. |
 | `low_quality` | 422 | `quality`, `min` | The face is too blurred, dark, small or turned away ({quality}, at least {min} needed). |
 | `vision_unavailable` | 503 |  | Face recognition is not available; its models are not loaded. |
@@ -89,6 +90,20 @@ Every `error`, `error.fields.*` and `reason` is `{code, params, message}`. A cod
 | `invalid_url` | - |  | Must be an http or https address without credentials. |
 | `invalid_certificate` | - |  | Not a PEM certificate. |
 | `invalid_config` | - | `detail` | The configuration file is not usable: {detail} |
+| `database_newer` | 409 |  | The database was written by a newer version of this program. |
+| `database_foreign` | 409 |  | The database belongs to another program. |
+| `database_not_empty` | 409 |  | The database is not empty. |
+| `database_empty` | 409 |  | The database is empty; there is nothing to take over. |
+| `backup_not_found` | 404 |  | No such backup. |
+| `backup_damaged` | 409 |  | The backup is incomplete or was changed. |
+| `backup_failed` | 500 | `detail` | The database could not be backed up: {detail} |
+| `restore_failed` | - | `detail` | The backup could not be restored: {detail} |
+| `directory_unreadable` | - | `detail` | The directory cannot be read: {detail} |
+| `storage_mismatch` | 409 |  | This directory is not one of those the database belongs to. |
+| `recovery_key_invalid` | 400 |  | This is not a recovery key; a character is missing or mistyped. |
+| `recovery_key_wrong` | 409 |  | The recovery key belongs to another system. |
+| `recovery_key_required` | 409 |  | The database holds encrypted data; the recovery key is needed. |
+| `unknown_user` | 404 |  | No such user. |
 | `database_unusable` | - | `detail` | The database cannot be used: {detail} |
 | `storage_missing` | - | `path` | The storage directory {path} is not available; nothing is recorded. |
 | `storage_failed` | - | `path`, `detail` | The storage directory {path} cannot be used; nothing is recorded: {detail} |
@@ -136,3 +151,57 @@ From cctv-attest, in `timestamps[].error`, `timestamps[].reason` and the test of
 | `stamp_explorers_disagree` | `height` | block explorers disagree about Bitcoin block {height} |
 | `stamp_block_header_invalid` | `height` | the header given for Bitcoin block {height} is not genuine |
 | `stamp_merkle_root_mismatch` | `height` | the proof does not lead to the merkle root of Bitcoin block {height} |
+
+# Audit actions
+
+`action` in `GET /api/audit`, and what `detail` holds: a JSON object as text unless said otherwise.
+
+| Action | Detail |
+|---|---|
+| `setup` | First administrator created. Text: how. |
+| `login` | Text: `password`, `password, totp`, `password, recovery code` or `passkey`. |
+| `login_failed` | Text: `password`, `totp`, `recovery code` or `passkey: <error code>`. |
+| `logout` | Empty. |
+| `password_change` | Text: how many other sessions ended. |
+| `auth_reset` | Password and second factors reset on the host. Text. |
+| `reauth` | Text: how. |
+| `reauth_failed` | Text: which step. |
+| `totp_enable` | Text: how many other sessions ended. |
+| `totp_disable` | Text: how many other sessions ended. |
+| `recovery_codes_new` | Text: how many other sessions ended. |
+| `passkey_add` | Text: name and number. |
+| `passkey_rename` | Text: name and number. |
+| `passkey_delete` | Text: number. |
+| `recovery_key` | The recovery key was shown. Empty. |
+| `recording_play` | `id`, `started_at`. |
+| `recording_export` | `id`, `started_at`. |
+| `recording_verify` | `id`, `sha256_ok`. |
+| `recording_timestamp` | `id`, `queued`. |
+| `proof_export` | `id`. |
+| `digest_lookup` | `sha256`, `found`. |
+| `integrity_check` | Started by a user. `recordings`. |
+| `integrity_failure` | A recording differs from its digest. No user. `id`, `expected`, `found`. |
+| `passage_export` | The filter. |
+| `passage_update` | `id` and what changed. |
+| `passage_delete` | `id`. |
+| `person_create` | `id`. |
+| `person_register` | `id`. |
+| `person_update` | `id`, `name`, `note`: what changed. |
+| `person_merge` | `id`, `into_id`. |
+| `person_absorb` | Visitors merged automatically. `id`, `into_id`. |
+| `person_delete` | `id`. |
+| `person_labels` | `id`, `label_ids`. |
+| `face_add` | `id`, `person_id`. |
+| `face_delete` | `id`, `person_id`. |
+| `face_search` | `found`. |
+| `label_create` | The label. |
+| `label_update` | The label. |
+| `label_delete` | `id`. |
+| `settings_update` | Old and new value of each field changed. |
+| `camera_controls` | The values. |
+| `directory_create` | Text: path. |
+| `timestamp_test` | `url`, `ok`. |
+| `backup` | `name`, or `error`. |
+| `retention_pause` | Empty. |
+| `retention_resume` | What was past its retention: `recordings`, `passages`, `bytes`, `oldest_at`. |
+| `adopt` | Reinstalled with existing data. Text. |

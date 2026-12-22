@@ -69,25 +69,28 @@ pub async fn show(State(app): State<App>, _: User, Path(id): Path<i64>) -> ApiRe
 pub struct Patch {
     #[serde(default, deserialize_with = "nullable")]
     person_id: Option<Option<i64>>,
-    direction: Option<Direction>,
-    note: Option<String>,
+    #[serde(default, deserialize_with = "nullable")]
+    direction: Option<Option<Direction>>,
+    #[serde(default, deserialize_with = "nullable")]
+    note: Option<Option<String>>,
     #[serde(default)]
     learn: bool,
 }
 
 pub async fn update(State(app): State<App>, u: User, Path(id): Path<i64>, Body(b): Body<Patch>) -> ApiResult<Json<Value>> {
-    let note = b.note.as_deref().map(util::note).transpose()?;
+    let note = b.note.map(|n| util::note(&n.unwrap_or_default())).transpose()?;
     let mut detail = json!({"id": id, "learn": b.learn});
     if let Some(p) = b.person_id {
         detail["person_id"] = json!(p);
     }
-    if let Some(d) = b.direction {
+    let direction = b.direction.map(|d| d.unwrap_or(Direction::Unknown));
+    if let Some(d) = direction {
         detail["direction"] = json!(d);
     }
     if note.is_some() {
         detail["note"] = true.into();
     }
-    let patch = PassagePatch { person_id: b.person_id, direction: b.direction, note, learn: b.learn };
+    let patch = PassagePatch { person_id: b.person_id, direction, note, learn: b.learn };
     let (row, absorbed) = app.store.update_passage(id, patch).await?;
     app.audit(&u, "passage_update", detail.to_string()).await;
     super::people::audit_absorbed(&app, &u, row.person.as_ref().map(|p| p.id), &absorbed).await;

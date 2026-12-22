@@ -7,7 +7,7 @@ use crate::{
     util::{Params, tidy},
     validate,
 };
-use axum::{Json, extract::State, http::StatusCode};
+use axum::{Json, extract::State};
 use cctv_core::config::{Config, Settings, TimestampService, system_timezone};
 use cctv_store::NewAudit;
 use serde::Deserialize;
@@ -155,13 +155,15 @@ pub async fn set_controls(
     Recent(u): Recent,
     q: Params,
     Body(values): Body<BTreeMap<String, i64>>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Json<Value>> {
     let d = camera(&app, &q).await?;
     let detail = json!(values).to_string();
-    let done = blocking(&app, move |a| a.devices.set_controls(&d, &values)).await?;
+    let at = d.clone();
+    let done = blocking(&app, move |a| a.devices.set_controls(&at, &values)).await?;
     done.map_err(|e| ApiError::detail(codes::CONTROL_FAILED, e))?;
     app.audit(&u, "camera_controls", detail).await;
-    Ok(StatusCode::NO_CONTENT)
+    let c = blocking(&app, move |a| a.devices.controls(&d)).await?;
+    Ok(Json(c.map_err(|e| ApiError::detail(codes::CAMERA_UNAVAILABLE, e))?))
 }
 
 #[derive(Default)]

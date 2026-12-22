@@ -1,8 +1,10 @@
 //! The API server. See docs/ARCHITECTURE.md and docs/API.md.
 pub mod api;
+pub mod audit;
 pub mod auth;
 pub mod error;
 pub mod provision;
+pub mod reinstall;
 pub mod run;
 pub mod util;
 pub mod validate;
@@ -52,6 +54,7 @@ pub struct AppState {
     pub pictures: Semaphore,
     pub sockets: Arc<Semaphore>,
     pub encoders: api::settings::EncoderCache,
+    pub backups: run::backup::Backups,
 }
 
 #[derive(Clone)]
@@ -109,6 +112,7 @@ pub fn build(boot: BootConfig, devices: Arc<dyn Devices>, stop: CancellationToke
         pictures: Semaphore::new(2),
         sockets: Arc::new(Semaphore::new(100)),
         encoders: Default::default(),
+        backups: Default::default(),
     }));
     app.supervisor.set_segments(segments_tx);
     Ok(Server { app, segments: segments_rx, passages: passages_rx })
@@ -140,6 +144,7 @@ pub async fn run(self, listener: TcpListener) -> Result<()> {
     let journal = tokio::spawn(run::journal::run(app.clone()));
     tokio::spawn(run::journal::previews(app.clone()));
     tokio::spawn(run::journal::upkeep(app.clone()));
+    tokio::spawn(run::backup::run(app.clone()));
     tokio::spawn(run::evidence::hasher(app.clone()));
     tokio::spawn(run::evidence::stamper(app.clone()));
     tokio::spawn(api::status::broadcast(app.clone()));

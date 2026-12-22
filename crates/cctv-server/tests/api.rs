@@ -1,6 +1,6 @@
 mod common;
 
-use cctv_core::{NormRect, SegmentClosed, TrackBox, TrackUpdate};
+use cctv_core::{NormRect, TrackBox, TrackUpdate};
 use cctv_store::{MotionSpan, OutageKind, Span};
 use chrono::{DateTime, Duration, Utc};
 use common::*;
@@ -132,14 +132,6 @@ async fn enrolment_and_search() {
     assert_eq!(c.upload("/api/faces/search", picture(200, 200, [60, 90, 220])).await.1, json!([]));
     assert_eq!(c.delete(&format!("{path}/{}", f["id"])).await.0, 204);
     assert_eq!(c.fetch(f["url"].as_str().unwrap()).await.status, 404);
-}
-
-fn footage(r: &Rig, at: DateTime<Utc>, seconds: i64) -> SegmentClosed {
-    let dir = r.dir("a").join("recordings/2026/12/22");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(format!("{}.mp4", at.format("%Y-%m-%dT%H-%M-%S%.3f%z")));
-    std::fs::write(&path, (0..100_000).map(|i| i as u8).collect::<Vec<_>>()).unwrap();
-    SegmentClosed { path, started_at: at, ended_at: at + Duration::seconds(seconds), bytes: 100_000, had_motion: true }
 }
 
 #[tokio::test]
@@ -371,7 +363,7 @@ async fn live_and_recorded() {
             let Ok(v) = serde_json::from_str::<Value>(m.to_text().unwrap_or("")) else { continue };
             kinds.insert(v["type"].as_str().unwrap().to_owned());
             if v["type"] == "tracks" && !v["tracks"][0].is_null() {
-                assert!(v["tracks"][0]["body"]["x"].is_number() && v["tracks"][0].get("label").is_some());
+                assert!(v["tracks"][0]["body"]["x"].is_number() && v["tracks"][0].get("name").is_some() && v["tracks"][0]["registered"].is_boolean());
             }
             // One that began long enough after the camera did.
             let began = v["passage"]["started_at"].as_str().and_then(|t| t.parse::<DateTime<Utc>>().ok());

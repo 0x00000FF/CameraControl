@@ -4,6 +4,7 @@ use cctv_server::{
     auth::password,
     error::{Problem, codes},
     provision,
+    reinstall::{self, Subject},
     run::devices::Devices,
     serve,
 };
@@ -19,27 +20,37 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-const USAGE: &str = "usage: cctv-server --config <file> [--check-config | reset-auth <user> | provision]";
+const USAGE: &str = "usage: cctv-server --config <file> [--check-config | reset-auth <user>]
+       cctv-server --config <file> provision | adopt           (JSON on stdin)
+       cctv-server --config <file> restore --backup <file>
+       cctv-server inspect [--data-dir <dir>] [--backup <file> | --database <url>]";
 
 enum Command {
     Serve,
     Check,
     ResetAuth(String),
     Provision,
+    Adopt,
+    Restore,
+    Inspect,
 }
 
-fn parse() -> Result<(PathBuf, Command)> {
-    let (mut config, mut command) = (None, Command::Serve);
+fn parse() -> Result<(Option<PathBuf>, Command, Subject)> {
+    let (mut config, mut command, mut subject) = (None, Command::Serve, Subject::default());
     let mut args = std::env::args_os().skip(1);
     while let Some(a) = args.next() {
+        let mut value = || args.next().context(USAGE);
         match a.to_str() {
-            Some("--config") => config = Some(PathBuf::from(args.next().context(USAGE)?)),
+            Some("--config") => config = Some(value()?.into()),
+            Some("--data-dir") => subject.data_dir = Some(value()?.into()),
+            Some("--backup") => subject.backup = Some(value()?.into()),
+            Some("--database") => subject.database = Some(value()?.into_string().ok().context(USAGE)?),
             Some("--check-config") => command = Command::Check,
-            Some("reset-auth") => {
-                let user = args.next().context(USAGE)?;
-                command = Command::ResetAuth(user.into_string().ok().context(USAGE)?);
-            }
+            Some("reset-auth") => command = Command::ResetAuth(value()?.into_string().ok().context(USAGE)?),
             Some("provision") => command = Command::Provision,
+            Some("adopt") => command = Command::Adopt,
+            Some("restore") => command = Command::Restore,
+            Some("inspect") => command = Command::Inspect,
             Some("-h" | "--help") => {
                 println!("{USAGE}");
                 std::process::exit(0);
@@ -51,7 +62,33 @@ fn parse() -> Result<(PathBuf, Command)> {
             _ => bail!("{USAGE}"),
         }
     }
-    Ok((config.context(USAGE)?, command))
+    Ok((config, command, subject))
+}
+
+/// The commands for the installer: one JSON object on stdout, whatever
+/// happens.
+async fn for_installer(
+    command: Command,
+    boot: Result<BootConfig>,
+    subject: Subject,
+    devices: &dyn Devices,
+) -> Result<serde_json::Value, provision::Failure> {
+    let read = || {
+        let stdin = std::io::stdin();
+        if stdin.is_terminal() { Ok(String::new()) } else { std::io::read_to_string(stdin) }
+    };
+    let input = |r: std::io::Result<String>| {
+        r.map_err(|_| provision::failure(&Problem::detail(codes::INVALID_REQUEST, "the input is not text")))
+    };
+    if let Command::Inspect = command {
+        return reinstall::inspect(subject, &input(read())?).await;
+    }
+    let boot = boot.map_err(|e| provision::failure(&Problem::detail(codes::INVALID_CONFIG, e)))?;
+    match command {
+        Command::Restore => reinstall::restore(&boot, subject.backup).await,
+        Command::Adopt => reinstall::adopt(&boot, devices, &input(read())?).await,
+        _ => provision::run(&boot, devices, &input(read())?).await,
+    }
 }
 
 /// Finds mistakes without changing anything or needing the database.
@@ -98,17 +135,17 @@ async fn main() -> Result<()> {
         .with_writer(std::io::stderr)
         .with_ansi(std::io::stderr().is_terminal())
         .init();
-    let (path, command) = parse()?;
-    let boot = BootConfig::load(&path).and_then(|b| check(&b).map(|()| b));
+    let (path, command, subject) = parse()?;
+    let boot = match &path {
+        Some(p) => BootConfig::load(p).and_then(|b| check(&b).map(|()| b)),
+        None => Err(anyhow::anyhow!("--config <file> is missing\n{USAGE}")),
+    };
     #[cfg(feature = "fake-devices")]
     let devices: Arc<dyn Devices> = Arc::new(cctv_server::run::fake::Fake::default());
     #[cfg(not(feature = "fake-devices"))]
     let devices: Arc<dyn Devices> = Arc::new(cctv_server::run::devices::Real);
-    if let Command::Provision = command {
-        let result = match boot {
-            Ok(b) => provision::run(&b, &*devices, &std::io::read_to_string(std::io::stdin())?).await,
-            Err(e) => Err(provision::failure(&Problem::detail(codes::INVALID_CONFIG, e))),
-        };
+    if matches!(command, Command::Provision | Command::Adopt | Command::Restore | Command::Inspect) {
+        let result = for_installer(command, boot, subject, &*devices).await;
         let (answer, code) = result.map_or_else(|e| e, |v| (v, 0));
         println!("{answer}");
         std::process::exit(code);
@@ -116,7 +153,7 @@ async fn main() -> Result<()> {
     let boot = boot?;
     match command {
         Command::Check => {
-            println!("{}: ok", path.display());
+            println!("ok");
             return Ok(());
         }
         Command::ResetAuth(user) => {
@@ -128,7 +165,7 @@ async fn main() -> Result<()> {
             }
             return Ok(());
         }
-        Command::Serve | Command::Provision => {}
+        _ => {}
     }
 
     #[cfg(feature = "fake-devices")]

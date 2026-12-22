@@ -194,7 +194,7 @@ pub fn list_backups(data_dir: &Path) -> AnyResult<Vec<Backup>> {
             out.extend(read_backup(&p));
         }
     }
-    out.sort_by(|a, b| b.at.cmp(&a.at));
+    out.sort_by_key(|b| std::cmp::Reverse(b.at));
     Ok(out)
 }
 

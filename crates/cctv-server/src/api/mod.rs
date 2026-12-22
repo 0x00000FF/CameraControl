@@ -1,5 +1,6 @@
 //! Routes of docs/API.md.
 pub mod footage;
+pub mod keep;
 pub mod live;
 pub mod passages;
 pub mod people;
@@ -55,6 +56,11 @@ pub fn router(app: App) -> Router {
         .route("/api/security/passkeys/options", post(security::passkey_options))
         .route("/api/security/passkeys", post(security::passkey_add))
         .route("/api/security/passkeys/{id}", patch(security::passkey_rename).delete(security::passkey_delete))
+        .route("/api/security/recovery-key", post(keep::recovery_key))
+        .route("/api/backups", get(keep::backups).post(keep::back_up))
+        .route("/api/retention", get(keep::retention))
+        .route("/api/retention/pause", post(keep::pause))
+        .route("/api/retention/resume", post(keep::resume))
         .route("/api/status", get(status::show))
         .route("/api/live", get(live::video))
         .route("/api/live/snapshot.jpg", get(live::snapshot))
@@ -103,9 +109,9 @@ pub fn router(app: App) -> Router {
 }
 
 /// Until the answer begins; its body may take longer. Changing settings
-/// stops, starts and tries the camera, maybe twice.
+/// stops, starts and tries the camera, maybe twice; a backup copies a lot.
 async fn limit_time(req: Request, next: Next) -> Response {
-    let limit = if req.uri().path() == "/api/settings" { 90 } else { 30 };
+    let limit = if matches!(req.uri().path(), "/api/settings" | "/api/backups") { 90 } else { 30 };
     match tokio::time::timeout(Duration::from_secs(limit), next.run(req)).await {
         Ok(r) => r,
         Err(_) => ApiError::from(codes::TIMEOUT).into_response(),

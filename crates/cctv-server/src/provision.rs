@@ -32,30 +32,47 @@ pub fn failure(p: &Problem) -> Failure {
     (json!({ "error": p }), if p.code == codes::ALREADY_SET_UP.code { ALREADY_SET_UP } else { FAILED })
 }
 
-fn from_api(e: ApiError) -> Failure {
-    failure(e.problem())
+pub fn from_api(e: ApiError) -> Failure {
+    let (mut v, code) = failure(e.problem());
+    if let Some(f) = e.field_problems() {
+        v["error"]["fields"] = json!(f);
+    }
+    (v, code)
 }
 
-/// Opens the store, giving a database that is starting half a minute.
-pub async fn open(boot: &BootConfig) -> Result<Store, ApiError> {
-    let store = Store::open(boot).map_err(|e| ApiError::detail(codes::INVALID_CONFIG, e))?;
+/// The parser's own message may quote the input, secrets included.
+pub fn bad_input(e: serde_json::Error) -> Failure {
+    from_api(ApiError::invalid(format!("the input, line {} column {}", e.line(), e.column())))
+}
+
+pub fn from_store(e: Error) -> ApiError {
+    match e {
+        Error::Internal(e) if e.downcast_ref::<cctv_store::PathError>().is_none() => ApiError::detail(codes::DATABASE_UNUSABLE, e),
+        e => e.into(),
+    }
+}
+
+/// Gives a database that is starting half a minute.
+pub async fn wait<T, F: Future<Output = cctv_store::Result<T>>>(mut f: impl FnMut() -> F) -> Result<T, ApiError> {
     let began = Instant::now();
     loop {
-        match store.init().await {
-            Ok(()) => return Ok(store),
+        match f().await {
             Err(Error::Unavailable(_)) if began.elapsed() < Duration::from_secs(30) => {
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
-            Err(Error::Internal(e)) => return Err(ApiError::detail(codes::DATABASE_UNUSABLE, e)),
-            Err(e) => return Err(e.into()),
+            r => return r.map_err(from_store),
         }
     }
 }
 
+pub async fn open(boot: &BootConfig) -> Result<Store, ApiError> {
+    let store = Store::open(boot).map_err(|e| ApiError::detail(codes::INVALID_CONFIG, e))?;
+    wait(|| store.init()).await?;
+    Ok(store)
+}
+
 pub async fn run(boot: &BootConfig, devices: &dyn Devices, input: &str) -> Result<Value, Failure> {
-    // The parser's message may quote the input, password included.
-    let i: Input = serde_json::from_str(input)
-        .map_err(|e| from_api(ApiError::invalid(format!("the input, line {} column {}", e.line(), e.column()))))?;
+    let i: Input = serde_json::from_str(input).map_err(bad_input)?;
     let username = util::name(&i.username, "username", 64).map_err(from_api)?;
     check_new_password(&i.password).map_err(from_api)?;
     let store = open(boot).await.map_err(from_api)?;
@@ -80,20 +97,22 @@ pub async fn run(boot: &BootConfig, devices: &dyn Devices, input: &str) -> Resul
             let audit = NewAudit { username: Some(username.clone()), action: "settings_update", detail, ip: None };
             store.save_settings(version, &new, audit).await?;
         }
+        // Footage of a lost database. The pause came with the directory.
+        if store.hold().await?.is_some() {
+            store.reconcile_recordings().await?;
+        }
         // Last: once it exists, everything is done.
         let hash = password::hash(i.password).await;
         store.create_first_user(&username, &hash).await?;
         store.audit(NewAudit { username: Some(username.clone()), action: "setup", detail: "installer".into(), ip: None }).await?;
-        Ok(())
+        Ok(json!({
+            "status": "ok",
+            "username": username,
+            "data_dir": i.data_dir,
+            "recovery_key": *store.recovery_key().await?.text(),
+        }))
     };
-    let done: Result<(), ApiError> = done.await;
+    let done: Result<Value, ApiError> = done.await;
     store.close().await;
-    done.map_err(|e| {
-        let (mut v, code) = failure(e.problem());
-        if let Some(f) = e.field_problems() {
-            v["error"]["fields"] = json!(f);
-        }
-        (v, code)
-    })?;
-    Ok(json!({"status": "ok", "username": username, "data_dir": i.data_dir}))
+    done.map_err(from_api)
 }

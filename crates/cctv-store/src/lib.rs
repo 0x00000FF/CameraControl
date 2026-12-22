@@ -131,6 +131,7 @@ pub(crate) struct Inner {
     /// Of the embeddings vision delivers.
     pub(crate) model: String,
     pub(crate) backing_up: tokio::sync::Mutex<()>,
+    broken: std::sync::atomic::AtomicUsize,
     ready: AtomicBool,
     /// Serialises changes to people and faces, so that the published gallery
     /// always follows commit order.
@@ -191,6 +192,7 @@ impl Store {
             url: cfg.database.url.clone(),
             model: model.to_owned(),
             backing_up: Default::default(),
+            broken: Default::default(),
             ready: AtomicBool::new(false),
             people: Default::default(),
             gallery: Arc::new(ArcSwap::from_pointee(vec![])),

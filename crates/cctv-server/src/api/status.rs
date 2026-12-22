@@ -17,6 +17,8 @@ struct Slow {
     disk: Option<Disk>,
     recordings: RecordingStats,
     today: Today,
+    /// Start of the file being written.
+    open_since: Option<DateTime<Utc>>,
 }
 #[derive(Default)]
 pub struct Cache(Mutex<Slow>);
@@ -37,11 +39,12 @@ async fn slow(app: &App) -> Slow {
         return s;
     }
     let since = midnight(Utc::now(), app.timezone());
-    let all = async { tokio::join!(app.store.disk(), app.store.recording_stats(), app.store.today(since)) };
-    if let Ok((disk, recordings, today)) = tokio::time::timeout(Duration::from_secs(3), all).await {
+    let all = async { tokio::join!(app.store.disk(), app.store.recording_stats(), app.store.today(since), app.store.open_recording()) };
+    if let Ok((disk, recordings, today, open)) = tokio::time::timeout(Duration::from_secs(3), all).await {
         s.disk = disk.ok();
         s.recordings = recordings.unwrap_or(s.recordings);
         s.today = today.unwrap_or(s.today);
+        s.open_since = open.ok().flatten();
     }
     s.at = Some(Instant::now());
     *get() = s.clone();
@@ -63,10 +66,14 @@ pub async fn status(app: &App) -> Value {
     let slow = slow(app).await;
     let s = &app.settings.load().0;
     let mut capture = json!(*app.hub.stats.borrow());
+    let mut recording = json!(s.recording);
+    let open = slow.open_since.filter(|_| capture["recording"] == true);
+    recording["current_started_at"] = json!(open.map(rfc3339));
+    let backup = app.backups.get();
     capture["error"] = json!(app.supervisor.capture_error());
     tidy(json!({
         "capture": capture,
-        "recording": s.recording,
+        "recording": recording,
         "motion": *app.hub.motion.borrow(),
         "vision": {
             "enabled": s.vision.enabled,
@@ -80,7 +87,10 @@ pub async fn status(app: &App) -> Value {
             "oldest_at": slow.recordings.oldest_at.map(rfc3339),
             "retention_days": s.storage.retention_days,
             "error": app.supervisor.storage_error(),
+            // Interrupted recordings that could not be repaired.
+            "broken_files": app.store.broken_files(),
         },
+        "backup": {"last_at": backup.last_at.map(rfc3339), "error": backup.error},
         "uptime_s": app.started.elapsed().as_secs(),
         "today": {
             "in": slow.today.entered,

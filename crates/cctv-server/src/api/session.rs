@@ -31,6 +31,7 @@ pub async fn show(State(app): State<App>, h: HeaderMap) -> ApiResult<Json<Value>
         "username": session.map(|s| s.username),
         "timezone": app.timezone().name(),
         "camera_name": app.settings.load().0.camera.name,
+        "passkeys_available": app.auth.passkeys.unavailable_reason().is_none(),
     })))
 }
 

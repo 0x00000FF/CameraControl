@@ -292,3 +292,12 @@ pub fn code(v: &Value) -> &str {
 pub fn time(t: DateTime<Utc>) -> String {
     t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
+
+/// A recording's file, not yet indexed.
+pub fn footage(r: &Rig, at: DateTime<Utc>, seconds: i64) -> cctv_core::SegmentClosed {
+    let dir = r.dir("a").join("recordings/2026/12/22");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("{}.mp4", at.format("%Y-%m-%dT%H-%M-%S%.3f%z")));
+    std::fs::write(&path, (0..100_000).map(|i| i as u8).collect::<Vec<_>>()).unwrap();
+    cctv_core::SegmentClosed { path, started_at: at, ended_at: at + chrono::Duration::seconds(seconds), bytes: 100_000, had_motion: true }
+}

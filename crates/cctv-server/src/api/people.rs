@@ -72,13 +72,16 @@ pub async fn create(State(app): State<App>, u: User, Body(b): Body<New>) -> ApiR
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Patch {
-    name: Option<String>,
-    note: Option<String>,
+    #[serde(default, deserialize_with = "util::nullable")]
+    name: Option<Option<String>>,
+    #[serde(default, deserialize_with = "util::nullable")]
+    note: Option<Option<String>>,
 }
 
 pub async fn update(State(app): State<App>, u: User, Path(id): Path<i64>, Body(b): Body<Patch>) -> ApiResult<Json<Value>> {
-    let name = b.name.as_deref().map(|n| util::name(n, "name", 60)).transpose()?;
-    let note = b.note.as_deref().map(util::note).transpose()?;
+    // Registered people have a name; null is refused like an empty one.
+    let name = b.name.map(|n| util::name(&n.unwrap_or_default(), "name", 60)).transpose()?;
+    let note = b.note.map(|n| util::note(&n.unwrap_or_default())).transpose()?;
     let p = app.store.update_person(id, name.as_deref(), note.as_deref()).await?;
     let detail = json!({"id": id, "name": name.is_some(), "note": note.is_some()});
     app.audit(&u, "person_update", detail.to_string()).await;

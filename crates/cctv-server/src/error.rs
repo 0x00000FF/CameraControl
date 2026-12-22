@@ -84,6 +84,7 @@ codes! {
     MERGE_INTO_UNREGISTERED 409 "merge_into_unregistered" [] "A registered person cannot be merged into an unregistered one.";
     INVALID_IMAGE 400 "invalid_image" [] "Not a readable JPEG, PNG or WebP picture, or too large.";
     NO_FACE 422 "no_face" [] "No usable face.";
+    OLD_FACE_MODEL 409 "old_face_model" [] "This face was recorded with an earlier recognition model and cannot be learned from.";
     MULTIPLE_FACES 422 "multiple_faces" ["count"] "The picture shows {count} faces; one is needed.";
     LOW_QUALITY 422 "low_quality" ["quality", "min"] "The face is too blurred, dark, small or turned away ({quality}, at least {min} needed).";
     VISION_UNAVAILABLE 503 "vision_unavailable" [] "Face recognition is not available; its models are not loaded.";
@@ -122,6 +123,20 @@ codes! {
     INVALID_CERTIFICATE 0 "invalid_certificate" [] "Not a PEM certificate.";
     // Subcommands for the installer.
     INVALID_CONFIG 0 "invalid_config" ["detail"] "The configuration file is not usable: {detail}";
+    DATABASE_NEWER 409 "database_newer" [] "The database was written by a newer version of this program.";
+    DATABASE_FOREIGN 409 "database_foreign" [] "The database belongs to another program.";
+    DATABASE_NOT_EMPTY 409 "database_not_empty" [] "The database is not empty.";
+    DATABASE_EMPTY 409 "database_empty" [] "The database is empty; there is nothing to take over.";
+    BACKUP_NOT_FOUND 404 "backup_not_found" [] "No such backup.";
+    BACKUP_DAMAGED 409 "backup_damaged" [] "The backup is incomplete or was changed.";
+    BACKUP_FAILED 500 "backup_failed" ["detail"] "The database could not be backed up: {detail}";
+    RESTORE_FAILED 0 "restore_failed" ["detail"] "The backup could not be restored: {detail}";
+    DIRECTORY_UNREADABLE 0 "directory_unreadable" ["detail"] "The directory cannot be read: {detail}";
+    STORAGE_MISMATCH 409 "storage_mismatch" [] "This directory is not one of those the database belongs to.";
+    RECOVERY_KEY_INVALID 400 "recovery_key_invalid" [] "This is not a recovery key; a character is missing or mistyped.";
+    RECOVERY_KEY_WRONG 409 "recovery_key_wrong" [] "The recovery key belongs to another system.";
+    RECOVERY_KEY_REQUIRED 409 "recovery_key_required" [] "The database holds encrypted data; the recovery key is needed.";
+    UNKNOWN_USER 404 "unknown_user" [] "No such user.";
     DATABASE_UNUSABLE 0 "database_unusable" ["detail"] "The database cannot be used: {detail}";
     // Inside other responses.
     STORAGE_MISSING 0 "storage_missing" ["path"] "The storage directory {path} is not available; nothing is recorded.";
@@ -353,6 +368,11 @@ fn reference() -> String {
             let params: Vec<String> = fields.split(", ").filter_map(|f| Some(format!("`{}`", f.split_once(':')?.0.trim()))).collect();
             out += &format!("| `stamp{code}` | {} | {} |\n", params.join(", "), message.replace("\\\"", "\"").replace(":?}", "}"));
         }
+    }
+    out += "\n# Audit actions\n\n`action` in `GET /api/audit`, and what `detail` holds: a JSON object as text unless said otherwise.\n\n\
+            | Action | Detail |\n|---|---|\n";
+    for (name, detail) in crate::audit::ACTIONS {
+        out += &format!("| `{name}` | {detail} |\n");
     }
     out
 }

@@ -37,8 +37,10 @@ fn tracks_message(app: &App, u: &TrackUpdate) -> String {
         .map(|t| {
             let mut v = json!(t);
             let p = t.person_id.and_then(|id| app.store.label(id));
-            v["label"] = json!(p.as_ref().and_then(|p| p.name.as_ref()));
+            v["name"] = json!(p.as_ref().and_then(|p| p.name.as_ref()));
             v["temp_no"] = json!(p.as_ref().and_then(|p| p.temp_no));
+            v["registered"] = p.as_ref().is_some_and(|p| p.registered).into();
+            v["color"] = json!(p.as_ref().and_then(|p| p.color.as_ref()));
             v
         })
         .collect();
