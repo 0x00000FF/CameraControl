@@ -121,7 +121,21 @@ fn d_cam_name() -> String { "CAM-01".into() }
 fn d_width() -> u32 { 1920 }
 fn d_height() -> u32 { 1080 }
 fn d_fps() -> u32 { 30 }
-fn d_tz() -> chrono_tz::Tz { chrono_tz::Asia::Seoul }
+fn d_tz() -> chrono_tz::Tz { system_timezone() }
+
+/// The host's zone: `TZ`, then /etc/localtime, then /etc/timezone, else UTC.
+pub fn system_timezone() -> chrono_tz::Tz {
+    let parse = |s: &str| s.trim().trim_start_matches(':').parse().ok();
+    std::env::var("TZ")
+        .ok()
+        .and_then(|s| parse(&s))
+        .or_else(|| {
+            let link = std::fs::canonicalize("/etc/localtime").ok()?;
+            parse(link.to_str()?.split_once("zoneinfo/")?.1)
+        })
+        .or_else(|| parse(&std::fs::read_to_string("/etc/timezone").ok()?))
+        .unwrap_or(chrono_tz::UTC)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -286,7 +300,8 @@ pub struct CameraSettings {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
-    pub timezone: chrono_tz::Tz,
+    /// None follows the system time zone.
+    pub timezone: Option<chrono_tz::Tz>,
     pub door: Option<NormRect>,
     pub controls: BTreeMap<String, i64>,
 }
@@ -298,7 +313,7 @@ impl Default for CameraSettings {
             width: d_width(),
             height: d_height(),
             fps: d_fps(),
-            timezone: d_tz(),
+            timezone: None,
             door: None,
             controls: BTreeMap::new(),
         }
@@ -369,7 +384,7 @@ impl Config {
                 width: cam.width,
                 height: cam.height,
                 fps: cam.fps,
-                timezone: cam.timezone,
+                timezone: cam.timezone.unwrap_or_else(system_timezone),
                 door: cam.door,
                 controls: cam.controls.clone(),
             },
@@ -385,5 +400,25 @@ impl Config {
             motion: s.motion.clone(),
             vision: s.vision.clone(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timezone_follows_system_unless_set() {
+        let boot: BootConfig = toml::from_str(
+            "key_file='/k'\nstorage_roots=['/srv']\n[database]\nurl='postgresql:///x'\n[models]\ndir='/m'",
+        )
+        .unwrap();
+        let mut s = Settings::default();
+        assert!(Config::assemble(&boot, &s).is_none());
+        s.camera.device = Some("/dev/video0".into());
+        s.storage.data_dir = Some("/srv/x".into());
+        assert_eq!(Config::assemble(&boot, &s).unwrap().camera.timezone, system_timezone());
+        s.camera.timezone = Some(chrono_tz::Asia::Seoul);
+        assert_eq!(Config::assemble(&boot, &s).unwrap().camera.timezone, chrono_tz::Asia::Seoul);
     }
 }
