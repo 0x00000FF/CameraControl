@@ -3,11 +3,13 @@
 Everything runs on one host:
 
 ```
-browser → [tailscale serve, HTTPS] → HAProxy ┬ /api, WebSockets → cctv-server (Rust API, owns the camera) → PostgreSQL
+browser → HTTPS :443 → HAProxy ┬ /api, WebSockets → cctv-server (Rust API, owns the camera) → PostgreSQL
                                               └ everything else  → web (Next.js frontend server)
 ```
 
-Rust serves no pages; Next.js proxies no API. One camera, everything local. No image or biometric leaves the host.
+Rust serves no pages; Next.js proxies no API.
+
+HAProxy terminates TLS itself on port 443 (HTTP/2) and redirects port 80 to it; nothing else listens beyond loopback. Which networks reach port 443 is the host firewall's business. Certificate sources: Tailscale (`tailscale cert` for the machine's ts.net name, through the local tailscaled, renewed automatically), files supplied by the administrator, or a self-signed certificate as the last resort. A renewed certificate is loaded without dropping connections. One camera, everything local. No image or biometric leaves the host.
 
 ```
 V4L2 MJPEG 1080p30
