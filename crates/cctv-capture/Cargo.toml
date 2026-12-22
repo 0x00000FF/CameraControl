@@ -7,6 +7,18 @@ license.workspace = true
 [dependencies]
 cctv-core.workspace = true
 anyhow.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+fontdue = "0.9"
+libc = "0.2"
+# Pure Rust, SIMD, decodes straight to 4:2:2 planes. libjpeg-turbo was about
+# 1 ms per frame faster in a quick test but needs nasm to build.
+zune-core = "0.5"
+zune-jpeg = "0.5"
+
+[dev-dependencies]
+tracing-subscriber.workspace = true
