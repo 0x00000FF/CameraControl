@@ -163,7 +163,14 @@ async fn from_one_machine_to_the_next() {
     let (_, v) = c.get("/api/integrity").await;
     assert_eq!((&v["total"], &v["mismatched"], &v["missing"]), (&json!(2), &json!(0), &json!(0)));
     r.app.store.maintain(Utc::now()).await.unwrap();
-    assert_eq!(shown(&c).await, before);
+    // Only the unregistered visitor's face has expired; the passage and its
+    // picture stay.
+    let mut left = before;
+    left[0] = json!([]);
+    left[1]["items"][0]["face_url"] = Value::Null;
+    assert_eq!(shown(&c).await, left);
+    assert_eq!(c.fetch("/api/passages/1/snapshot.jpg").await.status, 200);
+    assert_eq!(c.fetch("/api/passages/1/face.jpg").await.status, 404);
     let (_, v) = c.get("/api/retention").await;
     assert_eq!((&v["paused"], &v["reason"], &v["would_delete"]["recordings"]), (&json!(true), &json!("reinstalled"), &json!(1)));
     let (s, v) = c.post("/api/retention/resume", json!({})).await;
