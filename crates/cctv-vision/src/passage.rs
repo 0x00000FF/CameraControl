@@ -337,11 +337,12 @@ impl Person {
     pub fn face_in(&self, body: &Rect, now: f64) -> Option<Rect> {
         let (then, face, _) = self.face_now.filter(|f| now - f.2 <= FACE_SECONDS)?;
         let s = body.w / then.w.max(1.0);
+        // A body coming into the picture widens at once; its face does not.
         Some(Rect::new(
-            body.x + (face.x - then.x) * s,
-            body.y + (face.y - then.y) * s,
-            face.w * s,
-            face.h * s,
+            body.x + (face.cx() - then.x) * s - face.w / 2.0,
+            body.y + (face.cy() - then.y) * s - face.h / 2.0,
+            face.w,
+            face.h,
         ))
     }
 
