@@ -4,10 +4,10 @@
 [Unit]
 Description=CCTV installer
 Documentation=https://github.com/0x00000FF/CameraControl
-After=network.target cctv-web.service
+After=network.target cctv-web.service cctv-cert.service
 
 [Service]
-ExecStart=@PREFIX@/bin/cctv-installer --kind systemd --repo @ROOT@ --front @BIND@ --api-port @API_PORT@ --socket /run/cctv-installer/installer.sock --state /var/lib/cctv-installer
+ExecStart=@PREFIX@/bin/cctv-installer --kind systemd --repo @ROOT@ --front 127.0.0.1:@HTTPS_PORT@ --certs /var/lib/cctv-tls --api-port @API_PORT@ --socket /run/cctv-installer/installer.sock --state /var/lib/cctv-installer
 RuntimeDirectory=cctv-installer
 StateDirectory=cctv-installer
 StateDirectoryMode=0700

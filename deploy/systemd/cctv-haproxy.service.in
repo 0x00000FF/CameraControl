@@ -1,14 +1,25 @@
 [Unit]
 Description=CCTV front web server (HAProxy)
 Documentation=https://github.com/0x00000FF/CameraControl
-After=network.target
+After=network.target cctv-cert.service
+Wants=cctv-cert.service
 StartLimitIntervalSec=0
 
 [Service]
 Type=notify
-DynamicUser=yes
-Environment=CCTV_BIND=@BIND@ CCTV_API=@API@ CCTV_WEB=127.0.0.1:@WEB_PORT@ CCTV_INSTALLER=unix@/run/cctv-installer/installer.sock
+# Made by the haproxy package; the only one besides root to read the key.
+User=haproxy
+Group=haproxy
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+RuntimeDirectory=cctv-haproxy
+RuntimeDirectoryMode=0700
+Environment=CCTV_HTTPS=@HTTPS@ CCTV_HTTP=@HTTP@ "CCTV_HTTPS_SUFFIX=@SUFFIX@" CCTV_CERT=/var/lib/cctv-tls/cctv.pem CCTV_ADMIN=/run/cctv-haproxy/admin.sock
+Environment=CCTV_API=@API@ CCTV_WEB=127.0.0.1:@WEB_PORT@ CCTV_INSTALLER=unix@/run/cctv-installer/installer.sock
 ExecStart=@HAPROXY@ -Ws -f @PREFIX@/share/cctv/haproxy.cfg
+# A new process takes the ports over; open connections stay with the old one.
+ExecReload=@HAPROXY@ -Ws -f @PREFIX@/share/cctv/haproxy.cfg -c -q
+ExecReload=/bin/kill -USR2 $MAINPID
+KillMode=mixed
 Restart=always
 RestartSec=3
 LimitNOFILE=16384
@@ -18,7 +29,7 @@ ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
 NoNewPrivileges=yes
-CapabilityBoundingSet=
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes

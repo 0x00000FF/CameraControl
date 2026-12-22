@@ -10,4 +10,4 @@ dir = "/usr/local/share/cctv/models"
 
 [server]
 listen = "127.0.0.1:8080"
-public_url = "http://localhost:8000"
+public_url = "https://localhost"

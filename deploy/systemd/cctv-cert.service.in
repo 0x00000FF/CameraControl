@@ -1,0 +1,34 @@
+# See cert.sh: own files in /etc/cctv/tls, else Tailscale's certificate, else a
+# self-signed one. Root, because tailscaled gives certificates to nobody else.
+[Unit]
+Description=CCTV certificate
+Documentation=https://github.com/0x00000FF/CameraControl
+After=network-online.target tailscaled.service
+Wants=network-online.target
+Before=cctv-haproxy.service cctv-installer.service
+
+[Service]
+Type=oneshot
+ExecStart=@PREFIX@/share/cctv/setup/cert.sh once
+Environment=CCTV_CERTS=/var/lib/cctv-tls CCTV_OWN=/etc/cctv/tls CCTV_OWNER=haproxy
+# Not waited for: at boot HAProxy itself waits for this unit.
+Environment="CCTV_RELOAD=systemctl --no-block try-reload-or-restart cctv-haproxy.service"
+StateDirectory=cctv-tls
+TimeoutStartSec=300
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

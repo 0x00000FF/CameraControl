@@ -1,30 +1,78 @@
 # `docker compose up -d` starts everything. On a fresh system that is the web
-# front and the installer; open http://localhost:8000 and enter the token from
-# `docker compose logs installer`. The installer writes compose.override.yaml,
+# front and the installer; `docker compose logs installer` shows the address,
+# always HTTPS, and the token to enter there. The installer writes compose.override.yaml,
 # which adds the database and the API server and leaves the installer out.
 # Camera, storage directory, video format and so on are set in the admin screen.
 # Builds use the host's network: it works where the firewall or DNS setup keeps
 # containers on Docker's own networks from the internet.
 name: cctv
 services:
+  # The only one that listens beyond this host, on ports 443 and 80. Which
+  # networks reach them is up to the host's firewall.
   haproxy:
     image: haproxy:3.2-alpine
     restart: unless-stopped
     network_mode: host
+    depends_on:
+      cert: { condition: service_healthy }
+    # Root without its privileges: for ports below 1024 another user would need
+    # an ambient capability, which Docker cannot give.
+    user: "0:0"
     environment:
-      CCTV_BIND: 127.0.0.1:8000
+      CCTV_HTTPS: 0.0.0.0:443,:::443
+      CCTV_HTTP: 0.0.0.0:80,:::80
+      CCTV_HTTPS_SUFFIX: ""
+      CCTV_CERT: /certs/cctv.pem
+      CCTV_ADMIN: /run/haproxy/admin.sock
       CCTV_API: 127.0.0.1:8080
       CCTV_WEB: 127.0.0.1:3000
       CCTV_INSTALLER: unix@/run/cctv/installer.sock
     volumes:
       - ./deploy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
       - installer-socket:/run/cctv:ro
+      - certs:/certs:ro
+      - haproxy-admin:/run/haproxy
     read_only: true
     cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
     security_opt: ["no-new-privileges:true"]
     logging: &logging
       driver: local
       options: { max-size: 10m, max-file: "5" }
+
+  # Gets and renews the certificate: files in deploy/tls, else Tailscale's for
+  # this machine's name, else self-signed. Has no network; tailscaled, which
+  # answers only root, does the asking.
+  cert:
+    build:
+      context: .
+      dockerfile: deploy/docker/cert.Dockerfile
+      network: host
+    image: cctv-cert:local
+    restart: unless-stopped
+    init: true
+    network_mode: none
+    environment:
+      CCTV_ADMIN: /run/haproxy/admin.sock
+      CCTV_HOSTNAME: /host-name
+    volumes:
+      - certs:/certs
+      - haproxy-admin:/run/haproxy
+      - ./deploy/tls:/own:ro
+      - /etc/hostname:/host-name:ro
+      # The directory, as the socket is a new one after each start of tailscaled.
+      - /var/run/tailscale:/var/run/tailscale:ro
+    read_only: true
+    cap_drop: [ALL]
+    # To read a key in deploy/tls that only its owner may read.
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "test", "-s", "/certs/cctv.pem"]
+      interval: 5s
+      start_period: 180s
+      start_interval: 1s
+    logging: *logging
 
   web:
     build:
@@ -56,12 +104,15 @@ services:
     restart: unless-stopped
     init: true
     network_mode: host
-    command: ["--root", "/host", "--front", "127.0.0.1:8000", "--api-port", "8080"]
+    depends_on:
+      cert: { condition: service_healthy }
+    command: ["--root", "/host", "--front", "127.0.0.1:443", "--certs", "/certs", "--api-port", "8080"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # rslave: disks plugged in meanwhile become visible too.
       - /:/host:rslave
       - installer-socket:/run/cctv
+      - certs:/certs:ro,nocopy
     logging: *logging
 
   db:
@@ -125,6 +176,8 @@ services:
     logging: *logging
 
 volumes:
+  certs:
+  haproxy-admin:
   installer-socket:
   pg-socket:
   secrets:

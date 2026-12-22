@@ -1,0 +1,4 @@
+# Your own certificate for HAProxy: cert.pem (with its chain) and key.pem.
+# Picked up within a minute; without them Tailscale or a self-signed one is used.
+*
+!.gitignore

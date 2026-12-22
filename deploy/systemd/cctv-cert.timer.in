@@ -1,0 +1,12 @@
+[Unit]
+Description=Renewal of the CCTV certificate
+
+[Timer]
+# Cheap unless something is due: Tailscale is asked once a day at most. Own
+# files are taken over at once with `systemctl start cctv-cert`.
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=yes
+
+[Install]
+WantedBy=timers.target
