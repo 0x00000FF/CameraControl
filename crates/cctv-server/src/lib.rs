@@ -71,6 +71,17 @@ impl AppState {
 
 /// Runs until `stop` is cancelled or something makes going on pointless.
 pub async fn serve(boot: BootConfig, devices: Arc<dyn Devices>, listener: TcpListener, stop: CancellationToken) -> Result<()> {
+    build(boot, devices, stop)?.run(listener).await
+}
+
+/// A server not started yet.
+pub struct Server {
+    pub app: App,
+    segments: mpsc::Receiver<cctv_core::SegmentClosed>,
+    passages: mpsc::UnboundedReceiver<passages::Job>,
+}
+
+pub fn build(boot: BootConfig, devices: Arc<dyn Devices>, stop: CancellationToken) -> Result<Server> {
     let (passages_tx, passages_rx) = mpsc::unbounded_channel();
     let (segments_tx, segments_rx) = mpsc::channel(256);
     let app = App(Arc::new(AppState {
@@ -86,14 +97,20 @@ pub async fn serve(boot: BootConfig, devices: Arc<dyn Devices>, listener: TcpLis
         status: Default::default(),
         reconcile: Notify::new(),
         started: Instant::now(),
-        stop: stop.clone(),
+        stop,
         last_run: AtomicI64::new(0),
         pictures: Semaphore::new(2),
         sockets: Arc::new(Semaphore::new(100)),
         encoders: Default::default(),
     }));
     app.supervisor.set_segments(segments_tx);
+    Ok(Server { app, segments: segments_rx, passages: passages_rx })
+}
 
+impl Server {
+pub async fn run(self, listener: TcpListener) -> Result<()> {
+    let Self { app, segments: segments_rx, passages: passages_rx } = self;
+    let stop = app.stop.clone();
     let http_stop = stop.clone();
     let service = api::router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
     let http = tokio::spawn(
@@ -145,6 +162,7 @@ pub async fn serve(boot: BootConfig, devices: Arc<dyn Devices>, listener: TcpLis
     logger.abort();
     let _ = timeout(left(10), app.store.close()).await;
     Ok(())
+}
 }
 
 /// Waits for the database, then loads what is in it.

@@ -40,6 +40,8 @@ url = "2"
 webauthn-rs = { version = "0.6", features = ["conditional-ui"] }
 
 [dev-dependencies]
+# Itself again, for the fake camera in tests/.
+cctv-server = { path = ".", features = ["fake-devices"] }
 ciborium = "0.2"
 p256 = { version = "0.14", features = ["ecdsa"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "query"] }
