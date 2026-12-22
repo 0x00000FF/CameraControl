@@ -17,6 +17,8 @@ pub struct Config {
     #[serde(default)]
     pub encoder: Encoder,
     #[serde(default)]
+    pub recording: Recording,
+    #[serde(default)]
     pub motion: Motion,
     #[serde(default)]
     pub vision: Vision,
@@ -60,8 +62,6 @@ pub struct Models {
 #[serde(default, deny_unknown_fields)]
 pub struct Server {
     pub listen: SocketAddr,
-    /// Static Next.js export; API only when unset.
-    pub web_dir: Option<PathBuf>,
     /// URL users open, e.g. "https://cctv.tailnet.ts.net". Its host is the
     /// WebAuthn RP ID; passkeys are off when unset. Changing the host
     /// invalidates registered passkeys.
@@ -75,7 +75,6 @@ impl Default for Server {
     fn default() -> Self {
         Self {
             listen: ([127, 0, 0, 1], 8080).into(),
-            web_dir: None,
             public_url: None,
             allowed_origins: vec![],
             secure_cookie: false,
@@ -130,6 +129,30 @@ impl Default for Encoder {
             bitrate_kbps: 4000,
             segment_seconds: 60,
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RecordingMode {
+    /// Record only around motion.
+    Motion,
+    /// Record around the clock.
+    Continuous,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Recording {
+    pub mode: RecordingMode,
+    /// Footage kept from before motion began.
+    pub pre_roll_seconds: u32,
+    /// Recording goes on this long after motion ends.
+    pub post_roll_seconds: u32,
+}
+impl Default for Recording {
+    fn default() -> Self {
+        Self { mode: RecordingMode::Motion, pre_roll_seconds: 5, post_roll_seconds: 10 }
     }
 }
 

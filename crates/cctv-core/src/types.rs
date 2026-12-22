@@ -58,6 +58,8 @@ pub struct SegmentClosed {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct CaptureStats {
     pub online: bool,
+    /// Footage is being written to disk right now.
+    pub recording: bool,
     pub fps: f32,
     pub frames: u64,
     pub dropped: u64,
