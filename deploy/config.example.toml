@@ -1,0 +1,41 @@
+# Copy, edit, and pass with: cctv-server --config <file>
+# Paths have no defaults. Every path below is an example.
+[storage]
+data_dir = "/path/to/footage"      # recordings, snapshots, database
+key_file = "/path/to/secret/face.key" # must be outside data_dir; back it up separately
+retention_days = 30
+min_free_gb = 50
+unknown_face_ttl_hours = 24
+
+[models]
+dir = "/path/to/models"            # filled by scripts/fetch-models.sh
+
+[server]
+listen = "127.0.0.1:8080"
+# web_dir = "/path/to/web/out"
+# allowed_origins = ["https://host.example.ts.net"]
+secure_cookie = false              # true when served over HTTPS
+
+[camera]
+device = "/dev/v4l/by-id/your-camera-video-index0"
+name = "CAM-01"
+width = 1920
+height = 1080
+fps = 30
+timezone = "Asia/Seoul"
+door = { x = 0.29, y = 0.10, w = 0.26, h = 0.85 }
+
+[encoder]
+kind = "auto"                      # auto | vaapi | x264
+bitrate_kbps = 4000
+segment_seconds = 60
+
+[motion]
+threshold = 0.004
+hold_ms = 3000
+
+[vision]
+enabled = true
+fps = 10
+threads = 4
+match_threshold = 0.40

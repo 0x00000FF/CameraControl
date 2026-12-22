@@ -1,0 +1,31 @@
+# Architecture
+
+One process, one camera, everything local. No image or biometric leaves the host.
+
+```
+V4L2 MJPEG 1080p30
+  └ capture thread: decode → NV12 → burn timestamp → motion
+      ├ every frame → ffmpeg child (h264_vaapi, fallback libx264), encoded ONCE
+      │     ├ 60 s MP4 segments, crash safe → <data_dir>/recordings/YYYY/MM/DD/
+      │     └ fMP4 on stdout → LiveFeed → WebSocket viewers
+      └ latest frame (watch) → vision thread, only while motion is active or tracks are alive
+            person + face detection → tracker → SFace embedding → gallery match
+            └ VisionEvent → server → SQLite + WebSocket
+```
+
+| Crate | Public surface |
+|---|---|
+| `cctv-core` | Types and config. The contract; change only by agreement. |
+| `cctv-capture` | `start(&Config, mpsc::Sender<SegmentClosed>, CancellationToken) -> Result<CaptureHandle>`; handle has `frames: watch::Receiver<Option<Arc<Frame>>>`, `motion: watch::Receiver<MotionState>`, `live: LiveFeed`, `stats: watch::Receiver<CaptureStats>`, `async fn join(self)` |
+| `cctv-vision` | `Engine::new(&Config) -> Result<Engine>`; `engine.analyze_image(&[u8]) -> Result<Vec<FaceSample>>` for enrolment; `start(Arc<Engine>, &Config, frames, motion, Gallery, mpsc::Sender<VisionEvent>, CancellationToken) -> JoinHandle<()>` |
+| `cctv-store` | `Store::open(&Config)`: SQLite, embedding encryption, segment index, retention, gallery |
+| `cctv-server` | Binary `cctv-server`: HTTP/WS API (docs/API.md), auth, wiring, static web files |
+
+Rules
+- Never block capture. A slow consumer loses frames; recording takes priority over vision and live view.
+- The camera, encoder and vision each recover on their own (unplug, crash) with backoff.
+- Store times in UTC milliseconds; show them in `camera.timezone`.
+- No path to data, models or keys is hardcoded. They come from the config file only.
+- Entry vs exit: a track first seen in the door area and leaving it is `in`; the reverse is `out`; otherwise `unknown`.
+- A passage without a usable face is still logged.
+- Unregistered faces are grouped as temporary people ("미등록 #n") and their embeddings erased after `unknown_face_ttl_hours`. Registering one requires recording consent.
