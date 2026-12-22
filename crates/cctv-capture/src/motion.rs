@@ -9,7 +9,10 @@ const BLOCK: usize = 16;
 /// Smallest and largest luma difference that can count as a change.
 const MIN_DIFF: f32 = 6.0;
 const MAX_DIFF: f32 = 25.0;
-const WARMUP_MS: f32 = 1500.0;
+/// Nothing is reported this long after start; the picture is still building up.
+const BLIND_MS: f32 = 500.0;
+/// Exposure and white balance of a camera settle within this.
+const WARMUP_MS: f32 = 3000.0;
 /// Motion must last this long, so a single damaged frame does not trigger.
 const CONFIRM_MS: f32 = 80.0;
 /// A changed block that then holds still this long becomes background:
@@ -32,6 +35,7 @@ struct Block {
     /// Typical deviation from the background while nothing happens.
     noise: f32,
     recent: f32,
+    previous: f32,
     still_ms: f32,
 }
 
@@ -96,16 +100,19 @@ impl Motion {
         }
         block_means(luma, w, self.cols, &mut self.current);
         if fresh {
-            self.blocks = self.current.iter().map(|&c| Block { background: c, noise: 1.0, recent: c, still_ms: 0.0 }).collect();
+            self.blocks = self.current.iter().map(|&c| Block { background: c, noise: 1.0, recent: c, previous: c, still_ms: 0.0 }).collect();
             self.changed = vec![false; self.current.len()];
         }
 
         let (gain, offset) = self.fit_lighting();
         self.age_ms += dt;
-        let warm = self.age_ms < WARMUP_MS;
 
         self.drift = self.drift * (-dt / 1000.0).exp() + gain - 1.0 + offset / 128.0;
-        let exposing = self.drift.abs() > EXPOSURE_DRIFT;
+        // Tone curves differ from the straight line fitted here, so parts of
+        // the picture stay off for a while after exposure moved. During that
+        // time only what moves from frame to frame counts, and everything else
+        // is taken into the background quickly.
+        let exposing = self.drift.abs() > EXPOSURE_DRIFT || self.age_ms < WARMUP_MS;
 
         let mut raw = std::mem::take(&mut self.changed);
         for ((b, &cur), changed) in self.blocks.iter_mut().zip(&self.current).zip(raw.iter_mut()) {
@@ -116,7 +123,10 @@ impl Motion {
                 (b.background * gain + offset).clamp(16.0, 235.0)
             };
             let diff = (cur - b.background).abs();
-            *changed = diff > (5.0 * b.noise).clamp(MIN_DIFF, MAX_DIFF);
+            let step = (cur - (b.previous * gain + offset)).abs();
+            b.previous = cur;
+            let moving = step > (3.0 * b.noise).clamp(3.0, 10.0);
+            *changed = diff > (5.0 * b.noise).clamp(MIN_DIFF, MAX_DIFF) && (moving || !exposing);
         }
         let total = raw.len().max(1) as f32;
         let global = raw.iter().filter(|&&c| c).count() as f32 / total > GLOBAL;
@@ -132,7 +142,11 @@ impl Motion {
                 b.background = b.recent;
                 b.still_ms = 0.0;
             } else {
-                let tau = if warm || lighting { 200.0 } else if changed { 30_000.0 } else { 2_000.0 };
+                let tau = match (lighting, changed, exposing) {
+                    (true, ..) | (_, false, true) => 200.0,
+                    (_, true, _) => 30_000.0,
+                    _ => 2_000.0,
+                };
                 b.background += diff * rate(dt, tau);
             }
             // Learning slowly while changed lets a permanent flicker, such as
@@ -148,7 +162,7 @@ impl Motion {
         }
         let score = self.changed.iter().filter(|&&c| c).count() as f32 / total;
 
-        let above = score >= self.threshold && !warm && !lighting;
+        let above = score >= self.threshold && self.age_ms > BLIND_MS && !lighting;
         self.above_ms = if above { self.above_ms + dt } else { 0.0 };
         if above && (self.active || self.above_ms >= CONFIRM_MS) {
             self.active = true;
@@ -331,14 +345,14 @@ mod tests {
     }
 
     #[test]
-    fn person_during_exposure_step_is_still_seen() {
+    fn person_walking_during_exposure_step_is_seen() {
         let mut s = Scene::new();
-        let o = (0..20)
-            .map(|_| s.step(|x, y, v| if (200..280).contains(&x) && y > 100 { 200.0 } else { v * 1.3 }))
-            .last()
-            .unwrap();
-        assert!(o.active);
-        assert!(o.score < 0.2);
+        let seen = (0..20).any(|i| {
+            let left = 200 + i * 5;
+            let o = s.step(|x, y, v| if (left..left + 80).contains(&x) && y > 100 { 200.0 } else { v * 1.3 });
+            o.active && o.score < 0.2
+        });
+        assert!(seen);
     }
 
     #[test]
@@ -354,5 +368,40 @@ mod tests {
         let mut s = Scene::new();
         assert!(!s.step(|_, y, v| if y > 200 { 128.0 } else { v }).active);
         assert!((0..30).all(|_| !s.step(|_, _, y| y).active));
+    }
+
+    /// Prints what the detector makes of real footage, a raw MJPEG file named
+    /// by CCTV_MJPEG at 29.6 fps. CCTV_PERSON="contrast height" adds a figure
+    /// that walks through every ten seconds, for measuring misses.
+    #[test]
+    #[ignore = "needs a recording"]
+    fn replay() {
+        let data = std::fs::read(std::env::var("CCTV_MJPEG").unwrap()).unwrap();
+        let person: Vec<f32> = std::env::var("CCTV_PERSON").unwrap_or_default().split(' ').filter_map(|v| v.parse().ok()).collect();
+        let starts: Vec<usize> = data.windows(3).enumerate().filter(|(_, w)| w == b"\xff\xd8\xff").map(|(i, _)| i).chain([data.len()]).collect();
+        let mut decoder = crate::jpeg::Decoder::default();
+        let mut motion = Motion::new(0.004, 3000);
+        let (mut nv12, mut was, mut peak) = (vec![], false, 0f32);
+        for (n, span) in starts.windows(2).enumerate() {
+            let t = n as f32 * 0.03382;
+            let Ok((w, h)) = decoder.decode(&data[span[0]..span[1]], &mut nv12) else { continue };
+            if let [contrast, height] = person[..] && t > 10.0 && t % 10.0 < 3.0 {
+                let (ph, pw) = ((height * h as f32) as usize, (height * h as f32 * 0.35) as usize);
+                let left = (t % 10.0 / 3.0 * (w as usize - pw) as f32) as usize;
+                for row in nv12.chunks_exact_mut(w as usize).take(h as usize * 9 / 10).skip(h as usize * 9 / 10 - ph) {
+                    row[left..left + pw].iter_mut().for_each(|p| *p = (*p as f32 + contrast).clamp(16.0, 235.0) as u8);
+                }
+            }
+            let o = motion.update(&nv12[..(w * h) as usize], w, h, 33.82);
+            peak = peak.max(o.score);
+            if o.active != was {
+                was = o.active;
+                println!("{t:7.2} active={was} score={:.4} {:.2?}", o.score, o.regions.first());
+            }
+            if n % 15 == 14 {
+                println!("{t:7.2}   peak={peak:.4} drift={:+.3} global={:.0}", motion.drift, motion.global_ms);
+                peak = 0.0;
+            }
+        }
     }
 }
