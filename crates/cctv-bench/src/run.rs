@@ -181,8 +181,14 @@ impl Notes {
             return;
         };
         let late = |t: &Instant| t.elapsed().as_secs_f32() * 1e3;
+        // Boxes go out before faces are looked for, so the faces shown with
+        // them are from the look before.
+        let mut faced = *at;
         // A second event for the same frame only brings names.
         if self.steps.last() != Some(&(u.seq - 1)) {
+            if let Some(t) = self.steps.last().and_then(|s| arrived.get(&(s + 1))) {
+                faced = *t;
+            }
             self.steps.push(u.seq - 1);
             if !u.tracks.is_empty() {
                 self.boxes.push((late(at), u.tracks.len() as u32));
@@ -191,7 +197,7 @@ impl Notes {
         for t in &u.tracks {
             let large = t.face.is_some_and(|f| f.h >= usable);
             if large || t.person_id.is_some() {
-                self.faced.entry(t.track_id).or_insert(*at);
+                self.faced.entry(t.track_id).or_insert(faced);
             }
             if t.person_id.is_some() && self.named.insert(t.track_id) {
                 self.names.push(late(&self.faced[&t.track_id]));
