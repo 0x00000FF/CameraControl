@@ -132,6 +132,11 @@ async fn lived_in() -> Rig {
     r.store.add_passkey(user, "phone", b"id", "{}", [0; 32]).await.unwrap();
     r.store.create_session([9; 32], user, now + Duration::hours(1)).await.unwrap();
     r.store.heartbeat(now - Duration::days(3)).await.unwrap();
+    // Listed for deletion, but still there when the backup is made.
+    for f in ["snapshots/faces/old.jpg", "snapshots/passages/old.jpg"] {
+        fs::write(r.dir("old").join(f), "old").unwrap();
+        r.exec(&format!("INSERT INTO trash(location_id, path, not_before) SELECT id, '{f}', now() FROM locations")).await;
+    }
     r
 }
 
@@ -209,15 +214,30 @@ async fn moving_house_keeps_everything() {
 
     let a = new.store.adopt(new.adoption(&dir, &s, found.version, Some(&key))).await.unwrap();
     assert_eq!((a.encrypted, a.damaged), (Encrypted::Kept, 0));
+    assert_eq!(new.content().await, before);
+    assert_eq!(new.store.gallery().load().len(), 2);
     let files = new.files("elsewhere");
     for days in [0, 1, 5000] {
         new.store.reconcile_recordings().await.unwrap();
         new.store.maintain_with_free(Utc::now() + Duration::days(days), Some(0)).await.unwrap();
-        new.store.erase_expired(Utc::now() + Duration::days(days)).await.unwrap();
     }
-    assert_eq!(new.content().await, before);
-    assert_eq!(new.files("elsewhere"), files);
-    assert_eq!(new.store.gallery().load().len(), 2);
+    // Only the face of the visitor nobody registered is gone: the sample, its
+    // picture and that of the passage, and one the old system was erasing.
+    let (mut now, mut then) = (new.content().await, before.clone());
+    for t in ["people", "passages", "faces"] {
+        let (now, then) = (now.remove(t).unwrap(), then.remove(t).unwrap());
+        let changed: Vec<_> = then.iter().filter(|r| !now.contains(r)).collect();
+        assert_eq!(changed.len(), 1, "{t}");
+        assert_eq!(now.len(), then.len() - usize::from(t == "faces"));
+    }
+    assert_eq!(now, then);
+    assert_eq!(new.sql::<i64>("SELECT count(*) FROM people WHERE erased_at IS NOT NULL AND NOT registered").await, [1]);
+    assert_eq!(new.sql::<i64>("SELECT count(*) FROM passages WHERE snapshot_path IS NOT NULL").await, [2]);
+    assert_eq!(new.sql::<i64>("SELECT count(*) FROM passages WHERE face_path IS NOT NULL").await, [1]);
+    assert_eq!(new.files("elsewhere"), files - 3);
+    assert!(!new.dir("elsewhere/snapshots/faces/old.jpg").exists());
+    assert!(new.dir("elsewhere/snapshots/passages/old.jpg").exists());
+    assert_eq!(new.store.gallery().load().len(), 1);
     assert!(new.store.session([9; 32]).await.unwrap().is_none());
     assert_eq!(new.store.face_jpeg(new.sql::<i64>("SELECT min(id) FROM faces").await[0]).await.unwrap(), b"face");
     // All to be compared with their digests again.
@@ -281,6 +301,10 @@ async fn without_the_key_only_what_it_protects_is_lost() {
     assert_eq!(x, strip(y.clone()));
     assert!(y.iter().all(|r| r.contains("\"face_embedding\":null")));
     assert_eq!(before, after);
+    // Of the pictures, only the unregistered visitor's goes before the pause ends.
+    let files = new.files("a");
+    new.store.maintain(Utc::now() - Duration::days(5000)).await.unwrap();
+    assert_eq!(new.files("a"), files - 2);
     // Enrolling works with the new key.
     new.store.insert_passage(9, passage(Utc::now(), 5)).await.unwrap();
     assert_eq!(new.store.gallery().load().len(), 1);

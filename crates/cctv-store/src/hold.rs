@@ -1,4 +1,5 @@
-//! Pause of everything that deletes by itself. Kept in `meta`, which every
+//! Pause of everything that deletes by itself, except the expiry of
+//! unregistered visitors' faces. Kept in `meta`, which every
 //! version of the schema has, so that restoring a backup can set it in the
 //! same transaction that brings the data.
 use crate::{Error, Result, Store};
@@ -6,7 +7,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::{Value, json};
 use sqlx::{FromRow, PgConnection, query, query_as, query_scalar};
 
-/// Held shared by each transaction that deletes, exclusively when a pause
+/// Held shared by each transaction that deletes what a pause protects, exclusively when a pause
 /// begins: once that has committed, no deletion is under way any more.
 const LOCK: i64 = 0x6363_7476;
 
@@ -83,7 +84,8 @@ impl Store {
         read(&mut *self.db()?.acquire().await?).await
     }
 
-    /// When this returns, nothing is deleted any more but what users delete.
+    /// When this returns, nothing is deleted any more but what users delete and
+    /// the faces of unregistered visitors whose time is up.
     pub async fn pause_retention(&self) -> Result<()> {
         let mut tx = self.db()?.begin().await?;
         set_hold(&mut tx, HoldReason::Manual).await?;

@@ -6,7 +6,7 @@ use crate::{
     crypto,
     files::DataDir,
     hold::set_hold,
-    ms, pg, recordings,
+    ms, people, pg, recordings,
     settings::write_settings,
     trash,
 };
@@ -201,13 +201,16 @@ impl Store {
                 .await?;
             query("UPDATE locations SET path = $1 WHERE marker = $2").bind(&real).bind(m).execute(&mut *tx).await?;
         }
+        // What the old system was about to delete waits for the end of the
+        // pause, except faces; recordings among it are indexed again.
+        query("DELETE FROM trash WHERE path LIKE 'recordings/%'").execute(&mut *tx).await?;
+        query("UPDATE trash SET not_before = 'infinity' WHERE NOT starts_with(path, $1)")
+            .bind(format!("{}/", people::DIR))
+            .execute(&mut *tx)
+            .await?;
         if encrypted == Encrypted::Erased {
             erase_encrypted(&mut tx).await?;
         }
-        // What the old system was about to delete waits for the end of the
-        // pause; recordings among it are indexed again.
-        query("DELETE FROM trash WHERE path LIKE 'recordings/%'").execute(&mut *tx).await?;
-        query("UPDATE trash SET not_before = 'infinity'").execute(&mut *tx).await?;
         query("DELETE FROM sessions").execute(&mut *tx).await?;
         query(
             "UPDATE evidence e SET state = 'unchecked' FROM recordings r
@@ -265,9 +268,19 @@ impl Store {
 /// Face samples and second-factor secrets. Passages keep their pictures,
 /// people their names, accounts their passwords and passkeys.
 async fn erase_encrypted(c: &mut PgConnection) -> Result<()> {
-    let crops: Vec<(i64, String)> =
-        query_as("DELETE FROM faces RETURNING location_id, crop_path").fetch_all(&mut *c).await?;
-    trash(c, &crops).await?;
+    let crops: Vec<(i64, String, bool)> = query_as(
+        "DELETE FROM faces f USING people p WHERE p.id = f.person_id RETURNING f.location_id, f.crop_path, p.registered",
+    )
+    .fetch_all(&mut *c)
+    .await?;
+    let (kept, gone): (Vec<_>, Vec<_>) = crops.into_iter().partition(|f| f.2);
+    let files = |v: Vec<(i64, String, bool)>| v.into_iter().map(|(l, p, _)| (l, p)).collect::<Vec<_>>();
+    trash(c, &files(gone)).await?;
+    // Pictures of registered people wait for the end of the pause.
+    let kept = files(kept);
+    trash(c, &kept).await?;
+    let paths: Vec<String> = kept.into_iter().map(|f| f.1).collect();
+    query("UPDATE trash SET not_before = 'infinity' WHERE path = ANY($1)").bind(paths).execute(&mut *c).await?;
     query("UPDATE passages SET face_nonce = NULL, face_embedding = NULL, face_model = NULL WHERE face_embedding IS NOT NULL")
         .execute(&mut *c)
         .await?;

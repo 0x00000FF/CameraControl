@@ -25,12 +25,10 @@ pub(crate) fn wanted_free(min_free: u64, total: u64) -> u64 {
 
 impl Store {
     /// Erases the biometrics of unregistered visitors not seen for the
-    /// configured time. Their passages stay. Returns how many it erased.
+    /// configured time. Their passages stay. A promise to these people, so no
+    /// pause of deletion holds it up. Returns how many it erased.
     pub async fn erase_expired(&self, now: DateTime<Utc>) -> Result<usize> {
         let mut p = self.people_tx().await?;
-        if !may_delete(&mut p.tx).await? {
-            return Ok(0);
-        }
         let ids: Vec<i64> = query_scalar(
             "UPDATE people SET erased_at = $1
              WHERE NOT registered AND erased_at IS NULL AND coalesce(last_seen_at, created_at) <= $2 RETURNING id",
@@ -75,12 +73,13 @@ impl Store {
     #[doc(hidden)]
     pub async fn maintain_with_free(&self, now: DateTime<Utc>, free: Option<u64>) -> Result<()> {
         query("DELETE FROM sessions WHERE expires_at <= $1").bind(now).execute(self.db()?).await?;
+        self.erase_expired(now).await?;
         if self.hold().await?.is_some() {
-            // Finishes only what users have deleted. That the pause may begin
-            // right after this line is why every transaction below asks again.
+            // Finishes only that and what users have deleted. That the pause
+            // may begin right after this line is why every transaction below
+            // asks again.
             return self.empty_trash().await;
         }
-        self.erase_expired(now).await?;
         let locations = self.present().await?;
         self.expire_by_age(now, &locations).await?;
         let min_free = self.0.limits.load().min_free;
