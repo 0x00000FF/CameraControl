@@ -349,3 +349,36 @@ impl Capture {
         self.stats_out.send_replace(self.stats.clone());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where the time between the camera's last byte and the consumer goes.
+    #[test]
+    #[ignore = "needs CCTV_JPEG, a camera picture; run with --release --nocapture"]
+    fn hand_over_cost() {
+        let jpeg = std::fs::read(std::env::var("CCTV_JPEG").expect("CCTV_JPEG")).unwrap();
+        let (mut decoder, mut nv12) = (jpeg::Decoder::default(), vec![]);
+        let (w, h) = decoder.decode(&jpeg, &mut nv12).unwrap();
+        let mut motion = motion::Motion::new(0.02, 1000);
+        let mut overlay = overlay::Overlay::new("Door", chrono_tz::Asia::Seoul, w, h).unwrap();
+        let mut spent = [const { vec![] }; 3];
+        for n in 0..200u64 {
+            let t = Instant::now();
+            decoder.decode(&jpeg, &mut nv12).unwrap();
+            let a = t.elapsed();
+            motion.update(&nv12[..(w * h) as usize], w, h, 33.3);
+            let b = t.elapsed();
+            overlay.draw(&mut nv12, w, h, clock::to_wall(n as i64 * 33_333, 0), n).unwrap();
+            let c = t.elapsed();
+            for (s, v) in spent.iter_mut().zip([a, b - a, c - b]) {
+                s.push(v.as_secs_f64() * 1e3);
+            }
+        }
+        for (s, name) in spent.iter_mut().zip(["decode", "motion", "timestamp"]) {
+            s.sort_by(f64::total_cmp);
+            println!("{name}: p50 {:.2} ms, p95 {:.2} ms", s[100], s[190]);
+        }
+    }
+}
