@@ -1,0 +1,3106 @@
+# Clips for cctv-bench, fetched by scripts/fetch-footage.sh. See docs/TESTING.md.
+
+[[clip]]
+id = "meva/G419_03-07_16-50"
+file = "meva/2018-03-07.16-50-00.16-55-00.school.G419.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-07.16-50-00.16-55-00.school.G419"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G419_03-09_10-10"
+file = "meva/2018-03-09.10-10-00.10-15-00.school.G419.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-09.10-10-00.10-15-00.school.G419"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G419_03-09_10-15"
+file = "meva/2018-03-09.10-15-00.10-20-00.school.G419.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-09.10-15-00.10-20-00.school.G419"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G419_03-09_10-40"
+file = "meva/2018-03-09.10-40-00.10-45-00.school.G419.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-09.10-40-00.10-45-00.school.G419"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G420_03-07_16-50"
+file = "meva/2018-03-07.16-50-01.16-55-01.school.G420.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-07.16-50-01.16-55-01.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G420_03-09_10-15"
+file = "meva/2018-03-09.10-15-01.10-20-01.school.G420.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-09.10-15-01.10-20-01.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G326_03-07_11-05"
+file = "meva/2018-03-07.11-05-00.11-10-00.admin.G326.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-07.11-05-00.11-10-00.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door"]
+
+[[clip]]
+id = "meva/G326_03-07_11-10"
+file = "meva/2018-03-07.11-10-00.11-15-00.admin.G326.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-07.11-10-00.11-15-00.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door"]
+
+[[clip]]
+id = "meva/G326_03-07_16-55"
+file = "meva/2018-03-07.16-55-01.17-00-01.admin.G326.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-07.16-55-01.17-00-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door"]
+
+[[clip]]
+id = "meva/G329_03-07_11-05"
+file = "meva/2018-03-07.11-05-01.11-10-01.admin.G329.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-07.11-05-01.11-10-01.admin.G329"
+size = [1920, 1072]
+fps = 30
+door = [0.58, 0.18, 0.135, 0.365]
+tags = ["stairwell", "backlight"]
+
+[[clip]]
+id = "meva/G329_03-07_16-55"
+file = "meva/2018-03-07.16-55-00.17-00-00.admin.G329.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-07.16-55-00.17-00-00.admin.G329"
+size = [1920, 1072]
+fps = 30
+door = [0.58, 0.18, 0.135, 0.365]
+tags = ["stairwell", "backlight"]
+
+[[clip]]
+id = "meva/G329_03-07_17-30"
+file = "meva/2018-03-07.17-30-00.17-35-00.admin.G329.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-07.17-30-00.17-35-00.admin.G329"
+size = [1920, 1072]
+fps = 30
+door = [0.58, 0.18, 0.135, 0.365]
+tags = ["stairwell", "backlight"]
+
+[[clip]]
+id = "meva/G421_03-07_10-55"
+file = "meva/2018-03-07.10-55-01.11-00-01.school.G421.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-07.10-55-01.11-00-01.school.G421"
+size = [1920, 1072]
+fps = 30
+door = [0.39, 0.09, 0.455, 0.375]
+tags = ["lobby, crowded"]
+
+[[clip]]
+id = "meva/G421_03-07_17-20"
+file = "meva/2018-03-07.17-20-00.17-25-00.school.G421.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-07.17-20-00.17-25-00.school.G421"
+size = [1920, 1072]
+fps = 30
+door = [0.39, 0.09, 0.455, 0.375]
+tags = ["lobby, crowded"]
+
+[[clip]]
+id = "meva/G326_03-09_10-40"
+file = "meva/2018-03-09.10-40-01.10-45-01.admin.G326.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-09.10-40-01.10-45-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door"]
+
+[[clip]]
+id = "meva/G420_03-07_17-20"
+file = "meva/2018-03-07.17-20-01.17-25-01.school.G420.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-07.17-20-01.17-25-01.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G419_03-11_11-20"
+file = "meva/2018-03-11.11-20-00.11-25-00.school.G419.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-20-00.11-25-00.school.G419"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G419_03-11_11-25"
+file = "meva/2018-03-11.11-25-00.11-30-00.school.G419.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-25-00.11-30-00.school.G419"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G419_03-11_11-50"
+file = "meva/2018-03-11.11-50-00.11-55-00.school.G419.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-50-00.11-55-00.school.G419"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G419_03-11_16-35"
+file = "meva/2018-03-11.16-35-01.16-40-01.school.G419.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.16-35-01.16-40-01.school.G419"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G419_03-11_17-10"
+file = "meva/2018-03-11.17-10-01.17-15-01.school.G419.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.17-10-01.17-15-01.school.G419"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G419_03-12_10-40"
+file = "meva/2018-03-12.10-40-01.10-45-01.school.G419.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-12.10-40-01.10-45-01.school.G419"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G419_03-13_16-20"
+file = "meva/2018-03-13.16-20-01.16-25-01.school.G419.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-13.16-20-01.16-25-01.school.G419"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G419_03-13_16-25"
+file = "meva/2018-03-13.16-25-01.16-30-01.school.G419.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-13.16-25-01.16-30-01.school.G419"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G419_03-15_15-55"
+file = "meva/2018-03-15.15-55-01.16-00-01.school.G419.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-55-01.16-00-01.school.G419"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G419_03-15_15-40"
+file = "meva/2018-03-15.15-40-01.15-45-01.school.G419.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-40-01.15-45-01.school.G419"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G420_03-11_11-20"
+file = "meva/2018-03-11.11-20-00.11-25-00.school.G420.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-20-00.11-25-00.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G420_03-11_11-25"
+file = "meva/2018-03-11.11-25-00.11-30-00.school.G420.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-25-00.11-30-00.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G420_03-11_11-45"
+file = "meva/2018-03-11.11-45-00.11-50-00.school.G420.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-45-00.11-50-00.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G420_03-11_14-15"
+file = "meva/2018-03-11.14-15-00.14-20-00.school.G420.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.14-15-00.14-20-00.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G420_03-12_11-10"
+file = "meva/2018-03-12.11-10-01.11-15-01.school.G420.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-12.11-10-01.11-15-01.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G420_03-15_15-40"
+file = "meva/2018-03-15.15-40-01.15-45-00.school.G420.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-40-01.15-45-00.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["entrance", "stairs"]
+
+[[clip]]
+id = "meva/G326_03-11_11-25"
+file = "meva/2018-03-11.11-25-01.11-30-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-25-01.11-30-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door"]
+
+[[clip]]
+id = "meva/G326_03-11_11-55"
+file = "meva/2018-03-11.11-55-01.12-00-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-55-01.12-00-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door"]
+
+[[clip]]
+id = "meva/G326_03-11_17-10"
+file = "meva/2018-03-11.17-10-01.17-15-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.17-10-01.17-15-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door"]
+
+[[clip]]
+id = "meva/G326_03-11_16-10"
+file = "meva/2018-03-11.16-10-01.16-15-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.16-10-01.16-15-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door"]
+
+[[clip]]
+id = "meva/G326_03-12_10-30"
+file = "meva/2018-03-12.10-30-00.10-35-00.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-12.10-30-00.10-35-00.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door"]
+
+[[clip]]
+id = "meva/G326_03-12_10-40"
+file = "meva/2018-03-12.10-40-00.10-45-00.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-12.10-40-00.10-45-00.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door"]
+
+[[clip]]
+id = "meva/G326_03-15_14-50"
+file = "meva/2018-03-15.14-50-01.14-55-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.14-50-01.14-55-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door"]
+
+[[clip]]
+id = "meva/G326_03-15_15-05"
+file = "meva/2018-03-15.15-05-01.15-10-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-05-01.15-10-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door"]
+
+[[clip]]
+id = "meva/G326_03-15_15-10"
+file = "meva/2018-03-15.15-10-01.15-15-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-10-01.15-15-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door"]
+
+[[clip]]
+id = "meva/G326_03-15_15-50"
+file = "meva/2018-03-15.15-50-01.15-55-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-50-01.15-55-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door"]
+
+[[clip]]
+id = "meva/G329_03-11_11-25"
+file = "meva/2018-03-11.11-25-00.11-30-00.admin.G329.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-25-00.11-30-00.admin.G329"
+size = [1920, 1072]
+fps = 30
+door = [0.58, 0.18, 0.135, 0.365]
+tags = ["stairwell", "backlight"]
+
+[[clip]]
+id = "meva/G329_03-11_11-55"
+file = "meva/2018-03-11.11-55-00.12-00-01.admin.G329.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-55-00.12-00-01.admin.G329"
+size = [1920, 1072]
+fps = 30
+door = [0.58, 0.18, 0.135, 0.365]
+tags = ["stairwell", "backlight"]
+
+[[clip]]
+id = "meva/G329_03-11_16-20"
+file = "meva/2018-03-11.16-20-01.16-25-01.admin.G329.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.16-20-01.16-25-01.admin.G329"
+size = [1920, 1072]
+fps = 30
+door = [0.58, 0.18, 0.135, 0.365]
+tags = ["stairwell", "backlight"]
+
+[[clip]]
+id = "meva/G329_03-12_10-30"
+file = "meva/2018-03-12.10-30-01.10-35-01.admin.G329.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-12.10-30-01.10-35-01.admin.G329"
+size = [1920, 1072]
+fps = 30
+door = [0.58, 0.18, 0.135, 0.365]
+tags = ["stairwell", "backlight"]
+
+[[clip]]
+id = "meva/G329_03-12_10-40"
+file = "meva/2018-03-12.10-40-01.10-45-01.admin.G329.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-12.10-40-01.10-45-01.admin.G329"
+size = [1920, 1072]
+fps = 30
+door = [0.58, 0.18, 0.135, 0.365]
+tags = ["stairwell", "backlight"]
+
+[[clip]]
+id = "meva/G329_03-15_15-05"
+file = "meva/2018-03-15.15-05-01.15-10-01.admin.G329.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-05-01.15-10-01.admin.G329"
+size = [1920, 1072]
+fps = 30
+door = [0.58, 0.18, 0.135, 0.365]
+tags = ["stairwell", "backlight"]
+
+[[clip]]
+id = "meva/G329_03-15_15-10"
+file = "meva/2018-03-15.15-10-01.15-15-01.admin.G329.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-10-01.15-15-01.admin.G329"
+size = [1920, 1072]
+fps = 30
+door = [0.58, 0.18, 0.135, 0.365]
+tags = ["stairwell", "backlight"]
+
+[[clip]]
+id = "meva/G329_03-15_15-50"
+file = "meva/2018-03-15.15-50-01.15-55-01.admin.G329.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-50-01.15-55-01.admin.G329"
+size = [1920, 1072]
+fps = 30
+door = [0.58, 0.18, 0.135, 0.365]
+tags = ["stairwell", "backlight"]
+
+[[clip]]
+id = "meva/G331_03-07_17-00"
+file = "meva/2018-03-07.17-00-00.17-05-00.bus.G331.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-07.17-00-00.17-05-00.bus.G331"
+size = [1920, 1072]
+fps = 30
+door = [0.25, 0.05, 0.12, 0.26]
+tags = ["waiting room", "backlight"]
+
+[[clip]]
+id = "meva/G331_03-07_17-30"
+file = "meva/2018-03-07.17-30-00.17-35-00.bus.G331.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-07.17-30-00.17-35-00.bus.G331"
+size = [1920, 1072]
+fps = 30
+door = [0.25, 0.05, 0.12, 0.26]
+tags = ["waiting room", "backlight"]
+
+[[clip]]
+id = "meva/G331_03-15_15-05"
+file = "meva/2018-03-15.15-05-00.15-10-00.bus.G331.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-05-00.15-10-00.bus.G331"
+size = [1920, 1072]
+fps = 30
+door = [0.25, 0.05, 0.12, 0.26]
+tags = ["waiting room", "backlight"]
+
+[[clip]]
+id = "meva/G331_03-15_15-45"
+file = "meva/2018-03-15.15-45-00.15-50-00.bus.G331.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-45-00.15-50-00.bus.G331"
+size = [1920, 1072]
+fps = 30
+door = [0.25, 0.05, 0.12, 0.26]
+tags = ["waiting room", "backlight"]
+
+[[clip]]
+id = "meva/G331_03-15_15-55"
+file = "meva/2018-03-15.15-55-00.16-00-00.bus.G331.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-55-00.16-00-00.bus.G331"
+size = [1920, 1072]
+fps = 30
+door = [0.25, 0.05, 0.12, 0.26]
+tags = ["waiting room", "backlight"]
+
+[[clip]]
+id = "meva/G421_03-11_11-30"
+file = "meva/2018-03-11.11-30-01.11-35-01.school.G421.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-30-01.11-35-01.school.G421"
+size = [1920, 1072]
+fps = 30
+door = [0.39, 0.09, 0.455, 0.375]
+tags = ["lobby, crowded"]
+
+[[clip]]
+id = "meva/G421_03-11_16-20"
+file = "meva/2018-03-11.16-20-00.16-25-00.school.G421.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.16-20-00.16-25-00.school.G421"
+size = [1920, 1072]
+fps = 30
+door = [0.39, 0.09, 0.455, 0.375]
+tags = ["lobby, crowded"]
+
+[[clip]]
+id = "meva/G421_03-15_15-30"
+file = "meva/2018-03-15.15-30-00.15-35-00.school.G421.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-30-00.15-35-00.school.G421"
+size = [1920, 1072]
+fps = 30
+door = [0.39, 0.09, 0.455, 0.375]
+tags = ["lobby, crowded"]
+
+[[clip]]
+id = "meva/G508_03-07_17-20"
+file = "meva/2018-03-07.17-20-00.17-25-00.bus.G508.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-07.17-20-00.17-25-00.bus.G508"
+size = [1920, 1072]
+fps = 30
+door = [0.04, 0.16, 0.14, 0.32]
+tags = ["underpass, dim"]
+
+[[clip]]
+id = "meva/G508_03-15_14-50"
+file = "meva/2018-03-15.14-50-00.14-55-00.bus.G508.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.14-50-00.14-55-00.bus.G508"
+size = [1920, 1072]
+fps = 30
+door = [0.04, 0.16, 0.14, 0.32]
+tags = ["underpass, dim"]
+
+[[clip]]
+id = "meva/G508_03-15_15-00"
+file = "meva/2018-03-15.15-00-00.15-05-00.bus.G508.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-00-00.15-05-00.bus.G508"
+size = [1920, 1072]
+fps = 30
+door = [0.04, 0.16, 0.14, 0.32]
+tags = ["underpass, dim"]
+
+[[clip]]
+id = "meva/G508_03-15_15-35"
+file = "meva/2018-03-15.15-35-00.15-40-00.bus.G508.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-35-00.15-40-00.bus.G508"
+size = [1920, 1072]
+fps = 30
+door = [0.04, 0.16, 0.14, 0.32]
+tags = ["underpass, dim"]
+
+[[clip]]
+id = "meva/G420_03-15_15-15"
+file = "meva/2018-03-15.15-15-01.15-20-01.school.G420.avi"
+part = "held"
+truth = "none"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["entrance", "stairs", "quiet"]
+
+[[clip]]
+id = "meva/G329_03-15_15-15"
+file = "meva/2018-03-15.15-15-01.15-20-01.admin.G329.avi"
+part = "held"
+truth = "none"
+size = [1920, 1072]
+fps = 30
+door = [0.58, 0.18, 0.135, 0.365]
+tags = ["stairwell", "backlight", "quiet"]
+
+[[clip]]
+id = "meva/G326_03-15_15-15"
+file = "meva/2018-03-15.15-15-01.15-20-01.admin.G326.avi"
+part = "held"
+truth = "none"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door", "quiet"]
+
+[[clip]]
+id = "meva/G419_03-15_15-15"
+file = "meva/2018-03-15.15-15-00.15-20-01.school.G419.avi"
+part = "held"
+truth = "none"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs", "quiet"]
+
+[[clip]]
+id = "meva/G329_03-15_15-00"
+file = "meva/2018-03-15.15-00-01.15-05-01.admin.G329.avi"
+part = "held"
+truth = "none"
+size = [1920, 1072]
+fps = 30
+door = [0.58, 0.18, 0.135, 0.365]
+tags = ["stairwell", "backlight", "quiet"]
+
+[[clip]]
+id = "meva/G326_03-15_15-00"
+file = "meva/2018-03-15.15-00-01.15-05-01.admin.G326.avi"
+part = "held"
+truth = "none"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["close door", "quiet"]
+
+[[clip]]
+id = "meva/G508_03-13_17-40"
+file = "meva/2018-03-13.17-40-00.17-45-00.bus.G508.avi"
+part = "held"
+truth = "none"
+size = [1920, 1072]
+fps = 30
+door = [0.04, 0.16, 0.14, 0.32]
+tags = ["underpass, dim", "quiet"]
+
+[[clip]]
+id = "meva/G331_03-13_17-40"
+file = "meva/2018-03-13.17-40-00.17-45-00.bus.G331.avi"
+part = "held"
+truth = "none"
+size = [1920, 1072]
+fps = 30
+door = [0.25, 0.05, 0.12, 0.26]
+tags = ["waiting room", "backlight", "quiet"]
+
+[[clip]]
+id = "meva/G508_03-13_17-35"
+file = "meva/2018-03-13.17-35-00.17-40-00.bus.G508.avi"
+part = "held"
+truth = "none"
+size = [1920, 1072]
+fps = 30
+door = [0.04, 0.16, 0.14, 0.32]
+tags = ["underpass, dim", "quiet"]
+
+[[clip]]
+id = "meva/G331_03-13_17-35"
+file = "meva/2018-03-13.17-35-00.17-40-00.bus.G331.avi"
+part = "held"
+truth = "none"
+size = [1920, 1072]
+fps = 30
+door = [0.25, 0.05, 0.12, 0.26]
+tags = ["waiting room", "backlight", "quiet"]
+
+[[clip]]
+id = "meva/G419_03-13_17-30"
+file = "meva/2018-03-13.17-30-01.17-35-01.school.G419.avi"
+part = "held"
+truth = "none"
+size = [1920, 1072]
+fps = 30
+door = [0.405, 0.3, 0.38, 0.5]
+tags = ["entrance", "stairs", "quiet"]
+
+[[clip]]
+id = "meva/G420_03-13_17-30"
+file = "meva/2018-03-13.17-30-00.17-35-00.school.G420.avi"
+part = "held"
+truth = "none"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["entrance", "stairs", "quiet"]
+
+[[clip]]
+id = "meva/G475_03-11_16-30"
+file = "meva/2018-03-11.16-30-00.16-35-00.bus.G475.avi"
+part = "held"
+truth = "none"
+size = [640, 480]
+fps = 30
+tags = ["thermal"]
+
+[[clip]]
+id = "meva/G476_03-11_16-30"
+file = "meva/2018-03-11.16-30-00.16-35-00.hospital.G476.avi"
+part = "held"
+truth = "none"
+size = [640, 480]
+fps = 30
+tags = ["thermal"]
+
+[[clip]]
+id = "meva/G479_03-11_16-15"
+file = "meva/2018-03-11.16-15-00.16-20-00.hospital.G479.avi"
+part = "held"
+truth = "none"
+size = [640, 480]
+fps = 30
+tags = ["thermal"]
+
+[[clip]]
+id = "meva/G474_03-11_11-40"
+file = "meva/2018-03-11.11-40-00.11-45-00.school.G474.avi"
+part = "held"
+truth = "none"
+size = [640, 480]
+fps = 30
+tags = ["thermal"]
+
+[[clip]]
+id = "chokepoint/P1E_S1_C1"
+file = "chokepoint/P1E_S1_C1.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1E_S1_C1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1E"]
+
+[[clip]]
+id = "chokepoint/P1E_S1_C2"
+file = "chokepoint/P1E_S1_C2.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1E_S1_C2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1E"]
+
+[[clip]]
+id = "chokepoint/P1E_S1_C3"
+file = "chokepoint/P1E_S1_C3.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1E_S1_C3.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1E"]
+
+[[clip]]
+id = "chokepoint/P1E_S2_C1"
+file = "chokepoint/P1E_S2_C1.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1E_S2_C1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1E"]
+
+[[clip]]
+id = "chokepoint/P1E_S2_C2"
+file = "chokepoint/P1E_S2_C2.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1E_S2_C2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1E"]
+
+[[clip]]
+id = "chokepoint/P1E_S2_C3"
+file = "chokepoint/P1E_S2_C3.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1E_S2_C3.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1E"]
+
+[[clip]]
+id = "chokepoint/P1E_S3_C1"
+file = "chokepoint/P1E_S3_C1.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1E_S3_C1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1E"]
+
+[[clip]]
+id = "chokepoint/P1E_S3_C2"
+file = "chokepoint/P1E_S3_C2.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1E_S3_C2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1E"]
+
+[[clip]]
+id = "chokepoint/P1E_S3_C3"
+file = "chokepoint/P1E_S3_C3.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1E_S3_C3.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1E"]
+
+[[clip]]
+id = "chokepoint/P1E_S4_C1"
+file = "chokepoint/P1E_S4_C1.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1E_S4_C1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1E"]
+
+[[clip]]
+id = "chokepoint/P1E_S4_C2"
+file = "chokepoint/P1E_S4_C2.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1E_S4_C2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1E"]
+
+[[clip]]
+id = "chokepoint/P1E_S4_C3"
+file = "chokepoint/P1E_S4_C3.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1E_S4_C3.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1E"]
+
+[[clip]]
+id = "chokepoint/P1L_S1_C1"
+file = "chokepoint/P1L_S1_C1.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1L_S1_C1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1L"]
+
+[[clip]]
+id = "chokepoint/P1L_S1_C2"
+file = "chokepoint/P1L_S1_C2.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1L_S1_C2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1L"]
+
+[[clip]]
+id = "chokepoint/P1L_S1_C3"
+file = "chokepoint/P1L_S1_C3.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1L_S1_C3.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1L"]
+
+[[clip]]
+id = "chokepoint/P1L_S2_C1"
+file = "chokepoint/P1L_S2_C1.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1L_S2_C1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1L"]
+
+[[clip]]
+id = "chokepoint/P1L_S2_C2"
+file = "chokepoint/P1L_S2_C2.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1L_S2_C2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1L"]
+
+[[clip]]
+id = "chokepoint/P1L_S2_C3"
+file = "chokepoint/P1L_S2_C3.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1L_S2_C3.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1L"]
+
+[[clip]]
+id = "chokepoint/P1L_S3_C1"
+file = "chokepoint/P1L_S3_C1.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1L_S3_C1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1L"]
+
+[[clip]]
+id = "chokepoint/P1L_S3_C2"
+file = "chokepoint/P1L_S3_C2.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1L_S3_C2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1L"]
+
+[[clip]]
+id = "chokepoint/P1L_S3_C3"
+file = "chokepoint/P1L_S3_C3.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1L_S3_C3.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1L"]
+
+[[clip]]
+id = "chokepoint/P1L_S4_C1"
+file = "chokepoint/P1L_S4_C1.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1L_S4_C1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1L"]
+
+[[clip]]
+id = "chokepoint/P1L_S4_C2"
+file = "chokepoint/P1L_S4_C2.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1L_S4_C2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1L"]
+
+[[clip]]
+id = "chokepoint/P1L_S4_C3"
+file = "chokepoint/P1L_S4_C3.mkv"
+part = "tune"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P1L_S4_C3.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P1L"]
+
+[[clip]]
+id = "chokepoint/P2E_S1_C1.1"
+file = "chokepoint/P2E_S1_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S1_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S1_C1.2"
+file = "chokepoint/P2E_S1_C1.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S1_C1.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S1_C2.1"
+file = "chokepoint/P2E_S1_C2.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S1_C2.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S1_C2.2"
+file = "chokepoint/P2E_S1_C2.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S1_C2.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S1_C3.1"
+file = "chokepoint/P2E_S1_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S1_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S1_C3.2"
+file = "chokepoint/P2E_S1_C3.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S1_C3.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S2_C1.1"
+file = "chokepoint/P2E_S2_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S2_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S2_C1.2"
+file = "chokepoint/P2E_S2_C1.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S2_C1.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S2_C2.1"
+file = "chokepoint/P2E_S2_C2.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S2_C2.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S2_C2.2"
+file = "chokepoint/P2E_S2_C2.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S2_C2.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S2_C3.1"
+file = "chokepoint/P2E_S2_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S2_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S2_C3.2"
+file = "chokepoint/P2E_S2_C3.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S2_C3.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S3_C1.1"
+file = "chokepoint/P2E_S3_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S3_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S3_C1.2"
+file = "chokepoint/P2E_S3_C1.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S3_C1.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S3_C2.1"
+file = "chokepoint/P2E_S3_C2.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S3_C2.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S3_C2.2"
+file = "chokepoint/P2E_S3_C2.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S3_C2.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S3_C3.1"
+file = "chokepoint/P2E_S3_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S3_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S3_C3.2"
+file = "chokepoint/P2E_S3_C3.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S3_C3.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S4_C1.1"
+file = "chokepoint/P2E_S4_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S4_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S4_C1.2"
+file = "chokepoint/P2E_S4_C1.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S4_C1.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S4_C2.1"
+file = "chokepoint/P2E_S4_C2.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S4_C2.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S4_C2.2"
+file = "chokepoint/P2E_S4_C2.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S4_C2.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S4_C3.1"
+file = "chokepoint/P2E_S4_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S4_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S4_C3.2"
+file = "chokepoint/P2E_S4_C3.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S4_C3.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E"]
+
+[[clip]]
+id = "chokepoint/P2E_S5_C1.1"
+file = "chokepoint/P2E_S5_C1.1.mkv"
+part = "held"
+truth = "none"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E", "crowded"]
+
+[[clip]]
+id = "chokepoint/P2E_S5_C1.2"
+file = "chokepoint/P2E_S5_C1.2.mkv"
+part = "held"
+truth = "none"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E", "crowded"]
+
+[[clip]]
+id = "chokepoint/P2E_S5_C2.1"
+file = "chokepoint/P2E_S5_C2.1.mkv"
+part = "held"
+truth = "none"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E", "crowded"]
+
+[[clip]]
+id = "chokepoint/P2E_S5_C2.2"
+file = "chokepoint/P2E_S5_C2.2.mkv"
+part = "held"
+truth = "none"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E", "crowded"]
+
+[[clip]]
+id = "chokepoint/P2E_S5_C3.1"
+file = "chokepoint/P2E_S5_C3.1.mkv"
+part = "held"
+truth = "none"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E", "crowded"]
+
+[[clip]]
+id = "chokepoint/P2E_S5_C3.2"
+file = "chokepoint/P2E_S5_C3.2.mkv"
+part = "held"
+truth = "none"
+size = [800, 600]
+fps = 30
+tags = ["portal P2E", "crowded"]
+
+[[clip]]
+id = "chokepoint/P2L_S1_C1.1"
+file = "chokepoint/P2L_S1_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S1_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S1_C1.2"
+file = "chokepoint/P2L_S1_C1.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S1_C1.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S1_C2.1"
+file = "chokepoint/P2L_S1_C2.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S1_C2.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S1_C2.2"
+file = "chokepoint/P2L_S1_C2.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S1_C2.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S1_C3.1"
+file = "chokepoint/P2L_S1_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S1_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S1_C3.2"
+file = "chokepoint/P2L_S1_C3.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S1_C3.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S2_C1.1"
+file = "chokepoint/P2L_S2_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S2_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S2_C1.2"
+file = "chokepoint/P2L_S2_C1.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S2_C1.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S2_C2.1"
+file = "chokepoint/P2L_S2_C2.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S2_C2.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S2_C2.2"
+file = "chokepoint/P2L_S2_C2.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S2_C2.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S2_C3.1"
+file = "chokepoint/P2L_S2_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S2_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S2_C3.2"
+file = "chokepoint/P2L_S2_C3.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S2_C3.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S3_C1.1"
+file = "chokepoint/P2L_S3_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S3_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S3_C1.2"
+file = "chokepoint/P2L_S3_C1.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S3_C1.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S3_C2.1"
+file = "chokepoint/P2L_S3_C2.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S3_C2.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S3_C2.2"
+file = "chokepoint/P2L_S3_C2.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S3_C2.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S3_C3.1"
+file = "chokepoint/P2L_S3_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S3_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S3_C3.2"
+file = "chokepoint/P2L_S3_C3.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S3_C3.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S4_C1.1"
+file = "chokepoint/P2L_S4_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S4_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S4_C1.2"
+file = "chokepoint/P2L_S4_C1.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S4_C1.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S4_C2.1"
+file = "chokepoint/P2L_S4_C2.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S4_C2.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S4_C2.2"
+file = "chokepoint/P2L_S4_C2.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S4_C2.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S4_C3.1"
+file = "chokepoint/P2L_S4_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S4_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S4_C3.2"
+file = "chokepoint/P2L_S4_C3.2.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S4_C3.2.xml"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L"]
+
+[[clip]]
+id = "chokepoint/P2L_S5_C1.1"
+file = "chokepoint/P2L_S5_C1.1.mkv"
+part = "held"
+truth = "none"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L", "crowded"]
+
+[[clip]]
+id = "chokepoint/P2L_S5_C1.2"
+file = "chokepoint/P2L_S5_C1.2.mkv"
+part = "held"
+truth = "none"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L", "crowded"]
+
+[[clip]]
+id = "chokepoint/P2L_S5_C2.1"
+file = "chokepoint/P2L_S5_C2.1.mkv"
+part = "held"
+truth = "none"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L", "crowded"]
+
+[[clip]]
+id = "chokepoint/P2L_S5_C2.2"
+file = "chokepoint/P2L_S5_C2.2.mkv"
+part = "held"
+truth = "none"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L", "crowded"]
+
+[[clip]]
+id = "chokepoint/P2L_S5_C3.1"
+file = "chokepoint/P2L_S5_C3.1.mkv"
+part = "held"
+truth = "none"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L", "crowded"]
+
+[[clip]]
+id = "chokepoint/P2L_S5_C3.2"
+file = "chokepoint/P2L_S5_C3.2.mkv"
+part = "held"
+truth = "none"
+size = [800, 600]
+fps = 30
+tags = ["portal P2L", "crowded"]
+
+[[clip]]
+id = "caviar/Browse1"
+file = "caviar/Browse1.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/br1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Browse2"
+file = "caviar/Browse2.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/br2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Browse3"
+file = "caviar/Browse3.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/br3gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Browse4"
+file = "caviar/Browse4.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/br4gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Browse_WhileWaiting1"
+file = "caviar/Browse_WhileWaiting1.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/bww1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Browse_WhileWaiting2"
+file = "caviar/Browse_WhileWaiting2.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/bww2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/EnterExitCrossingPaths1cor"
+file = "caviar/EnterExitCrossingPaths1cor.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/ceecp1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/EnterExitCrossingPaths1front"
+file = "caviar/EnterExitCrossingPaths1front.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/feecp1gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/EnterExitCrossingPaths2cor"
+file = "caviar/EnterExitCrossingPaths2cor.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/ceecp2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/EnterExitCrossingPaths2front"
+file = "caviar/EnterExitCrossingPaths2front.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/feecp2gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/Fight_Chase"
+file = "caviar/Fight_Chase.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/fcgt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Fight_OneManDown"
+file = "caviar/Fight_OneManDown.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/fomdgt1.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Fight_RunAway1"
+file = "caviar/Fight_RunAway1.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/fra1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Fight_RunAway2"
+file = "caviar/Fight_RunAway2.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/fra2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/LeftBag"
+file = "caviar/LeftBag.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/lb1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/LeftBag_AtChair"
+file = "caviar/LeftBag_AtChair.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/lb2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/LeftBag_BehindChair"
+file = "caviar/LeftBag_BehindChair.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/lbbcgt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/LeftBag_PickedUp"
+file = "caviar/LeftBag_PickedUp.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/lbpugt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/LeftBox"
+file = "caviar/LeftBox.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/lbgt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Meet_Crowd"
+file = "caviar/Meet_Crowd.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/mc1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Meet_Split_3rdGuy"
+file = "caviar/Meet_Split_3rdGuy.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/ms3ggt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Meet_WalkSplit"
+file = "caviar/Meet_WalkSplit.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/mws1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Meet_WalkTogether1"
+file = "caviar/Meet_WalkTogether1.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/mwt1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Meet_WalkTogether2"
+file = "caviar/Meet_WalkTogether2.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/mwt2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/OneLeaveShop1cor"
+file = "caviar/OneLeaveShop1cor.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/cols1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/OneLeaveShop1front"
+file = "caviar/OneLeaveShop1front.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/fols1gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/OneLeaveShop2cor"
+file = "caviar/OneLeaveShop2cor.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/cols2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/OneLeaveShop2front"
+file = "caviar/OneLeaveShop2front.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/fols2gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/OneLeaveShopReenter1cor"
+file = "caviar/OneLeaveShopReenter1cor.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/colsr1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/OneLeaveShopReenter1front"
+file = "caviar/OneLeaveShopReenter1front.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/folsr1gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/OneLeaveShopReenter2cor"
+file = "caviar/OneLeaveShopReenter2cor.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/colsr2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/OneLeaveShopReenter2front"
+file = "caviar/OneLeaveShopReenter2front.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/folsr2gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/OneShopOneWait1cor"
+file = "caviar/OneShopOneWait1cor.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/cosow1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/OneShopOneWait1front"
+file = "caviar/OneShopOneWait1front.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/fosow1gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/OneShopOneWait2cor"
+file = "caviar/OneShopOneWait2cor.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/cosow2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/OneShopOneWait2front"
+file = "caviar/OneShopOneWait2front.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/fosow2gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/OneStopEnter1cor"
+file = "caviar/OneStopEnter1cor.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/cose1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/OneStopEnter1front"
+file = "caviar/OneStopEnter1front.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/fose1gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/OneStopEnter2cor"
+file = "caviar/OneStopEnter2cor.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/cose2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/OneStopEnter2front"
+file = "caviar/OneStopEnter2front.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/fose2gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/OneStopMoveEnter1cor"
+file = "caviar/OneStopMoveEnter1cor.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/cosme1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/OneStopMoveEnter1front"
+file = "caviar/OneStopMoveEnter1front.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/fosme1gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/OneStopMoveEnter2cor"
+file = "caviar/OneStopMoveEnter2cor.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/cosme2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/OneStopMoveEnter2front"
+file = "caviar/OneStopMoveEnter2front.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/fosme2gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/OneStopMoveNoEnter1cor"
+file = "caviar/OneStopMoveNoEnter1cor.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/cosmne1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/OneStopMoveNoEnter1front"
+file = "caviar/OneStopMoveNoEnter1front.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/fosmne1gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/OneStopMoveNoEnter2cor"
+file = "caviar/OneStopMoveNoEnter2cor.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/cosmne2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/OneStopMoveNoEnter2front"
+file = "caviar/OneStopMoveNoEnter2front.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/fosmne2gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/OneStopNoEnter1cor"
+file = "caviar/OneStopNoEnter1cor.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/cosne1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/OneStopNoEnter1front"
+file = "caviar/OneStopNoEnter1front.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/fosne1gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/OneStopNoEnter2cor"
+file = "caviar/OneStopNoEnter2cor.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/cosne2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/OneStopNoEnter2front"
+file = "caviar/OneStopNoEnter2front.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/fosne2gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/Rest_FallOnFloor"
+file = "caviar/Rest_FallOnFloor.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/rffgt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Rest_InChair"
+file = "caviar/Rest_InChair.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/ricgt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Rest_SlumpOnFloor"
+file = "caviar/Rest_SlumpOnFloor.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/rsfgt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Rest_WiggleOnFloor"
+file = "caviar/Rest_WiggleOnFloor.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/rwgt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/ShopAssistant1cor"
+file = "caviar/ShopAssistant1cor.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/csa1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/ShopAssistant1front"
+file = "caviar/ShopAssistant1front.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/fsa1gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/ShopAssistant2cor"
+file = "caviar/ShopAssistant2cor.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/csa2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/ShopAssistant2front"
+file = "caviar/ShopAssistant2front.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/fsa2gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/ThreePastShop1cor"
+file = "caviar/ThreePastShop1cor.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/c3ps1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/ThreePastShop1front"
+file = "caviar/ThreePastShop1front.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/f3ps1gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/ThreePastShop2cor"
+file = "caviar/ThreePastShop2cor.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/c3ps2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/ThreePastShop2front"
+file = "caviar/ThreePastShop2front.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/f3ps2gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/TwoEnterShop1cor"
+file = "caviar/TwoEnterShop1cor.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/c2es1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/TwoEnterShop1front"
+file = "caviar/TwoEnterShop1front.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/f2es1gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/TwoEnterShop2cor"
+file = "caviar/TwoEnterShop2cor.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/c2es2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/TwoEnterShop2front"
+file = "caviar/TwoEnterShop2front.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/f2es2gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/TwoEnterShop3cor"
+file = "caviar/TwoEnterShop3cor.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/c2es3gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/TwoEnterShop3front"
+file = "caviar/TwoEnterShop3front.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/f2es3gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/TwoLeaveShop1cor"
+file = "caviar/TwoLeaveShop1cor.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/c2ls1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/TwoLeaveShop1front"
+file = "caviar/TwoLeaveShop1front.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/f2ls1gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/TwoLeaveShop2cor"
+file = "caviar/TwoLeaveShop2cor.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/c2ls2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/TwoLeaveShop2front"
+file = "caviar/TwoLeaveShop2front.mpg"
+part = "held"
+truth = "caviar"
+notes = "caviar/f2ls2gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "caviar/Walk1"
+file = "caviar/Walk1.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/wk1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Walk2"
+file = "caviar/Walk2.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/wk2gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/Walk3"
+file = "caviar/Walk3.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/wk3gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["overhead fisheye"]
+
+[[clip]]
+id = "caviar/WalkByShop1cor"
+file = "caviar/WalkByShop1cor.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/cwbs1gt.xml"
+size = [384, 288]
+fps = 25
+tags = ["corridor"]
+
+[[clip]]
+id = "caviar/WalkByShop1front"
+file = "caviar/WalkByShop1front.mpg"
+part = "tune"
+truth = "caviar"
+notes = "caviar/fwbs1gt.xml"
+size = [384, 288]
+fps = 25
+door = [0.55, 0.2, 0.41, 0.34]
+tags = ["shop front"]
+
+[[clip]]
+id = "intel/bottle-detection"
+file = "intel/bottle-detection.mp4"
+part = "held"
+truth = "none"
+size = [640, 360]
+fps = 30
+tags = ["no people"]
+
+[[clip]]
+id = "intel/car-detection"
+file = "intel/car-detection.mp4"
+part = "held"
+truth = "none"
+size = [768, 432]
+fps = 12
+tags = ["no people"]
+
+[[clip]]
+id = "intel/classroom"
+file = "intel/classroom.mp4"
+part = "held"
+truth = "none"
+size = [1920, 1080]
+fps = 30
+tags = ["other views"]
+
+[[clip]]
+id = "intel/face-demographics-walking-and-pause"
+file = "intel/face-demographics-walking-and-pause.mp4"
+part = "held"
+truth = "none"
+size = [768, 432]
+fps = 12
+tags = ["other views"]
+
+[[clip]]
+id = "intel/face-demographics-walking"
+file = "intel/face-demographics-walking.mp4"
+part = "held"
+truth = "none"
+size = [768, 432]
+fps = 12
+tags = ["other views"]
+
+[[clip]]
+id = "intel/head-pose-face-detection-female-and-male"
+file = "intel/head-pose-face-detection-female-and-male.mp4"
+part = "held"
+truth = "none"
+size = [768, 432]
+fps = 12
+tags = ["other views"]
+
+[[clip]]
+id = "intel/head-pose-face-detection-female"
+file = "intel/head-pose-face-detection-female.mp4"
+part = "held"
+truth = "none"
+size = [768, 432]
+fps = 12
+tags = ["other views"]
+
+[[clip]]
+id = "intel/head-pose-face-detection-male"
+file = "intel/head-pose-face-detection-male.mp4"
+part = "held"
+truth = "none"
+size = [768, 432]
+fps = 12
+tags = ["other views"]
+
+[[clip]]
+id = "intel/one-by-one-person-detection"
+file = "intel/one-by-one-person-detection.mp4"
+part = "held"
+truth = "none"
+size = [768, 432]
+fps = 10
+tags = ["other views"]
+
+[[clip]]
+id = "intel/people-detection"
+file = "intel/people-detection.mp4"
+part = "held"
+truth = "none"
+size = [768, 432]
+fps = 12
+tags = ["other views"]
+
+[[clip]]
+id = "intel/store-aisle-detection"
+file = "intel/store-aisle-detection.mp4"
+part = "held"
+truth = "none"
+size = [720, 404]
+fps = 60
+tags = ["other views"]
+
+[[clip]]
+id = "intel/worker-zone-detection"
+file = "intel/worker-zone-detection.mp4"
+part = "held"
+truth = "none"
+size = [1920, 1080]
+fps = 60
+tags = ["other views"]
+
+[[clip]]
+id = "opencv/vtest"
+file = "opencv/vtest.avi"
+part = "held"
+truth = "none"
+size = [768, 576]
+fps = 10
+tags = ["other views"]
+
+[[clip]]
+id = "variant/G420_03-09_10-15_noise"
+file = "meva/2018-03-09.10-15-01.10-20-01.school.G420.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-09.10-15-01.10-20-01.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: noise"]
+filter = "noise=alls=28:allf=t"
+
+[[clip]]
+id = "variant/G420_03-09_10-15_dark"
+file = "meva/2018-03-09.10-15-01.10-20-01.school.G420.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-09.10-15-01.10-20-01.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: dark"]
+filter = "eq=brightness=-0.32:contrast=0.55,noise=alls=10:allf=t"
+
+[[clip]]
+id = "variant/G420_03-09_10-15_blur"
+file = "meva/2018-03-09.10-15-01.10-20-01.school.G420.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-09.10-15-01.10-20-01.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: blur"]
+filter = "gblur=sigma=3.5"
+
+[[clip]]
+id = "variant/G420_03-09_10-15_low-contrast"
+file = "meva/2018-03-09.10-15-01.10-20-01.school.G420.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-09.10-15-01.10-20-01.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: low contrast"]
+filter = "eq=contrast=0.4"
+
+[[clip]]
+id = "variant/G420_03-09_10-15_exposure-steps"
+file = "meva/2018-03-09.10-15-01.10-20-01.school.G420.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-09.10-15-01.10-20-01.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: exposure steps"]
+filter = "eq=eval=frame:brightness='0.16*mod(floor(t/7)\\,2)-0.08'"
+
+[[clip]]
+id = "variant/G420_03-09_10-15_shake"
+file = "meva/2018-03-09.10-15-01.10-20-01.school.G420.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-09.10-15-01.10-20-01.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: shake"]
+filter = "crop=iw-40:ih-40:'20+9*sin(n*0.9)+6*sin(n*2.3)':'20+8*cos(n*1.1)+5*sin(n*1.7)'"
+
+[[clip]]
+id = "variant/G420_03-09_10-15_15-fps"
+file = "meva/2018-03-09.10-15-01.10-20-01.school.G420.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-09.10-15-01.10-20-01.school.G420"
+size = [1920, 1072]
+fps = 15
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: 15 fps"]
+filter = "fps=15"
+notes_fps = 30
+
+[[clip]]
+id = "variant/G420_03-09_10-15_60-fps"
+file = "meva/2018-03-09.10-15-01.10-20-01.school.G420.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-09.10-15-01.10-20-01.school.G420"
+size = [1920, 1072]
+fps = 60
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: 60 fps"]
+filter = "fps=60"
+notes_fps = 30
+
+[[clip]]
+id = "variant/G420_03-09_10-15_frame-loss"
+file = "meva/2018-03-09.10-15-01.10-20-01.school.G420.avi"
+part = "tune"
+truth = "meva"
+notes = "meva/2018-03-09.10-15-01.10-20-01.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: frame loss"]
+lose_every = 4
+
+[[clip]]
+id = "variant/G326_03-11_11-55_noise"
+file = "meva/2018-03-11.11-55-01.12-00-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-55-01.12-00-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["variant: noise"]
+filter = "noise=alls=28:allf=t"
+
+[[clip]]
+id = "variant/G326_03-11_11-55_dark"
+file = "meva/2018-03-11.11-55-01.12-00-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-55-01.12-00-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["variant: dark"]
+filter = "eq=brightness=-0.32:contrast=0.55,noise=alls=10:allf=t"
+
+[[clip]]
+id = "variant/G326_03-11_11-55_blur"
+file = "meva/2018-03-11.11-55-01.12-00-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-55-01.12-00-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["variant: blur"]
+filter = "gblur=sigma=3.5"
+
+[[clip]]
+id = "variant/G326_03-11_11-55_low-contrast"
+file = "meva/2018-03-11.11-55-01.12-00-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-55-01.12-00-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["variant: low contrast"]
+filter = "eq=contrast=0.4"
+
+[[clip]]
+id = "variant/G326_03-11_11-55_exposure-steps"
+file = "meva/2018-03-11.11-55-01.12-00-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-55-01.12-00-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["variant: exposure steps"]
+filter = "eq=eval=frame:brightness='0.16*mod(floor(t/7)\\,2)-0.08'"
+
+[[clip]]
+id = "variant/G326_03-11_11-55_shake"
+file = "meva/2018-03-11.11-55-01.12-00-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-55-01.12-00-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["variant: shake"]
+filter = "crop=iw-40:ih-40:'20+9*sin(n*0.9)+6*sin(n*2.3)':'20+8*cos(n*1.1)+5*sin(n*1.7)'"
+
+[[clip]]
+id = "variant/G326_03-11_11-55_15-fps"
+file = "meva/2018-03-11.11-55-01.12-00-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-55-01.12-00-01.admin.G326"
+size = [1920, 1072]
+fps = 15
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["variant: 15 fps"]
+filter = "fps=15"
+notes_fps = 30
+
+[[clip]]
+id = "variant/G326_03-11_11-55_60-fps"
+file = "meva/2018-03-11.11-55-01.12-00-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-55-01.12-00-01.admin.G326"
+size = [1920, 1072]
+fps = 60
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["variant: 60 fps"]
+filter = "fps=60"
+notes_fps = 30
+
+[[clip]]
+id = "variant/G326_03-11_11-55_frame-loss"
+file = "meva/2018-03-11.11-55-01.12-00-01.admin.G326.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-11.11-55-01.12-00-01.admin.G326"
+size = [1920, 1072]
+fps = 30
+door = [0.24, 0.09, 0.29, 0.8]
+tags = ["variant: frame loss"]
+lose_every = 4
+
+[[clip]]
+id = "variant/G420_03-15_15-40_noise"
+file = "meva/2018-03-15.15-40-01.15-45-00.school.G420.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-40-01.15-45-00.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: noise"]
+filter = "noise=alls=28:allf=t"
+
+[[clip]]
+id = "variant/G420_03-15_15-40_dark"
+file = "meva/2018-03-15.15-40-01.15-45-00.school.G420.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-40-01.15-45-00.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: dark"]
+filter = "eq=brightness=-0.32:contrast=0.55,noise=alls=10:allf=t"
+
+[[clip]]
+id = "variant/G420_03-15_15-40_blur"
+file = "meva/2018-03-15.15-40-01.15-45-00.school.G420.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-40-01.15-45-00.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: blur"]
+filter = "gblur=sigma=3.5"
+
+[[clip]]
+id = "variant/G420_03-15_15-40_low-contrast"
+file = "meva/2018-03-15.15-40-01.15-45-00.school.G420.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-40-01.15-45-00.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: low contrast"]
+filter = "eq=contrast=0.4"
+
+[[clip]]
+id = "variant/G420_03-15_15-40_exposure-steps"
+file = "meva/2018-03-15.15-40-01.15-45-00.school.G420.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-40-01.15-45-00.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: exposure steps"]
+filter = "eq=eval=frame:brightness='0.16*mod(floor(t/7)\\,2)-0.08'"
+
+[[clip]]
+id = "variant/G420_03-15_15-40_shake"
+file = "meva/2018-03-15.15-40-01.15-45-00.school.G420.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-40-01.15-45-00.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: shake"]
+filter = "crop=iw-40:ih-40:'20+9*sin(n*0.9)+6*sin(n*2.3)':'20+8*cos(n*1.1)+5*sin(n*1.7)'"
+
+[[clip]]
+id = "variant/G420_03-15_15-40_15-fps"
+file = "meva/2018-03-15.15-40-01.15-45-00.school.G420.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-40-01.15-45-00.school.G420"
+size = [1920, 1072]
+fps = 15
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: 15 fps"]
+filter = "fps=15"
+notes_fps = 30
+
+[[clip]]
+id = "variant/G420_03-15_15-40_60-fps"
+file = "meva/2018-03-15.15-40-01.15-45-00.school.G420.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-40-01.15-45-00.school.G420"
+size = [1920, 1072]
+fps = 60
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: 60 fps"]
+filter = "fps=60"
+notes_fps = 30
+
+[[clip]]
+id = "variant/G420_03-15_15-40_frame-loss"
+file = "meva/2018-03-15.15-40-01.15-45-00.school.G420.avi"
+part = "held"
+truth = "meva"
+notes = "meva/2018-03-15.15-40-01.15-45-00.school.G420"
+size = [1920, 1072]
+fps = 30
+door = [0.455, 0.345, 0.315, 0.42]
+tags = ["variant: frame loss"]
+lose_every = 4
+
+[[clip]]
+id = "variant/P2E_S1_C3.1_noise"
+file = "chokepoint/P2E_S1_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S1_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: noise"]
+filter = "noise=alls=28:allf=t"
+
+[[clip]]
+id = "variant/P2E_S1_C3.1_dark"
+file = "chokepoint/P2E_S1_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S1_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: dark"]
+filter = "eq=brightness=-0.32:contrast=0.55,noise=alls=10:allf=t"
+
+[[clip]]
+id = "variant/P2E_S1_C3.1_blur"
+file = "chokepoint/P2E_S1_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S1_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: blur"]
+filter = "gblur=sigma=3.5"
+
+[[clip]]
+id = "variant/P2E_S1_C3.1_low-contrast"
+file = "chokepoint/P2E_S1_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S1_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: low contrast"]
+filter = "eq=contrast=0.4"
+
+[[clip]]
+id = "variant/P2E_S2_C3.1_noise"
+file = "chokepoint/P2E_S2_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S2_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: noise"]
+filter = "noise=alls=28:allf=t"
+
+[[clip]]
+id = "variant/P2E_S2_C3.1_dark"
+file = "chokepoint/P2E_S2_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S2_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: dark"]
+filter = "eq=brightness=-0.32:contrast=0.55,noise=alls=10:allf=t"
+
+[[clip]]
+id = "variant/P2E_S2_C3.1_blur"
+file = "chokepoint/P2E_S2_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S2_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: blur"]
+filter = "gblur=sigma=3.5"
+
+[[clip]]
+id = "variant/P2E_S2_C3.1_low-contrast"
+file = "chokepoint/P2E_S2_C3.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2E_S2_C3.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: low contrast"]
+filter = "eq=contrast=0.4"
+
+[[clip]]
+id = "variant/P2L_S1_C1.1_noise"
+file = "chokepoint/P2L_S1_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S1_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: noise"]
+filter = "noise=alls=28:allf=t"
+
+[[clip]]
+id = "variant/P2L_S1_C1.1_dark"
+file = "chokepoint/P2L_S1_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S1_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: dark"]
+filter = "eq=brightness=-0.32:contrast=0.55,noise=alls=10:allf=t"
+
+[[clip]]
+id = "variant/P2L_S1_C1.1_blur"
+file = "chokepoint/P2L_S1_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S1_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: blur"]
+filter = "gblur=sigma=3.5"
+
+[[clip]]
+id = "variant/P2L_S1_C1.1_low-contrast"
+file = "chokepoint/P2L_S1_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S1_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: low contrast"]
+filter = "eq=contrast=0.4"
+
+[[clip]]
+id = "variant/P2L_S2_C1.1_noise"
+file = "chokepoint/P2L_S2_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S2_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: noise"]
+filter = "noise=alls=28:allf=t"
+
+[[clip]]
+id = "variant/P2L_S2_C1.1_dark"
+file = "chokepoint/P2L_S2_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S2_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: dark"]
+filter = "eq=brightness=-0.32:contrast=0.55,noise=alls=10:allf=t"
+
+[[clip]]
+id = "variant/P2L_S2_C1.1_blur"
+file = "chokepoint/P2L_S2_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S2_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: blur"]
+filter = "gblur=sigma=3.5"
+
+[[clip]]
+id = "variant/P2L_S2_C1.1_low-contrast"
+file = "chokepoint/P2L_S2_C1.1.mkv"
+part = "held"
+truth = "chokepoint"
+notes = "chokepoint/groundtruth/P2L_S2_C1.1.xml"
+size = [800, 600]
+fps = 30
+tags = ["variant: low contrast"]
+filter = "eq=contrast=0.4"

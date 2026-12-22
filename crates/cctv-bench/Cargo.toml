@@ -1,0 +1,25 @@
+[package]
+name = "cctv-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Runs recorded footage through capture and vision and scores the result. See docs/TESTING.md."
+
+[dependencies]
+cctv-core.workspace = true
+cctv-capture = { workspace = true, features = ["replay"] }
+cctv-vision.workspace = true
+anyhow.workspace = true
+arc-swap.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+libc = "0.2"
+regex = "1"
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
