@@ -382,8 +382,8 @@ impl Pipeline {
             // Often enough to notice somebody else taking over the track.
             let wait = match person.faces.len() {
                 0..MAX_OBSERVATIONS if person.live.shown().is_none() => 0.0,
+                _ if person.odd_now => 0.05,
                 0..3 => 0.1,
-                _ if !person.strange.is_empty() => 0.05,
                 _ => 0.15,
             };
             if now - person.embedded_at >= wait || c.quality > person.faces.best_quality() + 0.1 {

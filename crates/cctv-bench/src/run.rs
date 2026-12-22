@@ -51,6 +51,9 @@ pub struct Face {
     pub quality: f32,
     #[serde(default)]
     pub at: Option<f64>,
+    /// It looked like none of the others of its track.
+    #[serde(default)]
+    pub other: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -457,8 +460,17 @@ pub fn faces_of(s: &mut Stepper, n: &mut Notes) -> HashMap<u64, Vec<Face>> {
                 embedding: x.embedding.to_vec(),
                 quality: x.quality,
                 at: Some(x.at),
+                other: false,
             };
-            (f.track_id, f.faces.items.iter().map(face).collect())
+            let other = |x: &(f64, cctv_core::Embedding)| Face {
+                embedding: x.1.to_vec(),
+                quality: 0.0,
+                at: Some(x.0),
+                other: true,
+            };
+            let own = f.faces.items.iter().map(face);
+            let all = own.chain(f.faces.others.iter().map(other)).collect();
+            (f.track_id, all)
         })
         .collect()
 }

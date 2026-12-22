@@ -29,6 +29,7 @@ fn observations(faces: &[Face]) -> Observations {
     let blank = || Bgr::new(1, 1);
     let items = faces
         .iter()
+        .filter(|f| !f.other)
         .enumerate()
         .filter_map(|(i, f)| {
             let embedding: Embedding = f.embedding.as_slice().try_into().ok()?;
@@ -42,7 +43,10 @@ fn observations(faces: &[Face]) -> Observations {
             })
         })
         .collect();
-    Observations { items }
+    let others = (faces.iter().filter(|f| f.other))
+        .filter_map(|f| Some((f.at?, f.embedding.as_slice().try_into().ok()?)))
+        .collect();
+    Observations { items, others }
 }
 
 /// Passages of identified people. `chokepoint/P1E_S2_C3` is place `P1E_C3`,
@@ -105,7 +109,8 @@ pub fn logged(
     store_too: bool,
 ) -> Option<(i64, f32)> {
     let c = faces.consensus()?;
-    let found = identify(&c, gallery, threshold);
+    // Two people on the track: it is stored without a face.
+    let found = identify(&c, gallery, threshold).ok()?;
     if found.is_some() || !store_too {
         return found;
     }

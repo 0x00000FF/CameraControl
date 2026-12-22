@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::{
     geom::Rect,
-    identity::{LiveName, Observation, Observations, dot, identify},
+    identity::{LiveName, Observation, Observations, SecondPerson, dot, identify},
     image::Bgr,
     tracker::Appearance,
 };
@@ -15,7 +15,9 @@ const OTHER_PERSON: f32 = 0.25;
 /// Such faces count when they look alike, and when there are enough.
 const ALIKE: f32 = 0.4;
 const STRANGE_FACES: usize = 2;
-/// Quality a face needs to speak against the others of its track.
+/// Quality a face needs to give its track to somebody else.
+const SPEAKS: f32 = 0.45;
+/// Quality of faces that decide whether two tracks are one person.
 const CLEAR: f32 = 0.6;
 /// Looks at each end of a track that decide where it was: so many at least,
 /// and all within this time.
@@ -93,12 +95,16 @@ pub struct Person {
     pub strange: Vec<(f64, Observation)>,
     /// When a face last agreed with the others.
     pub agreed_at: f64,
+    /// The latest face did not look like the others.
+    pub odd_now: bool,
     /// The latest face, the body it was on and when that was.
     pub face_now: Option<(Rect, Rect, f64)>,
     pub embedded_at: f64,
     /// What the log would say now.
     pub identity: Option<(i64, f32)>,
     pub live: LiveName,
+    /// The faces are of two people, so the log must not say one of them.
+    pub mixed: bool,
     snapshot: Snapshot,
     /// What the body looked like when it was first and last seen.
     looks: Option<(Appearance, Appearance)>,
@@ -116,10 +122,12 @@ impl Person {
             faces: Observations::default(),
             strange: vec![],
             agreed_at: f64::NEG_INFINITY,
+            odd_now: false,
             face_now: None,
             embedded_at: f64::NEG_INFINITY,
             identity: None,
             live: LiveName::default(),
+            mixed: false,
             snapshot: Snapshot {
                 now,
                 frame: frame.clone(),
@@ -316,6 +324,9 @@ impl Person {
         let mut newer = Person::new(frame, self.trail[i].now);
         newer.trail = self.trail.split_off(i);
         let cut = newer.trail.first()?.now;
+        self.odd_now = false;
+        let since = self.strange.first().map_or(cut, |s| s.0);
+        self.faces.others.retain(|o| o.0 < since);
         for (now, o) in self.strange.drain(..) {
             newer.agreed_at = now;
             newer.faces.push(o);
@@ -362,14 +373,16 @@ impl Person {
             .faces
             .consensus()
             .is_none_or(|c| dot(&c.embedding, &face.embedding) >= OTHER_PERSON);
+        self.odd_now = !agrees;
         if agrees {
             self.strange.clear();
             self.agreed_at = now;
             self.faces.push(face);
             return None;
         }
+        self.faces.push_other((now, face.embedding));
         // Faces from the side or in blur look like anybody.
-        if face.quality < CLEAR {
+        if face.quality < SPEAKS {
             return None;
         }
         self.strange
@@ -379,10 +392,9 @@ impl Person {
     }
 
     pub fn identify(&mut self, gallery: &[GalleryEntry], threshold: f32) {
-        self.identity = self
-            .faces
-            .consensus()
-            .and_then(|c| identify(&c, gallery, threshold));
+        let vote = (self.faces.consensus()).map_or(Ok(None), |c| identify(&c, gallery, threshold));
+        self.mixed = vote == Err(SecondPerson);
+        self.identity = vote.unwrap_or_default();
         self.live.follow(self.identity, threshold);
     }
 
@@ -400,6 +412,7 @@ impl Person {
         self.parts.push(part);
         self.strange.clear();
         self.agreed_at = newer.agreed_at;
+        self.odd_now = newer.odd_now;
         self.face_now = newer.face_now;
         self.embedded_at = newer.embedded_at;
         if newer.snapshot.rank > self.snapshot.rank {
@@ -414,7 +427,9 @@ impl Person {
                 vec![]
             })
         };
-        let face = self.faces.consensus().map(|c| FaceSample {
+        // With a face, the store would group the passage with somebody after all.
+        let whole = self.faces.consensus().filter(|_| !self.mixed);
+        let face = whole.map(|c| FaceSample {
             embedding: c.embedding,
             quality: c.best.quality,
             crop_jpeg: jpeg(c.best.crop.clone(), 90),
@@ -603,6 +618,41 @@ mod tests {
             !seen(6, 3.0, 0.5, true).is_real(3),
             "never detected with confidence"
         );
+    }
+
+    #[test]
+    fn a_track_with_a_second_face_is_stored_without_name_or_face() {
+        let seen = |axis: usize, quality: f32, at: f64| {
+            let mut embedding = [0.0; cctv_core::EMBEDDING_DIM];
+            embedding[axis] = 1.0;
+            Observation {
+                embedding,
+                quality,
+                at,
+                crop: Bgr::new(1, 1),
+                aligned: Bgr::new(1, 1),
+            }
+        };
+        let known = [GalleryEntry {
+            person_id: 1,
+            embedding: seen(0, 1.0, 0.0).embedding,
+        }];
+        let f = frame();
+        let mut p = Person::new(&f, 0.0);
+        p.observe(&f, step(0, Rect::new(0.0, 0.0, 10.0, 30.0), 0.9, true));
+        for at in [0.0, 0.3, 0.6] {
+            assert_eq!(p.add_face(seen(0, 0.8, at), at), None);
+        }
+        p.identify(&known, 0.5);
+        assert_eq!(p.identity.map(|i| i.0), Some(1));
+        // Too poor to give somebody a track of their own, but not nobody.
+        for at in [0.7, 0.8] {
+            assert_eq!(p.add_face(seen(1, 0.4, at), at), None);
+        }
+        p.identify(&known, 0.5);
+        assert!(p.mixed && p.live.shown().is_none());
+        let p = p.into_passage(5, crate::image::frame_to_bgr);
+        assert!(p.person_id.is_none() && p.face.is_none());
     }
 
     #[test]

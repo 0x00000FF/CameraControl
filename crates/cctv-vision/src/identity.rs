@@ -15,6 +15,11 @@ const SINGLE_EXTRA: f32 = 0.05;
 const ONE_MOMENT: f64 = 0.19;
 /// Below this two faces of a track are treated as different people.
 const SAME_CLUSTER: f32 = 0.25;
+/// Two faces that do not fit the rest of a track but are this much alike show
+/// a second person. Single ones may be blur or a view from the side.
+const SECOND_PERSON: f32 = 0.4;
+/// A face less like the person named than this does not support the name.
+const FITS_NAME: f32 = 0.35;
 
 pub fn dot(a: &Embedding, b: &Embedding) -> f32 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
@@ -44,6 +49,8 @@ pub struct Observation {
 #[derive(Clone, Default)]
 pub struct Observations {
     pub items: Vec<Observation>,
+    /// Faces that looked like none of these, and when they were seen.
+    pub others: Vec<(f64, Embedding)>,
 }
 
 /// What a track's faces say together.
@@ -52,6 +59,8 @@ pub struct Consensus<'a> {
     pub embedding: Embedding,
     pub best: &'a Observation,
     members: Vec<&'a Observation>,
+    /// Faces of the track that do not agree.
+    odd: Vec<&'a Embedding>,
 }
 
 impl Consensus<'_> {
@@ -88,6 +97,14 @@ impl Observations {
 
     pub fn absorb(&mut self, other: Observations) {
         other.items.into_iter().for_each(|o| self.push(o));
+        other.others.into_iter().for_each(|o| self.push_other(o));
+    }
+
+    pub fn push_other(&mut self, other: (f64, Embedding)) {
+        if self.others.len() == MAX_OBSERVATIONS {
+            self.others.remove(0);
+        }
+        self.others.push(other);
     }
 
     /// Mean over the largest group of agreeing faces, so a face borrowed from
@@ -123,6 +140,11 @@ impl Observations {
         Some(Consensus {
             embedding: normalised(sum).unwrap_or(best.embedding),
             best,
+            odd: (self.items.iter())
+                .filter(|o| dot(&o.embedding, &pivot.embedding) < SAME_CLUSTER)
+                .map(|o| &o.embedding)
+                .chain(self.others.iter().map(|o| &o.1))
+                .collect(),
             members,
         })
     }
@@ -189,9 +211,39 @@ fn ranked(e: &Embedding, gallery: &[GalleryEntry]) -> Vec<(i64, f32)> {
     v
 }
 
+/// Who the log may say this was: the person voted for, unless the faces show
+/// that somebody else was on the same track. `Err` when they do.
+pub fn identify(
+    c: &Consensus,
+    gallery: &[GalleryEntry],
+    threshold: f32,
+) -> Result<Option<(i64, f32)>, SecondPerson> {
+    let Some((person, similarity)) = vote(c, gallery, threshold) else {
+        return Ok(None);
+    };
+    let fits = |e: &Embedding| {
+        let mut theirs = gallery.iter().filter(|g| g.person_id == person);
+        theirs.any(|g| dot(e, &g.embedding) >= FITS_NAME)
+    };
+    let members = c.members.iter().map(|o| &o.embedding);
+    let odd: Vec<&Embedding> = (c.odd.iter().copied())
+        .chain(members.filter(|e| !fits(e)))
+        .collect();
+    let second =
+        (odd.iter().enumerate()).any(|(i, a)| odd[..i].iter().any(|b| dot(a, b) >= SECOND_PERSON));
+    if second {
+        return Err(SecondPerson);
+    }
+    Ok(Some((person, similarity)))
+}
+
+/// The faces of a track speak for a name, but some belong to somebody else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecondPerson;
+
 /// The person this track is, if the mean embedding clears the threshold with
 /// a margin over everybody else and at least half the single faces agree.
-pub fn identify(c: &Consensus, gallery: &[GalleryEntry], threshold: f32) -> Option<(i64, f32)> {
+fn vote(c: &Consensus, gallery: &[GalleryEntry], threshold: f32) -> Option<(i64, f32)> {
     let scores = ranked(&c.embedding, gallery);
     let &(person, similarity) = scores.first()?;
     let needed = if c.one_moment() {
@@ -239,10 +291,15 @@ mod tests {
         for (i, o) in items.iter_mut().enumerate() {
             o.at = i as f64;
         }
-        Observations { items }
+        Observations {
+            items,
+            others: vec![],
+        }
     }
     fn who(t: &Observations, g: &[GalleryEntry]) -> Option<i64> {
-        identify(&t.consensus().unwrap(), g, 0.4).map(|r| r.0)
+        identify(&t.consensus().unwrap(), g, 0.4)
+            .unwrap()
+            .map(|r| r.0)
     }
     fn entry(person_id: i64, embedding: Embedding) -> GalleryEntry {
         GalleryEntry {
@@ -265,6 +322,29 @@ mod tests {
         assert_eq!(c.members.len(), 3);
         assert_eq!(c.best.quality, 0.6, "best crop must show the same person");
         assert!((dot(&c.embedding, &c.embedding) - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_second_person_on_the_track_withholds_the_name() {
+        let g = [entry(1, face(0, 0.0, 2))];
+        let says = |t: &Observations| identify(&t.consensus().unwrap(), &g, 0.4);
+        let mut t = track((3..7).map(|i| obs(face(0, 0.4, i), 0.8)).collect());
+        assert!(matches!(says(&t), Ok(Some((1, _)))));
+        t.push_other((9.0, face(5, 0.0, 2)));
+        assert!(says(&t).is_ok(), "one odd face proves nothing");
+        t.push_other((9.2, face(6, 0.0, 2)));
+        assert!(says(&t).is_ok(), "nor do two that differ");
+        t.push_other((9.4, face(5, 0.3, 7)));
+        assert_eq!(says(&t), Err(SecondPerson));
+        // Somebody alike enough to be taken into the group.
+        let mix = |i| obs(face(5, 0.4, i), 0.5);
+        let mut t = track(
+            (3..5)
+                .map(|i| obs(face(0, 0.6, 5), 0.9 + 0.01 * i as f32))
+                .collect(),
+        );
+        t.items.extend([mix(8), mix(9)]);
+        assert_eq!(says(&t), Err(SecondPerson));
     }
 
     #[test]
