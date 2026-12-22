@@ -104,6 +104,17 @@ Found by place: close door 67 of 67, stairs and entrance 155 of 165, stairwell 6
 
 The stranger was named on a track that held two people; tracks of one person gave no wrong name (0 of 998). With 29 people, no error at all still allows a rate of up to 11.7 % per person (95 %). ChokePoint is far easier than a real door: good light, one person at a time, facing the camera.
 
+Since then the log withholds a name when faces that do not fit it look like each other, because then two people were on the track. Such a passage is stored without a face, so that it is not grouped with anybody either. ChokePoint in full at 10/s:
+
+| In the log | Tuning, before | With the rule | Held out, before | With the rule |
+|---|---|---|---|---|
+| Registered person named | 450 of 450 | 448 of 450 | 478 of 480 | 477 of 480 |
+| Wrong name | 0 of 450 | 0 of 450 | 0 of 480 | 0 of 480 |
+| Stranger named | 0 of 450 | 0 of 450 | 1 of 521 | 0 of 521 |
+| Merged | 3 of 602 | 3 of 602 | 11 of 680 | 4 of 683 |
+
+Two people on one track are rare in these clips, so passages of two people from the tuning part were also joined to one track, about 4,000 at a time, and the rules simulated on them. A stranger ended up under the other's name in 8.4 % before and 4.4 % with the rule (another draw: 7.2 and 3.4 %). About half of what remains shows no usable face of the second person, which no rule about faces can notice.
+
 The live view needs 0.10 more similarity than the log. The live rules were simulated on every face seen in the same clips:
 
 | Live, held-out part | 10/s | 15/s | 30/s |
@@ -146,6 +157,7 @@ ChokePoint had no wrong name and no named stranger at any rate. The default stay
 
 ### Not measured yet
 
-- CAVIAR with the code that shows names sooner.
+- CAVIAR with the code that shows names sooner, and MEVA's held-out part with the rule about two people on a track.
+- People who stay for minutes and often turn sideways: their side views could look like a second person and cost them the name.
 - The disturbed copies in the manifest (noise, darkness, blur, shake, frame loss) with the current code.
 - Masks, hats and East Asian faces in video, and the real door camera.
