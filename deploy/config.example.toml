@@ -1,51 +1,19 @@
-# Copy, edit, and pass with: cctv-server --config <file>
-# Paths have no defaults. Every path below is an example.
-[storage]
-data_dir = "/path/to/footage"      # recordings and snapshots
-key_file = "/path/to/secret/face.key" # must be outside data_dir; back it up separately
-retention_days = 30
-min_free_gb = 50
-unknown_face_ttl_hours = 24
+# cctv-server --config <file>
+# Only what the server needs to start. Camera, storage directory, video format,
+# recording, motion and recognition are set in the admin screen (설정).
+key_file = "/path/to/secret/face.key"  # encrypts face data; keep outside storage, back it up
+storage_roots = ["/srv", "/mnt", "/media"]  # the admin screen can choose directories below these
 
 [database]
 # Unix socket with peer authentication needs no password.
 url = "postgresql:///cctv?host=/var/run/postgresql"
 
 [models]
-dir = "/path/to/models"            # filled by scripts/fetch-models.sh
+dir = "/path/to/models"                # filled by scripts/fetch-models.sh
 
 [server]
 listen = "127.0.0.1:8080"
 # Address users open (HAProxy). Passkeys need a host name, not an IP.
 public_url = "http://localhost:8000"
 # allowed_origins = ["https://host.example.ts.net"]
-secure_cookie = false              # true when served over HTTPS
-
-[camera]
-device = "/dev/v4l/by-id/your-camera-video-index0"
-name = "CAM-01"
-width = 1920
-height = 1080
-fps = 30
-timezone = "Asia/Seoul"
-door = { x = 0.29, y = 0.10, w = 0.26, h = 0.85 }
-
-[encoder]
-kind = "auto"                      # auto | vaapi | x264
-bitrate_kbps = 4000
-segment_seconds = 60
-
-[recording]
-mode = "motion"                    # motion | continuous (24 h)
-pre_roll_seconds = 5
-post_roll_seconds = 10
-
-[motion]
-threshold = 0.004
-hold_ms = 3000
-
-[vision]
-enabled = true
-fps = 10
-threads = 4
-match_threshold = 0.40
+secure_cookie = false                  # true when served over HTTPS

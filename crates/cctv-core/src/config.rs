@@ -1,11 +1,12 @@
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::{net::SocketAddr, path::{Path, PathBuf}};
+use std::{collections::BTreeMap, net::SocketAddr, path::{Path, PathBuf}};
 
 use crate::types::NormRect;
 
-/// Loaded from a TOML file. Paths have no defaults on purpose: the operator
-/// must say where footage goes.
+/// Everything the capture, vision and store crates need, assembled from
+/// [`BootConfig`] and [`Settings`]. `load` reads it whole from one file, for
+/// tests and development tools only.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -112,6 +113,9 @@ pub struct Camera {
     /// Door area; decides entry versus exit.
     #[serde(default)]
     pub door: Option<NormRect>,
+    /// V4L2 controls by v4l2-ctl name, e.g. brightness; applied on every open.
+    #[serde(default)]
+    pub controls: BTreeMap<String, i64>,
 }
 fn d_cam_name() -> String { "CAM-01".into() }
 fn d_width() -> u32 { 1920 }
@@ -121,14 +125,27 @@ fn d_tz() -> chrono_tz::Tz { chrono_tz::Asia::Seoul }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum EncoderKind { Auto, Vaapi, X264 }
+pub enum EncoderKind {
+    Auto,
+    Vaapi,
+    /// Software encoding: libx264, libx265 or SVT-AV1 by codec.
+    #[serde(alias = "x264")]
+    Software,
+}
+
+/// Container is always MP4, which browsers can play and seek.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VideoCodec { H264, Hevc, Av1 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Encoder {
     pub kind: EncoderKind,
     pub vaapi_device: PathBuf,
+    /// Never settable through the API: it names a program to run.
     pub ffmpeg: PathBuf,
+    pub codec: VideoCodec,
     pub bitrate_kbps: u32,
     pub segment_seconds: u32,
 }
@@ -138,6 +155,7 @@ impl Default for Encoder {
             kind: EncoderKind::Auto,
             vaapi_device: "/dev/dri/renderD128".into(),
             ffmpeg: "ffmpeg".into(),
+            codec: VideoCodec::H264,
             bitrate_kbps: 4000,
             segment_seconds: 60,
         }
@@ -153,7 +171,7 @@ pub enum RecordingMode {
     Continuous,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Recording {
     pub mode: RecordingMode,
@@ -168,7 +186,7 @@ impl Default for Recording {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Motion {
     /// Fraction of changed blocks that counts as motion.
@@ -179,7 +197,7 @@ impl Default for Motion {
     fn default() -> Self { Self { threshold: 0.004, hold_ms: 3000 } }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Vision {
     pub enabled: bool,
@@ -211,5 +229,161 @@ impl Config {
         ensure!(!c.storage.key_file.starts_with(&c.storage.data_dir), "storage.key_file must live outside storage.data_dir");
         ensure!(c.camera.width % 2 == 0 && c.camera.height % 2 == 0 && c.camera.fps > 0, "invalid camera geometry");
         Ok(c)
+    }
+}
+
+/// The config file: only what the server needs before it can reach the
+/// database. Everything else is [`Settings`], edited in the admin screen.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BootConfig {
+    pub database: Database,
+    pub models: Models,
+    /// See [`Storage::key_file`].
+    pub key_file: PathBuf,
+    /// Footage may only be placed below these directories. Limits what a
+    /// signed-in administrator can make the server write to.
+    pub storage_roots: Vec<PathBuf>,
+    #[serde(default)]
+    pub server: Server,
+    #[serde(default = "d_ffmpeg")]
+    pub ffmpeg: PathBuf,
+}
+fn d_ffmpeg() -> PathBuf { "ffmpeg".into() }
+
+impl BootConfig {
+    pub fn load(path: &Path) -> Result<Self> {
+        let s = std::fs::read_to_string(path).with_context(|| format!("reading config {}", path.display()))?;
+        let mut c: BootConfig = toml::from_str(&s)
+            .map_err(|e| anyhow::anyhow!("{}", e.message()))
+            .with_context(|| format!("parsing config {}", path.display()))?;
+        if let Ok(url) = std::env::var("CCTV_DATABASE_URL") { c.database.url = url; }
+        ensure!(!c.database.url.is_empty(), "database.url is required");
+        ensure!(!c.storage_roots.is_empty(), "storage_roots is required");
+        ensure!(c.storage_roots.iter().all(|r| r.is_absolute()), "storage_roots must be absolute");
+        Ok(c)
+    }
+}
+
+/// Operator settings, stored in the database and edited in the admin screen.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Settings {
+    pub camera: CameraSettings,
+    pub storage: StorageSettings,
+    pub video: VideoSettings,
+    pub recording: Recording,
+    pub motion: Motion,
+    pub vision: Vision,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CameraSettings {
+    /// None until chosen; nothing is captured before that.
+    pub device: Option<PathBuf>,
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub timezone: chrono_tz::Tz,
+    pub door: Option<NormRect>,
+    pub controls: BTreeMap<String, i64>,
+}
+impl Default for CameraSettings {
+    fn default() -> Self {
+        Self {
+            device: None,
+            name: d_cam_name(),
+            width: d_width(),
+            height: d_height(),
+            fps: d_fps(),
+            timezone: d_tz(),
+            door: None,
+            controls: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StorageSettings {
+    /// None until chosen; nothing is recorded before that.
+    pub data_dir: Option<PathBuf>,
+    pub retention_days: u32,
+    pub min_free_gb: u64,
+    pub unknown_face_ttl_hours: u32,
+}
+impl Default for StorageSettings {
+    fn default() -> Self {
+        Self {
+            data_dir: None,
+            retention_days: d_retention(),
+            min_free_gb: d_min_free(),
+            unknown_face_ttl_hours: d_unknown_ttl(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VideoSettings {
+    pub codec: VideoCodec,
+    pub encoder: EncoderKind,
+    pub vaapi_device: PathBuf,
+    pub bitrate_kbps: u32,
+    pub segment_seconds: u32,
+}
+impl Default for VideoSettings {
+    fn default() -> Self {
+        let e = Encoder::default();
+        Self {
+            codec: e.codec,
+            encoder: e.kind,
+            vaapi_device: e.vaapi_device,
+            bitrate_kbps: e.bitrate_kbps,
+            segment_seconds: e.segment_seconds,
+        }
+    }
+}
+
+impl Config {
+    /// None while the camera or the storage directory is not chosen yet.
+    pub fn assemble(boot: &BootConfig, s: &Settings) -> Option<Self> {
+        let (device, data_dir) = (s.camera.device.clone()?, s.storage.data_dir.clone()?);
+        let (cam, st, v) = (&s.camera, &s.storage, &s.video);
+        Some(Self {
+            storage: Storage {
+                data_dir,
+                key_file: boot.key_file.clone(),
+                retention_days: st.retention_days,
+                min_free_gb: st.min_free_gb,
+                unknown_face_ttl_hours: st.unknown_face_ttl_hours,
+            },
+            database: boot.database.clone(),
+            models: boot.models.clone(),
+            server: boot.server.clone(),
+            camera: Camera {
+                device,
+                name: cam.name.clone(),
+                width: cam.width,
+                height: cam.height,
+                fps: cam.fps,
+                timezone: cam.timezone,
+                door: cam.door,
+                controls: cam.controls.clone(),
+            },
+            encoder: Encoder {
+                kind: v.encoder,
+                vaapi_device: v.vaapi_device.clone(),
+                ffmpeg: boot.ffmpeg.clone(),
+                codec: v.codec,
+                bitrate_kbps: v.bitrate_kbps,
+                segment_seconds: v.segment_seconds,
+            },
+            recording: s.recording.clone(),
+            motion: s.motion.clone(),
+            vision: s.vision.clone(),
+        })
     }
 }
