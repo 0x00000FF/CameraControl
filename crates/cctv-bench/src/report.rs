@@ -14,12 +14,12 @@ pub fn print(all: &[Outcome], failures: bool) -> Result<()> {
         }
     }
     println!(
-        "| Footage | Clips | Min | Passages | Motion seen | Recorded | With pre-roll | Found | Hidden ones too | Split | Merged | Switches |"
+        "| Footage | Clips | Min | Passages | Motion seen | Recorded | With pre-roll | Found | Hidden ones too | Split | Logged twice | Merged | Switches |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     for (n, s) in groups.iter().filter(|(_, s)| s.passages > 0) {
         println!(
-            "| {} | {} | {:.0} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {:.0} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             &n[2..],
             s.clips,
             s.minutes,
@@ -30,6 +30,7 @@ pub fn print(all: &[Outcome], failures: bool) -> Result<()> {
             s.found,
             s.found_hidden_too,
             s.split,
+            s.twice,
             s.merged,
             s.switches
         );

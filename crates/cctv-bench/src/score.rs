@@ -132,6 +132,9 @@ pub struct Score {
     pub found_hidden_too: Rate,
     /// Found passages that became more than one in the log.
     pub split: Rate,
+    /// Passages with more than one log entry of their own. Unlike `split`,
+    /// this leaves out entries that are mostly about somebody else.
+    pub twice: Rate,
     /// Logged passages that hold more than one person.
     pub merged: Rate,
     pub switches: u32,
@@ -231,6 +234,23 @@ fn substantial(on: &[(u64, u64)]) -> Vec<(u64, u32)> {
     v
 }
 
+/// The passage each track covers for longest.
+fn owners(m: &Matches) -> HashMap<u64, usize> {
+    let mut best: HashMap<u64, (usize, usize)> = HashMap::new();
+    for (i, on) in m.on.iter().enumerate() {
+        let mut count: BTreeMap<u64, usize> = BTreeMap::new();
+        on.iter()
+            .for_each(|(_, t)| *count.entry(*t).or_default() += 1);
+        for (t, n) in count {
+            let b = best.entry(t).or_insert((n, i));
+            if n > b.0 {
+                *b = (n, i);
+            }
+        }
+    }
+    best.into_iter().map(|(t, (_, i))| (t, i)).collect()
+}
+
 /// The logged track that best covers each ground-truth passage.
 pub fn best_tracks<'a>(o: &'a Outcome, m: &Matches) -> Vec<Option<&'a Track>> {
     let logged: HashMap<u64, &Track> = o
@@ -319,7 +339,8 @@ impl Score {
         }
         let mut people_on: HashMap<u64, u32> = HashMap::new();
         let mut touched: Vec<u64> = vec![];
-        for (p, on) in o.truth.passed.iter().zip(&m.on) {
+        let owners = owners(&m);
+        for (i, (p, on)) in o.truth.passed.iter().zip(&m.on).enumerate() {
             let (from, to) = (p.first() as f64 / fps, p.last() as f64 / fps);
             touched.extend(on.iter().map(|x| x.1));
             let tracks: Vec<_> = substantial(on)
@@ -356,6 +377,12 @@ impl Score {
             self.split.add(tracks.len() > 1);
             if tracks.len() > 1 {
                 fail(from, "split");
+            }
+            let own = tracks.iter().filter(|t| owners.get(&t.0) == Some(&i));
+            let twice = own.count() > 1;
+            self.twice.add(twice);
+            if twice {
+                fail(from, "logged twice");
             }
             self.switches += on.windows(2).filter(|w| w[0].1 != w[1].1).count() as u32;
             if at_the_door(o, p)
@@ -423,6 +450,18 @@ mod tests {
         assert!(covered(&files, 2.0, 8.0));
         assert!(!covered(&files, 0.5, 8.0));
         assert!(!covered(&files, 8.0, 21.0));
+    }
+
+    #[test]
+    fn a_track_belongs_to_the_passage_it_covers_longest() {
+        let on = |t: u64, n: u64| (0..n).map(move |f| (f, t));
+        let m = Matches {
+            on: vec![
+                on(1, 9).chain(on(2, 4)).collect(),
+                on(2, 8).chain(on(3, 2)).collect(),
+            ],
+        };
+        assert_eq!(owners(&m), HashMap::from([(1, 0), (2, 1), (3, 1)]));
     }
 
     #[test]
