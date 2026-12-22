@@ -18,6 +18,8 @@ Changes need a sign-in or re-authentication within the last 10 minutes, else 403
 - `POST /api/security/totp/begin` → `{secret, otpauth_uri}`; `POST /api/security/totp/confirm` `{code}` → `{recovery_codes:[10 strings]}` shown once; `DELETE /api/security/totp` → 204; `POST /api/security/recovery-codes` → new set
 - `POST /api/security/passkeys/options` → `{challenge_id, options}`; `POST /api/security/passkeys` `{challenge_id, name, credential}` → passkey; `PATCH /api/security/passkeys/{id}` `{name}`; `DELETE`
 
+- `POST /api/security/recovery-key` → `{recovery_key}`: always needs fresh re-authentication, audited
+
 `options` and `credential` use the WebAuthn JSON forms (`PublicKeyCredential.parseCreationOptionsFromJSON` / `toJSON`). Passkeys need `server.public_url` with a host name over HTTPS (or localhost); browsers refuse IP addresses.
 
 ## Settings
@@ -30,6 +32,11 @@ Changes need recent authentication (403 `reauth_required`) and are audited with 
 - `GET /api/settings/timestamp-presets` → `[TimestampService]`; `POST /api/settings/timestamp-test` `TimestampService` → `{ok, time|null, latency_ms, error|null}`, stamps a random digest
 - `GET /api/settings/storage/volumes` → `[{path, fs, total_bytes, free_bytes, writable}]` for the allowed roots and disks mounted below them
 - `GET /api/settings/storage/directories?path` → `[{name, path, writable}]`; `POST` `{path}` creates one. Outside the allowed roots, symlinks resolved: 403 `outside_roots`
+
+## Backup and retention hold
+- `GET /api/backups` → `{items:[{name, at, bytes, ok}], last_error|null}`; `POST /api/backups` makes one now
+- `GET /api/retention` → `{paused, reason:"reinstalled"|"manual"|null, would_delete:{recordings, passages, bytes, oldest_at|null}}`; `POST /api/retention/pause`, `POST /api/retention/resume` (re-authentication)
+- `GET /api/integrity` → `{running, checked, total, mismatched, missing}` for the check after a reinstall; `POST` starts one
 
 ## Status
 `GET /api/status` → `{capture: CaptureStats, recording: {mode:"motion"|"continuous", pre_roll_seconds, post_roll_seconds}, motion: MotionState, vision: {enabled, ok, avg_ms}, storage: {total_bytes, free_bytes, recordings_bytes, oldest_at|null, retention_days}, uptime_s, today: {in, out, unknown_direction, unregistered}, camera: {name, width, height, fps, door: NormRect|null}}`

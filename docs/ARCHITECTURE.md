@@ -46,4 +46,5 @@ Rules
 - Unregistered faces are grouped as temporary people (numbered, `temp_no`) and their embeddings erased after `unknown_face_ttl_hours`. Registering one requires recording consent.
 - Every recording is hashed as soon as its file is final: SHA-256 of the file itself. Outside services stamp that same digest, which `openssl ts` and `ots` can check without this software.
 - Timestamping is optional and off by default. It runs from a persistent queue with retry and backoff, spaced out per service, and never delays recording. Only the digest leaves the host. Digests and proofs are kept after the footage expires, for exported copies.
+- The data directory alone is enough to move house: besides the footage it holds the marker file and `backup/`, a `pg_dump` made daily and before migrations, verified after writing, last 7 kept, 0600. Encrypted columns stay encrypted in it. The key is never stored there; the administrator keeps it as the **recovery key**, the same 256 bits as text with a checksum.
 - Recording survives a database outage: segments are indexed afterwards from disk, passages are queued and retried.
