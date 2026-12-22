@@ -47,17 +47,16 @@ MEVA's actors and most of its cameras appear on both sides, so its held-out part
 
 State of 23 December 2026. "Before" is the first version of the pipeline, run in full at 10 looks per second. The name threshold is 0.50 in every column. Counts are in brackets, with 95 % intervals where they matter.
 
-How "now" was measured differs:
-
-- **CAVIAR**: a full run at the shipped 10 looks per second, recording files included.
-- **MEVA and ChokePoint**: the current rules replayed on recorded detections, at 7.5 and at 15 looks per second. The shipped 10 lies between them and has not been run in full. Motion and recording there come from the "before" run, whose motion detection is the same.
+"Now" is a full run at the shipped 10 looks per second, recording files included. MEVA and ChokePoint ran with the code of commit 7a0b343, CAVIAR with that of 93904c4, before names were shown sooner.
 
 ### Recording
 
 | Set (both parts) | Passages | At least partly recorded, before | Now |
 |---|---|---|---|
-| MEVA, 390 min | 664 | 664 | not run again in full |
-| ChokePoint, 101 min | 1282 | 1282 | not run again in full |
+| MEVA, 390 min | 664 | 664 | 664 |
+| ChokePoint, 101 min | 1282 | 1282 | 1282 |
+
+No frame was dropped, and all 17322 timestamps checked in the recordings were right.
 
 CAVIAR's figures are too small for "at least partly" to say enough, so there every second counts. Of the 298 people who appear later than 5 s into a clip (before that no pre-roll exists), 9 were missing from the recording for part of the time, now 6, for 0.8 to 7.2 s each.
 
@@ -69,16 +68,16 @@ Quiet scenes: 12 MEVA clips, 1 hour. 8 motion triggers, 175 s recorded, all of i
 
 "Logged twice" and "split" count one person with several entries or tracks, "merged" several people in one entry.
 
-| MEVA, 62 clips, 310 min, 441 passages | Before | Now, 7.5/s | Now, 15/s |
-|---|---|---|---|
-| Found | 88.9 % (392/441) | 91.4 % (403/441) | 94.6 % (417/441) |
-| Split | 4.8 % (19/392) | 6.0 % (24/403) | 8.9 % (37/417) |
-| Logged twice | 1.8 % (7/392) | 3.5 % (14/403) | 4.1 % (17/417) |
-| Merged | 17.1 % (58/340) | 14.7 % (54/368) | 16.0 % (61/381) |
-| Direction right | 77.7 % (248/319) | 85.9 % (280/326) | 86.3 % (289/335) |
-| Direction wrong | 0.9 % (3/319; 0.3-2.7) | 1.5 % (5/326; 0.7-3.5) | 1.8 % (6/335; 0.8-3.9) |
+| MEVA, 62 clips, 310 min, 441 passages | Before | Now |
+|---|---|---|
+| Found | 88.9 % (392/441; 85.6-91.5) | 93.7 % (413/441; 91.0-95.6) |
+| Split | 4.8 % (19/392; 3.1-7.4) | 7.7 % (32/413; 5.5-10.7) |
+| Logged twice | 1.8 % (7/392; 0.9-3.6) | 3.1 % (13/413; 1.8-5.3) |
+| Merged | 17.1 % (58/340; 13.4-21.4) | 17.2 % (63/367; 13.7-21.4) |
+| Direction right | 77.7 % (248/319; 72.9-82.0) | 87.1 % (291/334; 83.1-90.3) |
+| Direction wrong | 0.9 % (3/319; 0.3-2.7) | 2.4 % (8/334; 1.2-4.7) |
 
-The rest of the directions are "unknown". More people are found and get a direction; more are logged twice, and wrong directions have not become fewer. About 60 % of MEVA's entries belong to people the dataset does not annotate, so false entries cannot be counted there.
+The rest of the directions are "unknown". More people are found and get a direction. The price: more are split or logged twice, and there are more wrong directions, 5 of the 8 in one crowded lobby. About 60 % of MEVA's entries belong to people the dataset does not annotate, so false entries cannot be counted there.
 
 | CAVIAR, 37 clips, 33 min, 221 passages | Before | Now, 10/s |
 |---|---|---|
@@ -89,25 +88,64 @@ The rest of the directions are "unknown". More people are found and get a direct
 | Direction right | 15 of 18 | 17 of 18 |
 | Logged, nobody there | 2.8 % (5/181) | 2.3 % (5/214) |
 
-By place, on MEVA at 15/s and CAVIAR (replayed at 15/s): close door 67 of 67 found, stairs and entrance 156 of 165, dim underpass 59 of 61, waiting room 35 of 44, CAVIAR corridor 93 of 102, shop front 51 of 59, straight down through a fisheye lens 18 of 60.
+Found by place: close door 67 of 67, stairs and entrance 155 of 165, stairwell 69 of 72, dim underpass 59 of 61, waiting room 32 of 44; on CAVIAR corridor 92 of 102, shop front 52 of 59, straight down through a fisheye lens 16 of 60.
 
 ### Names, ChokePoint, held-out part
 
 54 clips, 60 min, 681 passages, 29 people who are not in the tuning part.
 
-| | Before | Now, 7.5/s | Now, 15/s |
-|---|---|---|---|
-| Registered person named | 97.5 % (395/405) | 99.6 % (472/474) | 99.6 % (478/480) |
-| Wrong name | 0 of 405 | 0 of 474 | 0 of 480 |
-| Stranger named | 1.5 % (8/521) | 0.2 % (1/521) | 0 of 521 |
-| Visitor keeps the number | 82.2 % (143/174) | 99.4 % (173/174) | 100.0 % (174/174) |
-| Merged | 2.9 % (19/650) | 1.8 % (12/679) | 1.2 % (8/682) |
+| In the log | Before | Now |
+|---|---|---|
+| Registered person named | 97.5 % (395/405) | 99.6 % (478/480) |
+| Wrong name | 0 of 405 | 0 of 480 |
+| Stranger named | 1.5 % (8/521) | 0.2 % (1/521) |
+| Visitor keeps the number | 82.2 % (143/174) | 100 % (174/174) |
+| Merged | 2.9 % (19/650) | 1.6 % (11/680) |
 
-With 29 people, no error at all still allows a rate of up to 11.7 % per person (95 %). The stranger named at 7.5/s was on a track that held two people; tracks of one person gave no wrong name. ChokePoint is far easier than a real door: good light, one person at a time, facing the camera.
+The stranger was named on a track that held two people; tracks of one person gave no wrong name (0 of 998). With 29 people, no error at all still allows a rate of up to 11.7 % per person (95 %). ChokePoint is far easier than a real door: good light, one person at a time, facing the camera.
+
+The live view needs 0.10 more similarity than the log. The live rules were simulated on every face seen in the same clips:
+
+| Live, held-out part | 10/s | 15/s | 30/s |
+|---|---|---|---|
+| Registered person shown as somebody else, of 481 | 0 | 0 | 0 |
+| Stranger shown with a name, of 521 | 0 | 0 | 0 |
+| Name within 150 ms of the first usable face | 58 % | 66 % | 77 % |
+| Wait, median / 95 % | 133 / 567 ms | 100 / 533 ms | 33 / 633 ms |
+| Name never shown live, of 481 | 16 | 17 | 17 |
+
+On the tuning part, two strangers were shown with a name at the log's threshold and none at the stricter one.
+
+### Speed
+
+Played at the camera's pace with the encoder running, nothing else on the machine but the live server (0.11 cores) and its desktop; load 0.3 to 3.5. Ryzen 5 8600G. Times count from the arrival of a frame in vision until its result leaves; in an earlier measurement on the real camera, a frame arrived about 22 ms after the kernel's timestamp.
+
+| Looks per second | Boxes, one person: median / 95 % / 99 % | Boxes, four people | Cores, one person / several |
+|---|---|---|---|
+| 10 | 13 / 14 / 14 ms | 13 / 14 / 15 ms | 0.63 / 0.95 |
+| 15 | 13 / 14 / 14 ms | 13 / 14 / 15 ms | 0.70 / 1.17 |
+| 30 | 12 / 14 / 14 ms | 12 / 13 / 14 ms | 0.88 / 1.73 |
+
+On top comes the wait for the next look: 50, 33 or 17 ms on average.
+
+**One hour** at 30 looks per second, a busy five-minute clip in a loop: no dropped frame, no gap in the recording, 3540 of 3540 timestamps right, boxes 12 / 13 / 14 ms from beginning to end, 1.74 cores. The memory of the test tool grew from 293 to 314 MB; it collects results all the while. The live server stayed at 284 to 285 MB over two hours.
+
+### How often to look
+
+Full runs on the tuning part, 121 min for each rate:
+
+| | 10/s | 15/s | 30/s |
+|---|---|---|---|
+| MEVA, found | 97.8 % | 97.3 % | 98.2 % |
+| Split | 17.0 % | 24.4 % | 27.4 % |
+| Logged twice | 7.8 % | 10.6 % | 12.3 % |
+| Merged | 19.2 % | 22.0 % | 23.2 % |
+| Direction wrong | 8 of 205 | 4 of 204 | 3 of 206 |
+
+ChokePoint had no wrong name and no named stranger at any rate. The default stays at 10: the log is cleanest there. Why more looks split more tracks is not known yet.
 
 ### Not measured yet
 
-- Latency, dropped frames and memory over an hour, on a machine doing nothing else.
-- MEVA and ChokePoint in full at 10 looks per second with the current code.
+- CAVIAR with the code that shows names sooner.
 - The disturbed copies in the manifest (noise, darkness, blur, shake, frame loss) with the current code.
 - Masks, hats and East Asian faces in video, and the real door camera.
