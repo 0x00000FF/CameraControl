@@ -1,14 +1,16 @@
 //! Timestamp and camera name burned into NV12. The timestamp is evidence, so
 //! anything that cannot be drawn in full is an error.
 use anyhow::{Context, Result, anyhow, ensure};
+use tracing::warn;
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use std::{collections::HashMap, fmt::Write};
 
-/// NanumSquareRound Bold, SIL OFL 1.1 (assets/NanumSquareRound-OFL.txt).
-/// Covers Latin and Hangul, since camera names may be Korean.
-const FONT: &[u8] = include_bytes!("../assets/NanumSquareRoundB.ttf");
+/// Noto Sans Mono CJK KR Bold, SIL OFL 1.1 (assets/NotoSansMonoCJK-OFL.txt),
+/// cut down to Latin, all Hangul syllables, kana and the common kanji.
+const FONT: &[u8] = include_bytes!("../assets/NotoSansMonoCJKkr-Bold-subset.otf");
 const WHITE: u16 = 235;
+const MIN_PX: f32 = 12.0;
 
 struct Glyph {
     width: usize,
@@ -30,49 +32,59 @@ pub struct Overlay {
 }
 
 impl Overlay {
-    /// Fails if the camera name cannot be drawn or the line cannot fit.
+    /// Fails only if the picture is too small for a timestamp. A name that is
+    /// too long is shortened; characters without a glyph become boxes.
     pub fn new(name: &str, tz: Tz, width: u32, height: u32) -> Result<Self> {
         let font = fontdue::Font::from_bytes(FONT, fontdue::FontSettings::default()).map_err(|e| anyhow!("overlay font: {e}"))?;
-        for c in name.chars() {
-            ensure!(font.lookup_glyph_index(c) != 0, "camera.name has {c:?}, which the overlay font cannot draw");
+        for c in name.chars().filter(|&c| font.lookup_glyph_index(c) == 0) {
+            warn!("the overlay font has no glyph for {c:?} in the camera name, showing a box");
         }
-        // The usual size, reduced if the widest line would not fit.
-        let widest = format!("0000-00-00 00:00:00.000 WWWWW  {name}  #0000000000");
-        let mut px = (height as f32 / 38.0).max(14.0);
+        let mut name = name.to_owned();
+        let mut px = (height as f32 / 38.0).max(16.0);
         loop {
-            let o = Self::at_size(&font, name, tz, px);
+            let o = Self::at_size(&font, &name, tz, px);
+            let widest = format!("0000-00-00 00:00:00.000 WWWWW  {name}  #0000000000");
             if o.box_width(&widest)? <= width as usize && o.box_height() <= height as usize {
                 return Ok(o);
             }
-            px -= 1.0;
-            ensure!(px >= 10.0, "a {width}x{height} picture is too small for the timestamp; shorten camera.name or raise the resolution");
+            if px > MIN_PX {
+                px = (px - 1.0).max(MIN_PX);
+                continue;
+            }
+            ensure!(name.pop().is_some(), "a {width}x{height} picture is too small for the timestamp");
+            if name.pop().is_some() {
+                name.push('…');
+            }
+            warn!("camera name is too long for the picture, shortened to {name:?}");
         }
     }
 
+    /// Digits, Latin letters and punctuation take one cell, CJK two.
     fn at_size(font: &fontdue::Font, name: &str, tz: Tz, px: f32) -> Self {
-        let ascent = font.horizontal_line_metrics(px).map_or(px * 0.8, |m| m.ascent);
-        let digit = ('0'..='9').map(|c| font.metrics(c, px).advance_width.ceil() as usize).max().unwrap_or(0);
+        let cell = (px / 2.0).ceil() as usize;
+        let baseline = px * 0.92;
         // ASCII covers the date, the number and every zone abbreviation.
         let glyphs = (' '..='~')
             .chain(name.chars())
             .map(|c| {
+                if font.lookup_glyph_index(c) == 0 {
+                    return (c, replacement_box(cell, px));
+                }
                 let (m, coverage) = font.rasterize(c, px);
-                let natural = m.advance_width.ceil() as usize;
-                // Fixed-width digits keep the text from jittering.
-                let advance = if c.is_ascii_digit() { digit } else { natural };
+                let advance = if m.advance_width > px * 0.75 { 2 * cell } else { cell };
                 let glyph = Glyph {
                     width: m.width,
                     height: m.height,
-                    left: m.xmin + (advance - natural) as i32 / 2,
-                    top: (ascent - m.ymin as f32 - m.height as f32).round() as i32,
+                    left: m.xmin + (advance as f32 - m.advance_width) as i32 / 2,
+                    top: (baseline - m.ymin as f32 - m.height as f32).round() as i32,
                     advance,
                     coverage,
                 };
                 (c, glyph)
             })
             .collect();
-        let line_height = (px * 1.2).ceil() as usize;
-        Self { glyphs, tz, name: name.to_owned(), text: String::new(), line_height, pad: (px * 0.3) as usize }
+        let line_height = (px * 1.15).ceil() as usize;
+        Self { glyphs, tz, name: name.to_owned(), text: String::new(), line_height, pad: (px * 0.25) as usize }
     }
 
     fn box_width(&self, text: &str) -> Result<usize> {
@@ -132,6 +144,15 @@ impl Overlay {
     }
 }
 
+/// An outlined square two cells wide, for characters the font lacks.
+fn replacement_box(cell: usize, px: f32) -> Glyph {
+    let side = 2 * cell - 4;
+    let edge = (px / 12.0).ceil() as usize;
+    let inside = edge..side - edge;
+    let coverage = (0..side * side).map(|i| if inside.contains(&(i % side)) && inside.contains(&(i / side)) { 0 } else { 255 }).collect();
+    Glyph { width: side, height: side, left: 2, top: (px * 0.95) as i32 - side as i32, advance: 2 * cell, coverage }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,16 +174,36 @@ mod tests {
     }
 
     #[test]
-    fn refuses_what_it_cannot_draw() {
-        assert!(Overlay::new("CAM \u{1F6AA}", chrono_tz::UTC, 1280, 720).is_err());
-        assert!(Overlay::new("CAM", chrono_tz::UTC, 64, 48).is_err());
-        let mut o = Overlay::new("CAM", chrono_tz::UTC, 1280, 720).unwrap();
-        assert!(o.draw(&mut vec![0; 320 * 240 * 3 / 2], 320, 240, Utc::now(), 1).is_err());
+    fn covers_korean_and_japanese() {
+        let font = fontdue::Font::from_bytes(FONT, fontdue::FontSettings::default()).unwrap();
+        let samples = "뷁정문현관玄関入口出口駐車場カメラひらがなー々・（１）";
+        for c in ('가'..='힣').chain('ぁ'..='ん').chain('ァ'..='ヶ').chain(' '..='~').chain(samples.chars()) {
+            assert_ne!(font.lookup_glyph_index(c), 0, "{c}");
+        }
     }
 
     #[test]
-    fn long_names_shrink_to_fit() {
-        let mut o = Overlay::new(&"정문 카메라 ".repeat(8), chrono_tz::UTC, 1280, 720).unwrap();
-        o.draw(&mut vec![0; 1280 * 720 * 3 / 2], 1280, 720, Utc::now(), 4_000_000_000).unwrap();
+    fn unknown_characters_become_boxes() {
+        let mut o = Overlay::new("CAM \u{1F6AA}\n", chrono_tz::UTC, 1280, 720).unwrap();
+        let door = &o.glyphs[&'\u{1F6AA}'];
+        assert_eq!(door.advance, 2 * o.glyphs[&'0'].advance);
+        assert!(door.coverage.contains(&255) && door.coverage.contains(&0));
+        o.draw(&mut vec![0; 1280 * 720 * 3 / 2], 1280, 720, Utc::now(), 1).unwrap();
+    }
+
+    #[test]
+    fn long_names_shrink_then_shorten() {
+        for name in ["정문 카메라 ".repeat(5), "玄関".repeat(100)] {
+            let mut o = Overlay::new(&name, chrono_tz::UTC, 1280, 720).unwrap();
+            assert!(o.name == name || o.name.ends_with('…'));
+            o.draw(&mut vec![0; 1280 * 720 * 3 / 2], 1280, 720, Utc::now(), 4_000_000_000).unwrap();
+        }
+    }
+
+    #[test]
+    fn refuses_a_picture_without_room() {
+        assert!(Overlay::new("CAM", chrono_tz::UTC, 64, 48).is_err());
+        let mut o = Overlay::new("CAM", chrono_tz::UTC, 1280, 720).unwrap();
+        assert!(o.draw(&mut vec![0; 320 * 240 * 3 / 2], 320, 240, Utc::now(), 1).is_err());
     }
 }
