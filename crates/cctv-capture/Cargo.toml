@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Video files in place of the camera, for tests and crates/cctv-bench only.
+replay = []
+
 [dependencies]
 cctv-core.workspace = true
 anyhow.workspace = true

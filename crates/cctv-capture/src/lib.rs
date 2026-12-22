@@ -13,6 +13,8 @@ mod motion;
 mod mp4;
 mod overlay;
 mod recorder;
+#[cfg(feature = "replay")]
+pub mod replay;
 mod v4l2;
 
 pub use device::{CameraControl, CameraFormat, CameraInfo, ControlKind, MenuItem, controls, list_cameras, set_controls};
@@ -76,13 +78,24 @@ impl CaptureHandle {
 /// both are retried and reported in `stats`. A size or rate that the camera
 /// does not have, or an unusable storage directory, is.
 pub fn start(cfg: &Config, segments: mpsc::Sender<SegmentClosed>, cancel: CancellationToken) -> Result<CaptureHandle> {
+    device::check_mode(&cfg.camera)?;
+    start_with(cfg, Source::Camera, segments, cancel)
+}
+
+/// Where frames come from. Everything after the decoded frame is shared.
+enum Source {
+    Camera,
+    #[cfg(feature = "replay")]
+    Replay(Box<replay::Player>),
+}
+
+fn start_with(cfg: &Config, source: Source, segments: mpsc::Sender<SegmentClosed>, cancel: CancellationToken) -> Result<CaptureHandle> {
     let root = cfg.storage.recordings_dir();
     // Not created: if it is missing, its disk is probably not mounted.
     ensure!(cfg.storage.data_dir.is_dir(), "storage directory {} does not exist", cfg.storage.data_dir.display());
     std::fs::create_dir_all(&root).with_context(|| format!("creating {}", root.display()))?;
     // Checked here so that a name that cannot be drawn is reported at once.
     let (width, height) = (cfg.camera.width, cfg.camera.height);
-    device::check_mode(&cfg.camera)?;
     let overlay = overlay::Overlay::new(&cfg.camera.name, cfg.camera.timezone, width, height)?;
 
     let shared = Arc::new(Shared::default());
@@ -100,6 +113,7 @@ pub fn start(cfg: &Config, segments: mpsc::Sender<SegmentClosed>, cancel: Cancel
     let encoder = Encoder::new(cfg, shared.clone(), init_tx, chunks.clone(), rec_tx);
     let capture = Capture {
         cfg: cfg.clone(),
+        source,
         shared,
         cancel: cancel.clone(),
         frames: frames_tx,
@@ -150,6 +164,7 @@ impl Pool {
 
 struct Capture {
     cfg: Config,
+    source: Source,
     shared: Arc<Shared>,
     cancel: CancellationToken,
     frames: watch::Sender<Option<Arc<Frame>>>,
@@ -196,8 +211,16 @@ impl Capture {
         }
     }
 
-    /// One camera session. `Ok` only when cancelled.
     fn stream(&mut self) -> Result<()> {
+        match self.source {
+            Source::Camera => self.stream_camera(),
+            #[cfg(feature = "replay")]
+            Source::Replay(_) => self.stream_replay(),
+        }
+    }
+
+    /// One camera session. `Ok` only when cancelled.
+    fn stream_camera(&mut self) -> Result<()> {
         let c = &self.cfg.camera;
         let mut cam = v4l2::Camera::open(&c.device, c.width, c.height, c.fps)?;
         info!(card = %cam.card, width = cam.width, height = cam.height, fps = c.fps, "camera opened");
@@ -243,9 +266,14 @@ impl Capture {
     }
 
     fn process(&mut self, info: &v4l2::FrameInfo, jpeg: &[u8]) -> Result<()> {
-        anyhow::ensure!(!info.damaged, "damaged in transfer");
+        ensure!(!info.damaged, "damaged in transfer");
         let mono_us = info.monotonic_us.unwrap_or_else(clock::monotonic_us);
-        let offset = clock::wall_offset_us();
+        self.publish(mono_us, clock::wall_offset_us(), |decoder, nv12| decoder.decode(jpeg, nv12))
+    }
+
+    /// Everything that happens to a frame from its decoded picture on.
+    /// `offset` is wall minus monotonic time.
+    fn publish(&mut self, mono_us: i64, offset: i64, decode: impl FnOnce(&mut jpeg::Decoder, &mut Vec<u8>) -> Result<(u32, u32)>) -> Result<()> {
         if let Some(step) = self.clock_offset.map(|old| offset - old)
             && step.abs() > 1000
         {
@@ -257,7 +285,7 @@ impl Capture {
 
         let mut shared = self.pool.take();
         let frame = Arc::get_mut(&mut shared).context("frame buffer still in use")?;
-        let (width, height) = self.decoder.decode(jpeg, &mut frame.nv12)?;
+        let (width, height) = decode(&mut self.decoder, &mut frame.nv12)?;
         (frame.seq, frame.captured_at, frame.width, frame.height) = (self.seq, captured_at, width, height);
 
         // Before drawing, so the changing digits are never seen as motion.
@@ -274,12 +302,20 @@ impl Capture {
         self.overlay.draw(&mut frame.nv12, width, height, captured_at, self.seq).context("drawing timestamp")?;
 
         let active = motion.active;
+        let state = MotionState { active, score: motion.score, regions: motion.regions };
+        #[cfg(feature = "replay")]
+        let paced = self.hand_to_replay(&shared, &state);
         // Every frame while something moves, twice a second otherwise.
         if active || self.motion_out.borrow().active || self.idle_motion_at.elapsed() > Duration::from_millis(500) {
             self.idle_motion_at = Instant::now();
-            self.motion_out.send_replace(MotionState { active, score: motion.score, regions: motion.regions });
+            self.motion_out.send_replace(state);
         }
-        match self.encoder.try_send(Input { frame: shared.clone(), mono_us, motion: active }) {
+        let input = Input { frame: shared.clone(), mono_us, motion: active };
+        #[cfg(feature = "replay")]
+        let sent = if paced { self.encoder.try_send(input) } else { self.encoder.send(input).map_err(|e| TrySendError::Disconnected(e.0)) };
+        #[cfg(not(feature = "replay"))]
+        let sent = self.encoder.try_send(input);
+        match sent {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => {
                 self.shared.dropped.fetch_add(1, Relaxed);
