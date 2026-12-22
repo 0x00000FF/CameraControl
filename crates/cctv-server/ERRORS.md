@@ -107,6 +107,7 @@ Every `error`, `error.fields.*` and `reason` is `{code, params, message}`. A cod
 | `database_unusable` | - | `detail` | The database cannot be used: {detail} |
 | `storage_missing` | - | `path` | The storage directory {path} is not available; nothing is recorded. |
 | `storage_failed` | - | `path`, `detail` | The storage directory {path} cannot be used; nothing is recorded: {detail} |
+| `storage_full` | - | `path`, `free_bytes`, `resume_at_bytes` | The disk holding {path} is full: {free_bytes} bytes are free. Nothing is recorded until there are {resume_at_bytes}. |
 | `capture_failed` | - | `detail` | Capture does not start: {detail} |
 | `stamp_missing` | - |  | The service has not delivered a proof yet. |
 

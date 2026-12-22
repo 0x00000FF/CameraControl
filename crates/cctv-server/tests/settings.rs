@@ -187,3 +187,55 @@ async fn provisioning_beside_a_running_server() {
     let b = json!({"setup_token": t, "username": "eve", "password": PASSWORD});
     assert_eq!(code(&r.client().post("/api/setup", b).await.1), "already_set_up");
 }
+
+#[tokio::test]
+async fn a_full_disk_stops_recording_until_there_is_room() {
+    let (r, c) = rig().await;
+    let storage = async || c.get("/api/status").await.1["storage"].clone();
+    let now = chrono::Utc::now();
+    let old = footage(&r, now - chrono::Duration::hours(10), 60);
+    r.app.store.index_segment(&old).await.unwrap();
+    let level = async |bytes: u64| {
+        r.app.store.pretend_free(Some(bytes));
+        // The supervisor looks every two seconds, the status keeps for 1.5.
+        tokio::time::sleep(std::time::Duration::from_millis(4500)).await;
+    };
+    level(900_000_000).await;
+    let s = storage().await;
+    let (cleanup, stop) = (s["cleanup_below_bytes"].as_u64().unwrap(), s["stop_below_bytes"].as_u64().unwrap());
+    assert_eq!((cleanup, stop, &s["free_bytes"]), (1_000_000_000, 250_000_000, &json!(900_000_000)));
+    assert_eq!((&s["retention_paused"], &s["recording_stops_at"], &s["error"]), (&json!(false), &Value::Null, &Value::Null));
+
+    r.settings(|s| s.recording.mode = cctv_core::config::RecordingMode::Continuous).await;
+    r.film().await;
+    let (st, _) = c.post("/api/retention/pause", json!({})).await;
+    assert_eq!(st, 200);
+    level(400_000_000).await;
+    let s = storage().await;
+    assert_eq!((&s["retention_paused"], &s["error"]), (&json!(true), &Value::Null));
+    let at: chrono::DateTime<chrono::Utc> = s["recording_stops_at"].as_str().unwrap().parse().unwrap();
+    assert!(at > now, "{at}");
+    r.until("something is being recorded", async || r.app.hub.stats.borrow().recording).await;
+
+    level(stop - 1).await;
+    let (_, v) = c.get("/api/status").await;
+    assert_eq!((&v["capture"]["online"], &v["capture"]["recording"]), (&json!(false), &json!(false)));
+    let e = &v["storage"]["error"];
+    assert_eq!((&e["code"], &e["params"]["free_bytes"]), (&json!("storage_full"), &json!(stop - 1)), "{v}");
+    assert_eq!(v["storage"]["recording_stops_at"], Value::Null);
+    // The open file was finished and is indexed.
+    let since = now - chrono::Duration::minutes(5);
+    let done = async || r.app.store.recordings(since, chrono::Utc::now()).await.unwrap().len();
+    r.until("the last file is indexed", async || done().await > 0).await;
+    let files = done().await;
+
+    // A little room is not enough.
+    level(stop + 1).await;
+    let (_, v) = c.get("/api/status").await;
+    assert_eq!((&v["capture"]["online"], &v["storage"]["error"]["code"]), (&json!(false), &json!("storage_full")));
+    assert_eq!(done().await, files);
+
+    level(stop * 2).await;
+    r.until("recording goes on by itself", async || r.app.hub.stats.borrow().recording).await;
+    assert_eq!(storage().await["error"], Value::Null);
+}

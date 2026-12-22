@@ -141,6 +141,7 @@ codes! {
     // Inside other responses.
     STORAGE_MISSING 0 "storage_missing" ["path"] "The storage directory {path} is not available; nothing is recorded.";
     STORAGE_FAILED 0 "storage_failed" ["path", "detail"] "The storage directory {path} cannot be used; nothing is recorded: {detail}";
+    STORAGE_FULL 0 "storage_full" ["path", "free_bytes", "resume_at_bytes"] "The disk holding {path} is full: {free_bytes} bytes are free. Nothing is recorded until there are {resume_at_bytes}.";
     CAPTURE_FAILED 0 "capture_failed" ["detail"] "Capture does not start: {detail}";
     STAMP_MISSING 0 "stamp_missing" [] "The service has not delivered a proof yet.";
 }

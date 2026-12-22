@@ -1,7 +1,8 @@
 use super::view;
 use crate::{App, auth::User, error::ApiResult, util::{Params, rfc3339, tidy}};
 use axum::{Json, extract::State};
-use cctv_store::{Disk, RecordingStats, Today};
+use cctv_core::config::RecordingMode;
+use cctv_store::{RecordingStats, Space, Today};
 use chrono::{DateTime, NaiveTime, TimeZone, Utc};
 use chrono_tz::Tz;
 use serde_json::{Value, json};
@@ -14,7 +15,10 @@ use std::{
 #[derive(Clone, Default)]
 struct Slow {
     at: Option<Instant>,
-    disk: Option<Disk>,
+    space: Option<Space>,
+    paused: bool,
+    /// Bytes per second.
+    rate: Option<f64>,
     recordings: RecordingStats,
     today: Today,
     /// Start of the file being written.
@@ -39,9 +43,21 @@ async fn slow(app: &App) -> Slow {
         return s;
     }
     let since = midnight(Utc::now(), app.timezone());
-    let all = async { tokio::join!(app.store.disk(), app.store.recording_stats(), app.store.today(since), app.store.open_recording()) };
-    if let Ok((disk, recordings, today, open)) = tokio::time::timeout(Duration::from_secs(3), all).await {
-        s.disk = disk.ok();
+    let st = &app.store;
+    let all = async {
+        tokio::join!(
+            st.space(),
+            st.recording_stats(),
+            st.today(since),
+            st.open_recording(),
+            st.hold(),
+            st.recording_rate(Utc::now())
+        )
+    };
+    if let Ok((space, recordings, today, open, hold, rate)) = tokio::time::timeout(Duration::from_secs(3), all).await {
+        s.space = space.ok();
+        s.paused = hold.map_or(s.paused, |h| h.is_some());
+        s.rate = rate.unwrap_or(s.rate);
         s.recordings = recordings.unwrap_or(s.recordings);
         s.today = today.unwrap_or(s.today);
         s.open_since = open.ok().flatten();
@@ -49,6 +65,17 @@ async fn slow(app: &App) -> Slow {
     s.at = Some(Instant::now());
     *get() = s.clone();
     s
+}
+
+/// When the disk will be full. Never while old footage makes room for new.
+fn stops_at(now: DateTime<Utc>, slow: &Slow, mode: RecordingMode, bitrate_kbps: u32) -> Option<DateTime<Utc>> {
+    let s = slow.space.filter(|_| slow.paused)?;
+    // Without a past, continuous recording can be told from its settings.
+    let configured = (mode == RecordingMode::Continuous).then(|| f64::from(bitrate_kbps) * 125.0);
+    let rate = slow.rate.or(configured).filter(|r| *r > 0.0)?;
+    let seconds = s.free.saturating_sub(s.stop_below) as f64 / rate;
+    // Beyond ten years it says nothing.
+    (seconds < 10.0 * 365.0 * 86400.0).then(|| now + chrono::Duration::seconds(seconds as i64))
 }
 
 pub fn missing(s: &cctv_core::config::Settings) -> Vec<&'static str> {
@@ -70,6 +97,12 @@ pub async fn status(app: &App) -> Value {
     let open = slow.open_since.filter(|_| capture["recording"] == true);
     recording["current_started_at"] = json!(open.map(rfc3339));
     let backup = app.backups.get();
+    let error = app.supervisor.storage_error();
+    let stops = if error.is_some() || s.camera.device.is_none() {
+        None
+    } else {
+        stops_at(Utc::now(), &slow, s.recording.mode, s.video.bitrate_kbps)
+    };
     capture["error"] = json!(app.supervisor.capture_error());
     tidy(json!({
         "capture": capture,
@@ -81,12 +114,18 @@ pub async fn status(app: &App) -> Value {
             "avg_ms": app.hub.vision_ms(),
         },
         "storage": {
-            "total_bytes": slow.disk.as_ref().map_or(0, |d| d.total),
-            "free_bytes": slow.disk.as_ref().map_or(0, |d| d.free),
+            "total_bytes": slow.space.map_or(0, |d| d.total),
+            "free_bytes": slow.space.map_or(0, |d| d.free),
+            // Below this the oldest footage is deleted, unless paused.
+            "cleanup_below_bytes": slow.space.map_or(0, |d| d.cleanup_below),
+            // Below this recording stops.
+            "stop_below_bytes": slow.space.map_or(0, |d| d.stop_below),
+            "retention_paused": slow.paused,
+            "recording_stops_at": stops.map(rfc3339),
             "recordings_bytes": slow.recordings.bytes,
             "oldest_at": slow.recordings.oldest_at.map(rfc3339),
             "retention_days": s.storage.retention_days,
-            "error": app.supervisor.storage_error(),
+            "error": error,
             // Interrupted recordings that could not be repaired.
             "broken_files": app.store.broken_files(),
         },
@@ -141,6 +180,23 @@ pub async fn audit(State(app): State<App>, _: User, q: Params) -> ApiResult<Json
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn end_of_recording() {
+        let now: DateTime<Utc> = "2026-12-22T00:00:00Z".parse().unwrap();
+        let space = Space { total: 9_000_000, free: 1_500_000, cleanup_below: 2_000_000, stop_below: 500_000, resume_at: 1_000_000 };
+        let mut s = Slow { space: Some(space), paused: true, rate: Some(1000.0), ..Default::default() };
+        let at = |s: &Slow, m| stops_at(now, s, m, 8).map(|t| (t - now).num_seconds());
+        use RecordingMode::{Continuous, Motion};
+        assert_eq!(at(&s, Motion), Some(1000));
+        s.rate = None;
+        assert_eq!((at(&s, Motion), at(&s, Continuous)), (None, Some(1000)));
+        s.rate = Some(0.001);
+        assert_eq!(at(&s, Motion), None);
+        s.rate = Some(1000.0);
+        s.paused = false;
+        assert_eq!(at(&s, Motion), None);
+    }
 
     #[test]
     fn midnights() {

@@ -163,10 +163,13 @@ impl Running {
         };
         let storage = check_storage(app, &cfg.storage.data_dir, self.capture.is_some()).await;
         if storage.is_some() && self.capture.is_some() {
-            tracing::error!("recording stops: the storage directory is not available");
+            tracing::error!("recording stops: {}", storage.as_ref().map_or("", |p| &p.message));
             self.stop_capture(app).await;
         }
         let usable = storage.is_none();
+        if usable && sup.storage_error().is_some() {
+            tracing::info!("the storage directory can be used again");
+        }
         set(&sup.storage_error, storage);
         let due = |t: Option<Instant>| t.is_none_or(|t| Instant::now() >= t);
         if usable && self.capture.is_none() && due(self.capture_retry) {
@@ -291,10 +294,10 @@ async fn check_storage(app: &App, dir: &Path, recording: bool) -> Option<Problem
     let state = match app.store.storage_state().await {
         // Not taken into use yet: at start, or the disk was away then.
         Ok(StorageState::Unset | StorageState::Missing(_)) => match app.store.use_directory(dir).await {
-            Ok(()) => return None,
+            Ok(()) => return check_space(app, dir).await,
             Err(e) => Err(e),
         },
-        Ok(StorageState::Ready) => return None,
+        Ok(StorageState::Ready) => return check_space(app, dir).await,
         Err(e) => Err(e),
     };
     match state {
@@ -310,6 +313,25 @@ async fn check_storage(app: &App, dir: &Path, recording: bool) -> Option<Problem
         }
         Ok(()) => None,
     }
+}
+
+/// Stops recording while a file can still be finished, and lets it go on only
+/// with some room, not to start and stop all the time.
+async fn check_space(app: &App, dir: &Path) -> Option<Problem> {
+    let s = match app.store.space().await {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::warn!("free space unknown: {e:#}");
+            return None;
+        }
+    };
+    let was_full = app.supervisor.storage_error().is_some_and(|p| p.code == codes::STORAGE_FULL.code);
+    (s.free < if was_full { s.resume_at } else { s.stop_below }).then(|| {
+        Problem::new(codes::STORAGE_FULL)
+            .with("path", dir.display().to_string())
+            .with("free_bytes", s.free)
+            .with("resume_at_bytes", s.resume_at)
+    })
 }
 
 /// Finishes the open recording and lets go of everything.
