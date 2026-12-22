@@ -132,15 +132,15 @@ impl Bgr {
         out
     }
 
-    /// Planar float tensor of `side` squared, image at the top left.
-    pub fn to_tensor(&self, side: usize, pad: f32, rgb: bool) -> Vec<f32> {
-        let plane = side * side;
+    /// Planar float tensor of `w` by `h`, image at the top left.
+    pub fn to_tensor(&self, (w, h): (usize, usize), pad: f32, rgb: bool) -> Vec<f32> {
+        let plane = w * h;
         let mut out = vec![pad; plane * 3];
         for c in 0..3 {
             let src_c = if rgb { 2 - c } else { c };
-            for y in 0..self.h.min(side) {
+            for y in 0..self.h.min(h) {
                 let row = &self.data[y * self.w * 3..(y + 1) * self.w * 3];
-                let dst = &mut out[c * plane + y * side..][..self.w.min(side)];
+                let dst = &mut out[c * plane + y * w..][..self.w.min(w)];
                 for (d, s) in dst.iter_mut().zip(row.as_chunks::<3>().0.iter()) {
                     *d = f32::from(s[src_c]);
                 }
@@ -336,10 +336,10 @@ mod tests {
             data: vec![1, 2, 3],
         };
         assert_eq!(
-            img.to_tensor(2, 9.0, false),
+            img.to_tensor((2, 2), 9.0, false),
             [1., 9., 9., 9., 2., 9., 9., 9., 3., 9., 9., 9.]
         );
-        assert_eq!(img.to_tensor(1, 9.0, true), [3., 2., 1.]);
+        assert_eq!(img.to_tensor((1, 1), 9.0, true), [3., 2., 1.]);
     }
 
     #[test]

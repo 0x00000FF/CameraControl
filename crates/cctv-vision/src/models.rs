@@ -18,11 +18,16 @@ use crate::{
     image::{Bgr, frame_resized},
 };
 
-const PERSON_FILE: &str = "yolox_tiny.onnx";
+/// Person models with their width and height, best first; the first one present
+/// is used. Cameras are wide, so a square is padding for almost half its area.
+const PERSON_FILES: [(&str, (usize, usize)); 3] = [
+    ("yolox_tiny_512x320_int8.onnx", (512, 320)),
+    ("yolox_tiny_512x320.onnx", (512, 320)),
+    ("yolox_tiny.onnx", (416, 416)),
+];
 const FACE_FILE: &str = "face_detection_yunet_2023mar.onnx";
 const EMBED_FILE: &str = "face_recognition_sface_2021dec.onnx";
 
-const PERSON_SIDE: usize = 416;
 /// The published YuNet file has a fixed input size.
 pub const FACE_SIDE: usize = 640;
 
@@ -52,7 +57,7 @@ impl Model {
 
     fn run<R>(
         &self,
-        side: usize,
+        (width, height): (usize, usize),
         input: &[f32],
         read: impl FnOnce(&SessionOutputs) -> Result<R>,
     ) -> Result<R> {
@@ -63,7 +68,7 @@ impl Model {
         };
         let result = (|| {
             let tensor =
-                TensorRef::from_array_view(([1usize, 3, side, side], input)).map_err(ort_err)?;
+                TensorRef::from_array_view(([1usize, 3, height, width], input)).map_err(ort_err)?;
             let outputs = session.run(ort::inputs![tensor]).map_err(ort_err)?;
             read(&outputs)
         })()
@@ -133,8 +138,14 @@ fn output<'a>(outputs: &'a SessionOutputs, name: &str, len: usize) -> Result<&'a
     Ok(data)
 }
 
+fn person_file(dir: &Path) -> (&'static str, (usize, usize)) {
+    let present = PERSON_FILES.iter().find(|(f, _)| dir.join(f).is_file());
+    *present.unwrap_or(&PERSON_FILES[0])
+}
+
 pub struct Models {
     person: Model,
+    person_size: (usize, usize),
     face: Model,
     embed: Model,
 }
@@ -142,8 +153,17 @@ pub struct Models {
 impl Models {
     pub fn open(dir: &Path, threads: usize) -> Result<Self> {
         let threads = threads.max(1);
+        let (file, person_size) = person_file(dir);
+        if file != PERSON_FILES[0].0 {
+            tracing::warn!(
+                "{} not found in {}, using {file}; run scripts/fetch-models.sh",
+                PERSON_FILES[0].0,
+                dir.display()
+            );
+        }
         Ok(Self {
-            person: Model::open(dir, PERSON_FILE, threads)?,
+            person: Model::open(dir, file, threads)?,
+            person_size,
             face: Model::open(dir, FACE_FILE, threads)?,
             embed: Model::open(dir, EMBED_FILE, threads)?,
         })
@@ -152,14 +172,15 @@ impl Models {
     /// People in the whole frame, in frame pixels.
     pub fn persons(&self, frame: &Frame) -> Result<Vec<(Rect, f32)>> {
         let (fw, fh) = (frame.width as f32, frame.height as f32);
-        let scale = (PERSON_SIDE as f32 / fw).min(PERSON_SIDE as f32 / fh);
+        let (pw, ph) = self.person_size;
+        let scale = (pw as f32 / fw).min(ph as f32 / fh);
         let small = frame_resized(frame, (fw * scale) as usize, (fh * scale) as usize);
-        let input = small.to_tensor(PERSON_SIDE, 114.0, false);
-        let cells: usize = [8, 16, 32].iter().map(|s| (PERSON_SIDE / s).pow(2)).sum();
-        let found = self.person.run(PERSON_SIDE, &input, |out| {
+        let input = small.to_tensor(self.person_size, 114.0, false);
+        let cells: usize = [8, 16, 32].iter().map(|s| (pw / s) * (ph / s)).sum();
+        let found = self.person.run(self.person_size, &input, |out| {
             Ok(decode_persons(
                 output(out, "output", cells * 85)?,
-                PERSON_SIDE,
+                self.person_size,
             ))
         })?;
         Ok(found
@@ -181,8 +202,8 @@ impl Models {
             img.w,
             img.h
         );
-        let input = img.to_tensor(FACE_SIDE, 0.0, false);
-        self.face.run(FACE_SIDE, &input, |out| {
+        let input = img.to_tensor((FACE_SIDE, FACE_SIDE), 0.0, false);
+        self.face.run((FACE_SIDE, FACE_SIDE), &input, |out| {
             let mut faces = Vec::new();
             for stride in [8, 16, 32] {
                 let n = (FACE_SIDE / stride).pow(2);
@@ -207,8 +228,8 @@ impl Models {
             aligned.w == ALIGNED && aligned.h == ALIGNED,
             "face is not aligned"
         );
-        let input = aligned.to_tensor(ALIGNED, 0.0, true);
-        let raw = self.embed.run(ALIGNED, &input, |out| {
+        let input = aligned.to_tensor((ALIGNED, ALIGNED), 0.0, true);
+        let raw = self.embed.run((ALIGNED, ALIGNED), &input, |out| {
             let mut e = [0f32; EMBEDDING_DIM];
             e.copy_from_slice(output(out, "fc1", EMBEDDING_DIM)?);
             Ok(e)
@@ -218,13 +239,13 @@ impl Models {
 }
 
 /// YOLOX without in-graph decoding: centre offsets and log sizes per cell.
-fn decode_persons(out: &[f32], side: usize) -> Vec<(Rect, f32)> {
+fn decode_persons(out: &[f32], (width, height): (usize, usize)) -> Vec<(Rect, f32)> {
     let mut rows = out.as_chunks::<85>().0.iter();
     let mut found = Vec::new();
     for stride in [8usize, 16, 32] {
-        let n = side / stride;
+        let n = width / stride;
         let s = stride as f32;
-        for (i, p) in rows.by_ref().take(n * n).enumerate() {
+        for (i, p) in rows.by_ref().take(n * (height / stride)).enumerate() {
             let score = p[4] * p[5];
             if score < PERSON_MIN_SCORE {
                 continue;
@@ -280,7 +301,7 @@ mod tests {
         // Second row, third column of the stride 16 grid.
         let i = 64 + 4 + 2;
         out[i * 85..][..6].copy_from_slice(&[0.5, 0.5, 0.0, 2f32.ln(), 0.9, 0.9]);
-        let got = decode_persons(&out, side);
+        let got = decode_persons(&out, (side, side));
         assert_eq!(got.len(), 1);
         let (r, s) = got[0];
         assert!((s - 0.81).abs() < 1e-5);
@@ -315,17 +336,32 @@ mod tests {
     fn model_is_reloaded_after_a_failure() {
         let dir = std::env::var("CCTV_MODELS").expect("CCTV_MODELS");
         let m = Model::open(Path::new(&dir), EMBED_FILE, 1).unwrap();
-        let bad = m.run(64, &[0.0; 3 * 64 * 64], |_| Ok(()));
+        let bad = m.run((64, 64), &[0.0; 3 * 64 * 64], |_| Ok(()));
         assert!(format!("{:#}", bad.unwrap_err()).contains(EMBED_FILE));
         assert!(m.session.lock().unwrap().is_none());
-        m.run(ALIGNED, &[0.0; 3 * ALIGNED * ALIGNED], |_| Ok(()))
-            .unwrap();
+        m.run(
+            (ALIGNED, ALIGNED),
+            &[0.0; 3 * ALIGNED * ALIGNED],
+            |_| Ok(()),
+        )
+        .unwrap();
         assert!(m.session.lock().unwrap().is_some());
     }
 
     #[test]
     fn missing_model_is_an_error_naming_the_file() {
         let e = Models::open(Path::new("/nonexistent"), 1).err().unwrap();
-        assert!(format!("{e:#}").contains("/nonexistent/yolox_tiny.onnx"));
+        assert!(format!("{e:#}").contains("/nonexistent/yolox_tiny_512x320_int8.onnx"));
+    }
+
+    #[test]
+    fn older_person_model_is_used_until_the_new_one_is_there() {
+        let dir = std::env::temp_dir().join(format!("cctv-models-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("yolox_tiny.onnx"), b"").unwrap();
+        assert_eq!(person_file(&dir), ("yolox_tiny.onnx", (416, 416)));
+        std::fs::write(dir.join("yolox_tiny_512x320_int8.onnx"), b"").unwrap();
+        assert_eq!(person_file(&dir).1, (512, 320));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
