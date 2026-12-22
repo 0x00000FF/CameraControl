@@ -6,7 +6,7 @@ use crate::{
     locations::Location,
     ms, trash, untrash,
 };
-use cctv_core::{Embedding, FaceSample, GalleryEntry};
+use cctv_core::{Embedding, FaceSample};
 use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgConnection, Postgres, QueryBuilder, query, query_as, query_scalar};
 use std::{collections::HashMap, sync::Arc};

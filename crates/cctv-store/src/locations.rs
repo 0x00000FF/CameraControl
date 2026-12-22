@@ -56,6 +56,8 @@ impl Store {
     pub async fn use_directory(&self, path: &Path) -> Result<()> {
         let roots = self.0.roots.clone();
         let given = path.to_owned();
+        // `provision` may have added one from another process.
+        self.load_locations().await?;
         let known = self.0.locations.load().values().find(|l| l.dir.root() == path).cloned();
         if let Some(l) = known
             && self.checked(l.clone()).await.is_err()
@@ -67,10 +69,10 @@ impl Store {
         let (dir, marker) = self
             .blocking(move |_| {
                 let real = roots.check_storage(&given).with_context(|| format!("{}", given.display()))?;
-                anyhow::ensure!(
-                    !key.canonicalize().is_ok_and(|k| k.starts_with(&real)),
-                    "the key file must not be inside the storage directory"
-                );
+                // Whoever takes the disk must not get the key with it.
+                if key.canonicalize().is_ok_and(|k| k.starts_with(&real)) {
+                    return Err(crate::PathError::System.into());
+                }
                 let dir = DataDir::new(real);
                 let marker = dir.marker()?;
                 Ok((dir, marker))
@@ -137,6 +139,11 @@ impl Store {
         .await?;
         self.0.active.store(Some(l));
         Ok(())
+    }
+
+    /// Forgets the chosen directory; nothing is written any more.
+    pub fn use_no_directory(&self) {
+        self.0.active.store(None);
     }
 
     pub async fn storage_state(&self) -> Result<StorageState> {
