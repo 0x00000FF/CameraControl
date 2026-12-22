@@ -43,6 +43,10 @@ fn recorded_answers_of_public_authorities() {
         assert!(!v.chain.is_empty() && !v.signer.is_empty() && !v.root.is_empty());
         verify(tsr, digest, None, ca).unwrap();
     }
+    // Sectigo's signature names the chain up to USERTrust, not only its own root.
+    let (_, tsr, digest, _, _) = PUBLIC[1];
+    let v = verify(tsr, digest.try_into().unwrap(), None, None).unwrap();
+    assert!(v.root.starts_with("CN=USERTrust RSA") && v.chain.len() == 3, "{}", v.root);
     // Fractions of a second survive.
     let (_, tsr, digest, _, ca) = PUBLIC[3];
     assert_eq!(verify(tsr, digest.try_into().unwrap(), None, ca).unwrap().time.timestamp_subsec_millis(), 416);

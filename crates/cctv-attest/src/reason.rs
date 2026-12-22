@@ -62,7 +62,7 @@ pub enum Reason {
     SignatureInvalid,
     #[error("the signed message digest does not match the token content")]
     ContentDigestMismatch,
-    #[error("the signed certificate identifier does not match the signer's certificate")]
+    #[error("the certificates named in the signature are not the ones of the signer")]
     CertificateIdMismatch,
     #[error("the signer's certificate is not reserved for time stamping")]
     NotTimestampingCertificate,

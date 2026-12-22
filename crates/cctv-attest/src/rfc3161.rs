@@ -12,7 +12,7 @@ use der::asn1::{Int, ObjectIdentifier, OctetString, SetOfVec};
 use der::{Any, Decode, Encode, Sequence};
 use rustls_pki_types::{CertificateDer, SignatureVerificationAlgorithm, TrustAnchor, UnixTime};
 use sha2::Digest;
-use webpki::{EndEntityCert, KeyUsage};
+use webpki::{EndEntityCert, KeyUsage, VerifiedPath};
 use x509_cert::Certificate;
 use x509_cert::ext::pkix::name::{GeneralName, GeneralNames};
 use x509_cert::ext::pkix::{ExtendedKeyUsage, KeyUsage as KeyUsageExt, SubjectKeyIdentifier};
@@ -102,6 +102,9 @@ struct SigningCertificateV2 {
     #[asn1(optional = "true")]
     policies: Option<Any>,
 }
+
+/// Hash algorithm and value.
+type CertHash = (ObjectIdentifier, Vec<u8>);
 
 /// A token that passed every check.
 #[derive(Debug)]
@@ -200,7 +203,7 @@ pub(crate) fn verify(tsr: &[u8], sha256: &[u8; 32], nonce: Option<&[u8]>, ca_pem
         .find(|(_, cert)| identifies(&signer.sid, cert))
         .ok_or(Reason::SignerCertificateMissing)?;
 
-    check_signature(signer, tst_der.as_bytes(), signer_der, &signer_cert)?;
+    let named = check_signature(signer, tst_der.as_bytes(), signer_der, &signer_cert)?;
     check_purpose(&signer_cert)?;
 
     let since_epoch = tst.gen_time.to_unix_duration();
@@ -208,7 +211,7 @@ pub(crate) fn verify(tsr: &[u8], sha256: &[u8; 32], nonce: Option<&[u8]>, ca_pem
         .ok()
         .and_then(|s| DateTime::from_timestamp(s, since_epoch.subsec_nanos()))
         .ok_or_else(|| Reason::malformed("time out of range"))?;
-    check_chain(signer_der, &signer_cert, &certs, since_epoch, time, ca_pem)
+    check_chain(signer_der, &signer_cert, &certs, &named, since_epoch, time, ca_pem)
 }
 
 fn rejected(s: &PkiStatusInfo<'_>) -> Reason {
@@ -266,7 +269,9 @@ fn digest(alg: &ObjectIdentifier, data: &[u8]) -> Result<Vec<u8>> {
 
 /// The signed attributes must name the content type, the digest of the content
 /// and the signer's certificate, and the signature must cover them.
-fn check_signature(signer: &SignerInfo, content: &[u8], cert_der: &[u8], cert: &Certificate) -> Result<()> {
+///
+/// Returns the hashes of the further certificates that the signer names.
+fn check_signature(signer: &SignerInfo, content: &[u8], cert_der: &[u8], cert: &Certificate) -> Result<Vec<CertHash>> {
     let attrs = signer.signed_attrs.as_ref().ok_or_else(|| Reason::malformed("the token has no signed attributes"))?;
     let attr = |oid: ObjectIdentifier| -> Result<Option<&Any>> {
         let mut found = attrs.iter().filter(|a| a.oid == oid);
@@ -317,27 +322,39 @@ fn check_signature(signer: &SignerInfo, content: &[u8], cert_der: &[u8], cert: &
     if v1.is_none() && v2.is_none() {
         return Err(Reason::malformed("the signed attributes do not identify the signer's certificate"));
     }
+    let mut others = Vec::new();
     if let Some(v) = v1 {
         let v: SigningCertificate = v.decode_as().map_err(Reason::malformed)?;
-        let id = v.certs.first().ok_or(Reason::CertificateIdMismatch)?;
-        let hash = sha1::Sha1::digest(cert_der);
-        if id.cert_hash.as_bytes() != &hash[..] || !names(&id.issuer_serial, cert) {
+        let (id, rest) = v.certs.split_first().ok_or(Reason::CertificateIdMismatch)?;
+        if !has_hash(cert_der, &(SHA1, id.cert_hash.as_bytes().to_vec()))? || !names(&id.issuer_serial, cert) {
             return Err(Reason::CertificateIdMismatch);
         }
+        others.extend(rest.iter().map(|id| (SHA1, id.cert_hash.as_bytes().to_vec())));
     }
     if let Some(v) = v2 {
         let v: SigningCertificateV2 = v.decode_as().map_err(Reason::malformed)?;
-        let id = v.certs.first().ok_or(Reason::CertificateIdMismatch)?;
-        // SHA-1 here would be no weaker than the older attribute.
-        let hash = match id.hash_algorithm.as_ref().map_or(SHA256, |a| a.oid) {
-            SHA1 => sha1::Sha1::digest(cert_der).to_vec(),
-            alg => digest(&alg, cert_der)?,
-        };
-        if id.cert_hash.as_bytes() != hash || !names(&id.issuer_serial, cert) {
+        let (id, rest) = v.certs.split_first().ok_or(Reason::CertificateIdMismatch)?;
+        let hash =
+            |id: &EssCertIdV2| (id.hash_algorithm.as_ref().map_or(SHA256, |a| a.oid), id.cert_hash.as_bytes().to_vec());
+        if !has_hash(cert_der, &hash(id))? || !names(&id.issuer_serial, cert) {
             return Err(Reason::CertificateIdMismatch);
         }
+        others.extend(rest.iter().map(hash));
     }
-    Ok(())
+    if others.len() > MAX_CERTIFICATES {
+        return Err(Reason::malformed("too many certificate identifiers"));
+    }
+    Ok(others)
+}
+
+/// SHA-1 appears only here, in the older attribute. It binds a certificate to
+/// a signature that is itself made with a stronger digest.
+fn has_hash(cert_der: &[u8], (alg, hash): &CertHash) -> Result<bool> {
+    Ok(*hash
+        == match *alg {
+            SHA1 => sha1::Sha1::digest(cert_der).to_vec(),
+            _ => digest(alg, cert_der)?,
+        })
 }
 
 fn names(id: &Option<IssuerSerial>, cert: &Certificate) -> bool {
@@ -396,6 +413,7 @@ fn check_chain(
     signer_der: &[u8],
     signer: &Certificate,
     certs: &[Vec<u8>],
+    named: &[CertHash],
     since_epoch: Duration,
     time: DateTime<Utc>,
     ca_pem: Option<&str>,
@@ -416,6 +434,22 @@ fn check_chain(
         .collect();
     let end_entity_der = CertificateDer::from(signer_der);
     let end_entity = EndEntityCert::try_from(&end_entity_der).map_err(chain_invalid)?;
+    let root_of = |anchor: &TrustAnchor<'_>| current.iter().find(|r| r.anchor == *anchor);
+    // Some authorities (Sectigo) name their whole chain in the signature. Then it
+    // has to be that chain, even if a cross-signed root allows a shorter one.
+    // OpenSSL insists on this too.
+    let other_path = std::cell::Cell::new(false);
+    let is_named_path = |path: &VerifiedPath<'_>| {
+        let mut on_path: Vec<Vec<u8>> = path.intermediate_certificates().map(|c| c.der().to_vec()).collect();
+        on_path.push(signer_der.to_vec());
+        on_path.extend(root_of(path.anchor()).map(|r| r.der.to_vec()));
+        if named.iter().all(|n| on_path.iter().any(|c| has_hash(c, n) == Ok(true))) {
+            Ok(())
+        } else {
+            other_path.set(true);
+            Err(webpki::Error::UnknownIssuer)
+        }
+    };
     let path = end_entity
         .verify_for_usage(
             webpki::ALL_VERIFICATION_ALGS,
@@ -426,9 +460,10 @@ fn check_chain(
             // here it restricts the intermediates.
             KeyUsage::required_if_present(KP_TIME_STAMPING_DER),
             None,
-            None,
+            Some(&is_named_path),
         )
         .map_err(|e| match e {
+            _ if other_path.get() => Reason::CertificateIdMismatch,
             webpki::Error::UnknownIssuer => {
                 // Name the certificate where the path breaks off.
                 let issuer = top_issuer(signer, certs);
@@ -456,10 +491,7 @@ fn check_chain(
         }
         chain.push(der.to_vec());
     }
-    let root = current
-        .iter()
-        .find(|r| r.anchor == *path.anchor())
-        .ok_or_else(|| Reason::Internal { detail: "trust anchor not found".into() })?;
+    let root = root_of(path.anchor()).ok_or_else(|| Reason::Internal { detail: "trust anchor not found".into() })?;
     Ok(Verified {
         time,
         signer: clean(&signer.tbs_certificate().subject().to_string()),
