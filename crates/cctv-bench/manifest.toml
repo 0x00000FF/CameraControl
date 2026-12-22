@@ -1357,15 +1357,6 @@ fps = 30
 tags = ["portal P2E", "crowded"]
 
 [[clip]]
-id = "chokepoint/P2E_S5_C1.2"
-file = "chokepoint/P2E_S5_C1.2.mkv"
-part = "held"
-truth = "none"
-size = [800, 600]
-fps = 30
-tags = ["portal P2E", "crowded"]
-
-[[clip]]
 id = "chokepoint/P2E_S5_C2.1"
 file = "chokepoint/P2E_S5_C2.1.mkv"
 part = "held"
@@ -1375,26 +1366,8 @@ fps = 30
 tags = ["portal P2E", "crowded"]
 
 [[clip]]
-id = "chokepoint/P2E_S5_C2.2"
-file = "chokepoint/P2E_S5_C2.2.mkv"
-part = "held"
-truth = "none"
-size = [800, 600]
-fps = 30
-tags = ["portal P2E", "crowded"]
-
-[[clip]]
 id = "chokepoint/P2E_S5_C3.1"
 file = "chokepoint/P2E_S5_C3.1.mkv"
-part = "held"
-truth = "none"
-size = [800, 600]
-fps = 30
-tags = ["portal P2E", "crowded"]
-
-[[clip]]
-id = "chokepoint/P2E_S5_C3.2"
-file = "chokepoint/P2E_S5_C3.2.mkv"
 part = "held"
 truth = "none"
 size = [800, 600]
@@ -1651,15 +1624,6 @@ fps = 30
 tags = ["portal P2L", "crowded"]
 
 [[clip]]
-id = "chokepoint/P2L_S5_C1.2"
-file = "chokepoint/P2L_S5_C1.2.mkv"
-part = "held"
-truth = "none"
-size = [800, 600]
-fps = 30
-tags = ["portal P2L", "crowded"]
-
-[[clip]]
 id = "chokepoint/P2L_S5_C2.1"
 file = "chokepoint/P2L_S5_C2.1.mkv"
 part = "held"
@@ -1669,26 +1633,8 @@ fps = 30
 tags = ["portal P2L", "crowded"]
 
 [[clip]]
-id = "chokepoint/P2L_S5_C2.2"
-file = "chokepoint/P2L_S5_C2.2.mkv"
-part = "held"
-truth = "none"
-size = [800, 600]
-fps = 30
-tags = ["portal P2L", "crowded"]
-
-[[clip]]
 id = "chokepoint/P2L_S5_C3.1"
 file = "chokepoint/P2L_S5_C3.1.mkv"
-part = "held"
-truth = "none"
-size = [800, 600]
-fps = 30
-tags = ["portal P2L", "crowded"]
-
-[[clip]]
-id = "chokepoint/P2L_S5_C3.2"
-file = "chokepoint/P2L_S5_C3.2.mkv"
 part = "held"
 truth = "none"
 size = [800, 600]
