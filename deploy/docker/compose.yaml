@@ -23,6 +23,8 @@ services:
     image: cctv-api:local
     restart: unless-stopped
     init: true
+    # The host zone; the admin screen can override it.
+    environment: { TZ: "${HOST_TZ:?run ./up.sh}" }
     stop_grace_period: 20s
     user: "${CCTV_UID:?run ./up.sh}:${CCTV_GID:?run ./up.sh}"
     group_add: ["${VIDEO_GID:?run ./up.sh}", "${RENDER_GID:?run ./up.sh}"]
