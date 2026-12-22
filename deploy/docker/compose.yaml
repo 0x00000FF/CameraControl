@@ -1,0 +1,37 @@
+# cp .env.example .env, edit it, then: docker compose up -d --build
+name: cctv
+services:
+  cctv:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: cctv:local
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    user: "${CCTV_UID:?set in .env}:${CCTV_GID:?set in .env}"
+    group_add: ["${VIDEO_GID:?set in .env}", "${RENDER_GID:?set in .env}"]
+    # Host network: the server keeps listening on loopback only, and Docker
+    # publishes no port that would bypass the host firewall.
+    network_mode: host
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # /dev is mounted whole so a replugged camera is seen again; the cgroup
+    # rules allow only video4linux (81) and DRM (226).
+    device_cgroup_rules: ["c 81:* rw", "c 226:* rw"]
+    volumes:
+      - /dev:/dev
+      - ${CCTV_CONFIG:?set in .env}:/etc/cctv/config.toml:ro
+      - type: bind
+        source: ${CCTV_DATA_DIR:?set in .env}
+        target: /data
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${CCTV_SECRET_DIR:?set in .env}
+        target: /secrets
+        bind: { create_host_path: false }
+    logging:
+      driver: local
+      options: { max-size: 10m, max-file: "5" }
