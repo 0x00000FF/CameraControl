@@ -20,6 +20,16 @@ Changes need a sign-in or re-authentication within the last 10 minutes, else 403
 
 `options` and `credential` use the WebAuthn JSON forms (`PublicKeyCredential.parseCreationOptionsFromJSON` / `toJSON`). Passkeys need `server.public_url` with a host name over HTTPS (or localhost); browsers refuse IP addresses.
 
+## Settings
+Changes need recent authentication (403 `reauth_required`) and are audited with old and new values.
+- `GET /api/settings` → `{settings: Settings, version, missing:["camera.device","storage.data_dir"]}`; `Settings` as in cctv-core
+- `PUT /api/settings` `{version, settings}` → `{settings, version, restarted:["capture","vision"]}`. 409 `version_conflict`; 422 `invalid_settings` with `error.fields: {"camera.fps": "…"}`. If capture delivers no frames within 10 s of a camera or video change, the old settings return and the answer is 422 `camera_failed`; `?force=true` keeps them.
+- `GET /api/settings/cameras` → `[{device, name, in_use, formats:[{format, width, height, fps:[]}]}]`
+- `GET /api/settings/camera/controls` → `[{name, label, type:"int"|"bool"|"menu", min, max, step, default, value, inactive, menu:[{value,label}]}]`; `PUT` `{name: value}` applies at once for preview, unsaved until in `settings.camera.controls`
+- `GET /api/settings/encoders` → `[{encoder:"vaapi"|"software", codec:"h264"|"hevc"|"av1", available, reason|null}]`
+- `GET /api/settings/storage/volumes` → `[{path, fs, total_bytes, free_bytes, writable}]` for the allowed roots and disks mounted below them
+- `GET /api/settings/storage/directories?path` → `[{name, path, writable}]`; `POST` `{path}` creates one. Outside the allowed roots, symlinks resolved: 403 `outside_roots`
+
 ## Status
 `GET /api/status` → `{capture: CaptureStats, recording: {mode:"motion"|"continuous", pre_roll_seconds, post_roll_seconds}, motion: MotionState, vision: {enabled, ok, avg_ms}, storage: {total_bytes, free_bytes, recordings_bytes, oldest_at|null, retention_days}, uptime_s, today: {in, out, unknown_direction, unregistered}, camera: {name, width, height, fps, door: NormRect|null}}`
 

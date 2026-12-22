@@ -25,7 +25,7 @@ Recording is by motion unless `recording.mode = "continuous"`. The encoder alway
 | Crate | Public surface |
 |---|---|
 | `cctv-core` | Types and config. The contract; change only by agreement. |
-| `cctv-capture` | `start(&Config, mpsc::Sender<SegmentClosed>, CancellationToken) -> Result<CaptureHandle>`; handle has `frames: watch::Receiver<Option<Arc<Frame>>>`, `motion: watch::Receiver<MotionState>`, `live: LiveFeed`, `stats: watch::Receiver<CaptureStats>`, `async fn join(self)` |
+| `cctv-capture` | `start(&Config, mpsc::Sender<SegmentClosed>, CancellationToken) -> Result<CaptureHandle>`; handle has `frames: watch::Receiver<Option<Arc<Frame>>>`, `motion: watch::Receiver<MotionState>`, `live: LiveFeed`, `stats: watch::Receiver<CaptureStats>`, `async fn join(self)`. Also `list_cameras() -> Vec<CameraInfo>` (device by-id path, name, formats with sizes and rates), `controls(&Path) -> Result<Vec<CameraControl>>` and `set_controls(&Path, &BTreeMap<String,i64>)`, usable while capturing, and `probe_encoders(&BootConfig) -> Vec<EncoderInfo>` (kind, codec, available, reason), serialisable as in docs/API.md |
 | `cctv-vision` | `Engine::new(&Config) -> Result<Engine>`; `engine.analyze_image(&[u8]) -> Result<Vec<FaceSample>>` for enrolment; `start(Arc<Engine>, &Config, frames, motion, Gallery, mpsc::Sender<VisionEvent>, CancellationToken) -> JoinHandle<()>` |
 | `cctv-store` | `Store::open(&Config)`: PostgreSQL, embedding encryption, segment index, retention, gallery |
 | `cctv-server` | Binary `cctv-server`: HTTP/WS API (docs/API.md), auth, wiring. API only |
@@ -34,7 +34,10 @@ Rules
 - Never block capture. A slow consumer loses frames; recording takes priority over vision and live view.
 - The camera, encoder and vision each recover on their own (unplug, crash) with backoff.
 - Store times in UTC milliseconds; show them in `camera.timezone`.
-- No path to data, models or keys is hardcoded. They come from the config file only.
+- The config file (`BootConfig`) holds only what is needed to start: database, key file, model directory, allowed storage roots, listen address. No environment variables beyond that.
+- Camera, storage directory, video format, recording, motion and recognition are `Settings`: stored in PostgreSQL, edited in the admin screen, applied without restarting the server. No path is hardcoded. Until a camera and a storage directory are chosen the server runs in setup state and captures nothing.
+- A settings change restarts only the parts it affects, by cancelling them and starting them with a newly assembled `Config`; the open recording is finalised first.
+- Each storage directory gets a marker file with an id known to the database. A missing marker means the disk is not mounted: do not write there. After moving to a new directory, older footage stays where it is, indexed, playable and under retention.
 - Entry vs exit: a track first seen in the door area and leaving it is `in`; the reverse is `out`; otherwise `unknown`.
 - Passwords: Argon2id. TOTP secrets are encrypted with the same key file as embeddings; recovery codes are stored hashed. A lost second factor is reset only on the host (`cctv-server --config <file> reset-auth <user>`).
 - The burned-in timestamp is evidence: on every recorded frame, from the capture clock, never missing. If it cannot be drawn, that is an error, not a silent skip.
