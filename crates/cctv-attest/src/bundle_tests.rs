@@ -29,10 +29,22 @@ fn proof(kind: TimestampKind, data: &[u8]) -> Proof {
 #[test]
 fn contents() {
     let digest: [u8; 32] = *include_bytes!("../tests/fixtures/freetsa.dig");
-    let free = service("freetsa", TimestampKind::Rfc3161, Some(crate::roots::FREETSA_ROOT));
-    let token = proof(TimestampKind::Rfc3161, include_bytes!("../tests/fixtures/freetsa.tsr"));
+    let free = service(
+        "freetsa",
+        TimestampKind::Rfc3161,
+        Some(crate::roots::FREETSA_ROOT),
+    );
+    let token = proof(
+        TimestampKind::Rfc3161,
+        include_bytes!("../tests/fixtures/freetsa.tsr"),
+    );
     let unknown = service("../evil id", TimestampKind::Rfc3161, None);
-    let zip = bundle("dir/녹화 1;rm.mp4", &digest, &[(&free, &token), (&unknown, &token)]).unwrap();
+    let zip = bundle(
+        "dir/녹화 1;rm.mp4",
+        &digest,
+        &[(&free, &token), (&unknown, &token)],
+    )
+    .unwrap();
     let mut zip = zip::ZipArchive::new(Cursor::new(zip)).unwrap();
     let names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
     assert_eq!(
@@ -53,7 +65,10 @@ fn contents() {
         zip.by_name(name).unwrap().read_to_string(&mut s).unwrap();
         s
     };
-    assert_eq!(read("녹화_1_rm.mp4.sha256"), format!("{}  녹화_1_rm.mp4\n", HEXLOWER.encode(&digest)));
+    assert_eq!(
+        read("녹화_1_rm.mp4.sha256"),
+        format!("{}  녹화_1_rm.mp4\n", HEXLOWER.encode(&digest))
+    );
     // The same bytes in the same wrapping as the published file.
     assert!(crate::roots::FREETSA_ROOT.contains(read("1-freetsa.root.pem").trim()));
     for lang in ["ko", "en", "ja"] {
@@ -70,9 +85,13 @@ fn contents() {
 
 #[test]
 fn names() {
-    for (from, to) in
-        [("a.mp4", "a.mp4"), ("/x/..", "recording.mp4"), ("", "recording.mp4"), ("-rf", "rf"), ("a\nb$(c)", "a_b__c_")]
-    {
+    for (from, to) in [
+        ("a.mp4", "a.mp4"),
+        ("/x/..", "recording.mp4"),
+        ("", "recording.mp4"),
+        ("-rf", "rf"),
+        ("a\nb$(c)", "a_b__c_"),
+    ] {
         assert_eq!(plain_name(from), to);
     }
 }

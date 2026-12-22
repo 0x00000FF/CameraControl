@@ -18,7 +18,10 @@ fn code(body: &[u8]) -> String {
 #[test]
 fn reference_file_survives_a_round_trip() {
     let f = Detached::parse(PENDING_FILE).unwrap();
-    assert_eq!(f.digest, sha256(include_bytes!("../tests/fixtures/pending.bin")));
+    assert_eq!(
+        f.digest,
+        sha256(include_bytes!("../tests/fixtures/pending.bin"))
+    );
     assert_eq!(f.serialize(), PENDING_FILE);
     let mut calendars: Vec<_> = f
         .attestations()
@@ -48,17 +51,29 @@ fn operations() {
     assert_eq!(apply(Op::Prepend(b"d".into())), "64616263");
     assert_eq!(apply(Op::Unary(0xf2)), "636261");
     assert_eq!(apply(Op::Unary(0xf3)), HEX.encode(b"616263"));
-    assert_eq!(apply(Op::Unary(0x02)), "a9993e364706816aba3e25717850c26c9cd0d89d");
-    assert_eq!(apply(Op::Unary(0x03)), "8eb208f7e05d987a9b044a8e98c6b087f15a0bfc");
+    assert_eq!(
+        apply(Op::Unary(0x02)),
+        "a9993e364706816aba3e25717850c26c9cd0d89d"
+    );
+    assert_eq!(
+        apply(Op::Unary(0x03)),
+        "8eb208f7e05d987a9b044a8e98c6b087f15a0bfc"
+    );
     assert_eq!(apply(Op::Unary(OP_SHA256)), HEX.encode(&sha256(b"abc")));
-    assert_eq!(Op::Unary(0x67).apply(b"abc").unwrap_err().code(), "unsupported_operation");
+    assert_eq!(
+        Op::Unary(0x67).apply(b"abc").unwrap_err().code(),
+        "unsupported_operation"
+    );
 }
 
 #[test]
 fn malformed_files() {
     let bitcoin = [b"\x00".as_slice(), &BITCOIN, b"\x01\x05"].concat();
     assert_eq!(
-        Detached::parse(&file(&bitcoin)).unwrap().attestations().unwrap(),
+        Detached::parse(&file(&bitcoin))
+            .unwrap()
+            .attestations()
+            .unwrap(),
         [(vec![7; 32], Attestation::Bitcoin(5))]
     );
     let unknown = b"\x00ABCDEFGH\x02hi";
@@ -76,8 +91,10 @@ fn malformed_files() {
     let too_deep = [vec![0xf2; 300], bitcoin.clone()].concat();
     // Doubling a message needs one byte each time.
     let growing = [vec![0xf3; 200], bitcoin.clone()].concat();
-    let many: Vec<u8> =
-        std::iter::repeat_n([b"\xff".as_slice(), &bitcoin].concat(), 300).flatten().chain(bitcoin.clone()).collect();
+    let many: Vec<u8> = std::iter::repeat_n([b"\xff".as_slice(), &bitcoin].concat(), 300)
+        .flatten()
+        .chain(bitcoin.clone())
+        .collect();
     for bad in [
         &b""[..],
         b"\x00",
@@ -90,7 +107,12 @@ fn malformed_files() {
         b"\x00ABCDEFGH\xff\xff\x7f",
         &[bitcoin.as_slice(), b"x"].concat(),
         &[b"\x00".as_slice(), &BITCOIN, b"\x02\x05\x05"].concat(),
-        &[b"\x00".as_slice(), &BITCOIN, b"\x06\xff\xff\xff\xff\xff\x01"].concat(),
+        &[
+            b"\x00".as_slice(),
+            &BITCOIN,
+            b"\x06\xff\xff\xff\xff\xff\x01",
+        ]
+        .concat(),
         &pending(b"https://a.example/?q"),
         &pending(b"http://a\n"),
         &pending(&[b'a'; 1001]),
@@ -134,7 +156,10 @@ fn damaged_files_never_panic() {
 #[test]
 fn calendars_named_in_proofs() {
     let own = "https://ots.example:8443/cal";
-    for ok in ["https://alice.btc.calendar.opentimestamps.org", "https://ots.example:8443/x"] {
+    for ok in [
+        "https://alice.btc.calendar.opentimestamps.org",
+        "https://ots.example:8443/x",
+    ] {
         known_calendar(ok, own).unwrap();
     }
     for bad in [
@@ -146,6 +171,10 @@ fn calendars_named_in_proofs() {
         "nonsense",
         "https://user@alice.btc.calendar.opentimestamps.org",
     ] {
-        assert_eq!(known_calendar(bad, own).unwrap_err().code(), "unknown_calendar", "{bad}");
+        assert_eq!(
+            known_calendar(bad, own).unwrap_err().code(),
+            "unknown_calendar",
+            "{bad}"
+        );
     }
 }

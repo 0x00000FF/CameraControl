@@ -17,14 +17,24 @@ use crate::{bitcoin, hash, rfc3161, verify};
 /// `file_name` is the name under which the recording is handed out; the commands
 /// in the instructions use it. It stays local. Proofs that do not verify are
 /// included and marked as such.
-pub fn bundle(file_name: &str, sha256: &[u8; 32], proofs: &[(&TimestampService, &Proof)]) -> Result<Vec<u8>> {
+pub fn bundle(
+    file_name: &str,
+    sha256: &[u8; 32],
+    proofs: &[(&TimestampService, &Proof)],
+) -> Result<Vec<u8>> {
     let file_name = plain_name(file_name);
-    let mut files =
-        vec![(format!("{file_name}.sha256"), format!("{}  {file_name}\n", HEXLOWER.encode(sha256)).into_bytes())];
+    let mut files = vec![(
+        format!("{file_name}.sha256"),
+        format!("{}  {file_name}\n", HEXLOWER.encode(sha256)).into_bytes(),
+    )];
     let mut entries = Vec::new();
     for (i, (service, proof)) in proofs.iter().enumerate() {
-        let id: String =
-            service.id.chars().filter(|c| c.is_ascii_alphanumeric() || "-_".contains(*c)).take(40).collect();
+        let id: String = service
+            .id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || "-_".contains(*c))
+            .take(40)
+            .collect();
         let stem = format!("{}-{id}", i + 1);
         let proof_file = format!("{stem}.{}", proof.extension());
         files.push((proof_file.clone(), proof.data.clone()));
@@ -32,7 +42,10 @@ pub fn bundle(file_name: &str, sha256: &[u8; 32], proofs: &[(&TimestampService, 
         let verdict = verify(proof, sha256, service);
         let evidence = match &verdict.reason {
             None if verdict.bitcoin_block.is_some() => {
-                let header = proof.bitcoin_header.as_ref().ok_or(Reason::NoBitcoinAttestation)?;
+                let header = proof
+                    .bitcoin_header
+                    .as_ref()
+                    .ok_or(Reason::NoBitcoinAttestation)?;
                 let mut root = bitcoin::merkle_root(header).to_vec();
                 root.reverse();
                 Evidence::Bitcoin {
@@ -45,7 +58,15 @@ pub fn bundle(file_name: &str, sha256: &[u8; 32], proofs: &[(&TimestampService, 
                 let token = rfc3161::verify(&proof.data, sha256, None, service.ca_pem.as_deref())?;
                 let chain = format!("{stem}.chain.pem");
                 let root = format!("{stem}.root.pem");
-                files.push((chain.clone(), token.chain.iter().map(|c| pem(c)).collect::<String>().into_bytes()));
+                files.push((
+                    chain.clone(),
+                    token
+                        .chain
+                        .iter()
+                        .map(|c| pem(c))
+                        .collect::<String>()
+                        .into_bytes(),
+                ));
                 files.push((root.clone(), pem(&token.root_der).into_bytes()));
                 Evidence::Token {
                     chain,
@@ -62,19 +83,30 @@ pub fn bundle(file_name: &str, sha256: &[u8; 32], proofs: &[(&TimestampService, 
                 }
             }
             Some(_) if verdict.status == crate::StampStatus::Pending => Evidence::Pending,
-            Some(reason) => Evidence::Failed { code: reason.code(), message: reason.to_string() },
+            Some(reason) => Evidence::Failed {
+                code: reason.code(),
+                message: reason.to_string(),
+            },
         };
         let name = crate::reason::clean(&service.name);
-        entries.push(Entry { name, file: proof_file, time: verdict.time, evidence });
+        entries.push(Entry {
+            name,
+            file: proof_file,
+            time: verdict.time,
+            evidence,
+        });
     }
     for (lang, text) in readme::all(&file_name, &HEXLOWER.encode(sha256), &entries) {
         files.push((format!("README.{lang}.txt"), text.into_bytes()));
     }
 
-    let internal = |e: &dyn std::fmt::Display| Reason::Internal { detail: format!("ZIP: {e}") };
+    let internal = |e: &dyn std::fmt::Display| Reason::Internal {
+        detail: format!("ZIP: {e}"),
+    };
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let options =
-        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored).unix_permissions(0o644);
+    let options = SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .unix_permissions(0o644);
     for (name, data) in files {
         zip.start_file(name, options).map_err(|e| internal(&e))?;
         zip.write_all(&data).map_err(|e| internal(&e))?;
@@ -86,8 +118,17 @@ pub fn bundle(file_name: &str, sha256: &[u8; 32], proofs: &[(&TimestampService, 
 /// so the commands can be pasted without quotes.
 fn plain_name(name: &str) -> String {
     let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
-    let name: String =
-        name.chars().map(|c| if c.is_alphanumeric() || "._-+=@".contains(c) { c } else { '_' }).take(120).collect();
+    let name: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || "._-+=@".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(120)
+        .collect();
     match name.trim_start_matches(['.', '-']) {
         "" => "recording.mp4".into(),
         n => n.into(),

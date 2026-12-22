@@ -54,7 +54,11 @@ mod tests {
         for _ in 0..3 {
             let t = std::time::Instant::now();
             let h = hash_file(path).unwrap();
-            println!("{} {:.0} MB/s", HEXLOWER.encode(&h), len as f64 / 1e6 / t.elapsed().as_secs_f64());
+            println!(
+                "{} {:.0} MB/s",
+                HEXLOWER.encode(&h),
+                len as f64 / 1e6 / t.elapsed().as_secs_f64()
+            );
         }
     }
 }

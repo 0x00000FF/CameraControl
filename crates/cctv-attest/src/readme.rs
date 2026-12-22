@@ -12,10 +12,23 @@ pub(crate) struct Entry {
 }
 
 pub(crate) enum Evidence {
-    Token { chain: String, root: String, signer: String, root_name: String, root_fingerprint: String },
-    Bitcoin { height: u32, hash: String, merkle_root: String },
+    Token {
+        chain: String,
+        root: String,
+        signer: String,
+        root_name: String,
+        root_fingerprint: String,
+    },
+    Bitcoin {
+        height: u32,
+        hash: String,
+        merkle_root: String,
+    },
     Pending,
-    Failed { code: String, message: String },
+    Failed {
+        code: String,
+        message: String,
+    },
 }
 
 struct Texts {
@@ -147,7 +160,9 @@ const JA: Texts = Texts {
 
 /// Language code and text of each README.
 pub(crate) fn all(file: &str, digest: &str, entries: &[Entry]) -> Vec<(&'static str, String)> {
-    [&KO, &EN, &JA].map(|t| (t.lang, render(t, file, digest, entries))).to_vec()
+    [&KO, &EN, &JA]
+        .map(|t| (t.lang, render(t, file, digest, entries)))
+        .to_vec()
 }
 
 fn render(t: &Texts, file: &str, digest: &str, entries: &[Entry]) -> String {
@@ -170,7 +185,16 @@ fn render(t: &Texts, file: &str, digest: &str, entries: &[Entry]) -> String {
 
     let mut first = true;
     for e in entries {
-        let Evidence::Token { chain, root, signer, root_name, root_fingerprint } = &e.evidence else { continue };
+        let Evidence::Token {
+            chain,
+            root,
+            signer,
+            root_name,
+            root_fingerprint,
+        } = &e.evidence
+        else {
+            continue;
+        };
         if std::mem::take(&mut first) {
             section(&mut out, t.openssl_title, t.openssl_help);
         }
@@ -190,7 +214,14 @@ fn render(t: &Texts, file: &str, digest: &str, entries: &[Entry]) -> String {
     }
     let mut first = true;
     for e in entries {
-        let Evidence::Bitcoin { height, hash, merkle_root } = &e.evidence else { continue };
+        let Evidence::Bitcoin {
+            height,
+            hash,
+            merkle_root,
+        } = &e.evidence
+        else {
+            continue;
+        };
         if std::mem::take(&mut first) {
             section(&mut out, t.ots_title, t.ots_help);
         }
@@ -207,16 +238,29 @@ fn render(t: &Texts, file: &str, digest: &str, entries: &[Entry]) -> String {
         );
     }
     let mut first = true;
-    for e in entries.iter().filter(|e| matches!(e.evidence, Evidence::Pending)) {
+    for e in entries
+        .iter()
+        .filter(|e| matches!(e.evidence, Evidence::Pending))
+    {
         if std::mem::take(&mut first) {
-            section(&mut out, t.pending_title, &format!("{}\n{}", t.ots_help, t.pending_help));
+            section(
+                &mut out,
+                t.pending_title,
+                &format!("{}\n{}", t.ots_help, t.pending_help),
+            );
         }
         let f = &e.file;
-        let _ = write!(out, "{}\n    ots upgrade {f}\n    ots --no-bitcoin verify -f {file} {f}\n", head(e));
+        let _ = write!(
+            out,
+            "{}\n    ots upgrade {f}\n    ots --no-bitcoin verify -f {file} {f}\n",
+            head(e)
+        );
     }
     let mut first = true;
     for e in entries {
-        let Evidence::Failed { code, message } = &e.evidence else { continue };
+        let Evidence::Failed { code, message } = &e.evidence else {
+            continue;
+        };
         if std::mem::take(&mut first) {
             section(&mut out, t.failed_title, t.failed_help);
         }

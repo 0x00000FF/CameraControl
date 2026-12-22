@@ -49,7 +49,10 @@ struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        let (head, tail) = self.0.split_at_checked(n).ok_or_else(|| Reason::malformed("truncated"))?;
+        let (head, tail) = self
+            .0
+            .split_at_checked(n)
+            .ok_or_else(|| Reason::malformed("truncated"))?;
         self.0 = tail;
         Ok(head)
     }
@@ -79,7 +82,11 @@ impl<'a> Reader<'a> {
     }
 
     fn end(&self) -> Result<()> {
-        if self.0.is_empty() { Ok(()) } else { Err(Reason::malformed("trailing data")) }
+        if self.0.is_empty() {
+            Ok(())
+        } else {
+            Err(Reason::malformed("trailing data"))
+        }
     }
 }
 
@@ -104,7 +111,11 @@ impl Op {
                 if arg.is_empty() {
                     return Err(Reason::malformed("empty operand"));
                 }
-                if tag == 0xf0 { Self::Append(arg) } else { Self::Prepend(arg) }
+                if tag == 0xf0 {
+                    Self::Append(arg)
+                } else {
+                    Self::Prepend(arg)
+                }
             }
             // sha1, ripemd160, sha256, keccak256, reverse, hexlify
             0x02 | 0x03 | OP_SHA256 | 0x67 | 0xf2 | 0xf3 => Self::Unary(tag),
@@ -136,9 +147,17 @@ impl Op {
             Self::Unary(0xf3) => data_encoding::HEXLOWER.encode(msg).into_bytes(),
             Self::Unary(0x03) => ripemd::Ripemd160::digest(msg).to_vec(),
             // Only ever used with other block chains.
-            Self::Unary(_) => return Err(Reason::UnsupportedOperation { op: "keccak256".into() }),
+            Self::Unary(_) => {
+                return Err(Reason::UnsupportedOperation {
+                    op: "keccak256".into(),
+                });
+            }
         };
-        if result.len() > MAX_MSG { Err(Reason::malformed("message too long")) } else { Ok(result) }
+        if result.len() > MAX_MSG {
+            Err(Reason::malformed("message too long"))
+        } else {
+            Ok(result)
+        }
     }
 }
 
@@ -152,13 +171,16 @@ impl Attestation {
                 let uri = p.varbytes(MAX_URI)?;
                 let ok = |b: &u8| b.is_ascii_alphanumeric() || b"-._/:".contains(b);
                 if !uri.iter().all(ok) {
-                    return Err(Reason::malformed("calendar address with invalid characters"));
+                    return Err(Reason::malformed(
+                        "calendar address with invalid characters",
+                    ));
                 }
                 Self::Pending(String::from_utf8_lossy(uri).into_owned())
             }
-            BITCOIN => {
-                Self::Bitcoin(u32::try_from(p.varuint()?).map_err(|_| Reason::malformed("block height too large"))?)
-            }
+            BITCOIN => Self::Bitcoin(
+                u32::try_from(p.varuint()?)
+                    .map_err(|_| Reason::malformed("block height too large"))?,
+            ),
             _ => return Ok(Self::Unknown(tag, payload.to_vec())),
         };
         p.end()?;
@@ -299,7 +321,10 @@ impl Detached {
             return Err(Reason::malformed("not for a SHA-256 digest"));
         }
         let digest = r.take(32)?.try_into().expect("32 bytes");
-        Ok(Self { digest, root: Node::parse(r.0)? })
+        Ok(Self {
+            digest,
+            root: Node::parse(r.0)?,
+        })
     }
 
     pub fn serialize(&self) -> Vec<u8> {
@@ -325,12 +350,24 @@ impl Detached {
 
 /// The digest is hidden behind a nonce, so that the calendar cannot recognise
 /// the file. Returns the path so far and the value to submit.
-pub(crate) fn blind(digest: &[u8; 32], nonce: [u8; 16]) -> (impl FnOnce(Node) -> Detached, [u8; 32]) {
+pub(crate) fn blind(
+    digest: &[u8; 32],
+    nonce: [u8; 16],
+) -> (impl FnOnce(Node) -> Detached, [u8; 32]) {
     let submitted = sha256(&[digest.as_slice(), &nonce].concat());
     let digest = *digest;
     let build = move |answer: Node| {
-        let hashed = Node { ops: vec![(Op::Unary(OP_SHA256), answer)], ..Node::default() };
-        Detached { digest, root: Node { ops: vec![(Op::Append(nonce.to_vec()), hashed)], ..Node::default() } }
+        let hashed = Node {
+            ops: vec![(Op::Unary(OP_SHA256), answer)],
+            ..Node::default()
+        };
+        Detached {
+            digest,
+            root: Node {
+                ops: vec![(Op::Append(nonce.to_vec()), hashed)],
+                ..Node::default()
+            },
+        }
     };
     (build, submitted)
 }
@@ -338,12 +375,22 @@ pub(crate) fn blind(digest: &[u8; 32], nonce: [u8; 16]) -> (impl FnOnce(Node) ->
 /// Calendars that a proof may name, as in the reference client: the pools hand
 /// out addresses below these domains.
 pub(crate) fn known_calendar(uri: &str, service_url: &str) -> Result<url::Url> {
-    let unknown = || Reason::UnknownCalendar { calendar: clean(uri) };
+    let unknown = || Reason::UnknownCalendar {
+        calendar: clean(uri),
+    };
     let url = crate::http::parse_url(uri).map_err(|_| unknown())?;
     let host = url.host_str().unwrap_or_default();
-    let public = [".calendar.opentimestamps.org", ".calendar.eternitywall.com", ".calendar.catallaxy.com"];
+    let public = [
+        ".calendar.opentimestamps.org",
+        ".calendar.eternitywall.com",
+        ".calendar.catallaxy.com",
+    ];
     let own = url::Url::parse(service_url).is_ok_and(|s| s.origin() == url.origin());
-    if own || (url.scheme() == "https" && url.port().is_none() && public.iter().any(|p| host.ends_with(p))) {
+    if own
+        || (url.scheme() == "https"
+            && url.port().is_none()
+            && public.iter().any(|p| host.ends_with(p)))
+    {
         Ok(url)
     } else {
         Err(unknown())

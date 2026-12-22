@@ -63,7 +63,15 @@ pub struct Verdict {
 
 impl Verdict {
     pub(crate) fn not_valid(status: StampStatus, reason: Reason) -> Self {
-        Self { valid: false, status, time: None, bitcoin_block: None, reason: Some(reason), signer: None, root: None }
+        Self {
+            valid: false,
+            status,
+            time: None,
+            bitcoin_block: None,
+            reason: Some(reason),
+            signer: None,
+            root: None,
+        }
     }
 }
 
@@ -74,7 +82,9 @@ mod b64 {
         s.serialize_str(&BASE64.encode(v))
     }
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
-        BASE64.decode(String::deserialize(d)?.as_bytes()).map_err(D::Error::custom)
+        BASE64
+            .decode(String::deserialize(d)?.as_bytes())
+            .map_err(D::Error::custom)
     }
 }
 
@@ -85,8 +95,12 @@ mod hex_header {
         v.map(|h| HEX.encode(&h)).serialize(s)
     }
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<[u8; 80]>, D::Error> {
-        let Some(s) = Option::<String>::deserialize(d)? else { return Ok(None) };
+        let Some(s) = Option::<String>::deserialize(d)? else {
+            return Ok(None);
+        };
         let v = HEX.decode(s.as_bytes()).map_err(D::Error::custom)?;
-        v.try_into().map(Some).map_err(|_| D::Error::custom("a block header has 80 bytes"))
+        v.try_into()
+            .map(Some)
+            .map_err(|_| D::Error::custom("a block header has 80 bytes"))
     }
 }

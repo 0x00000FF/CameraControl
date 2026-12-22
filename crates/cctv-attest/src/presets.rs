@@ -14,14 +14,56 @@ use crate::roots::FREETSA_ROOT;
 pub fn presets() -> Vec<TimestampService> {
     use TimestampKind::{OpenTimestamps, Rfc3161};
     [
-        ("digicert", "DigiCert", Rfc3161, "http://timestamp.digicert.com", None),
-        ("sectigo", "Sectigo", Rfc3161, "http://timestamp.sectigo.com", None),
+        (
+            "digicert",
+            "DigiCert",
+            Rfc3161,
+            "http://timestamp.digicert.com",
+            None,
+        ),
+        (
+            "sectigo",
+            "Sectigo",
+            Rfc3161,
+            "http://timestamp.sectigo.com",
+            None,
+        ),
         ("sslcom", "SSL.com", Rfc3161, "http://ts.ssl.com", None),
-        ("freetsa", "FreeTSA", Rfc3161, "https://freetsa.org/tsr", Some(FREETSA_ROOT)),
-        ("ots-alice", "OpenTimestamps (Alice)", OpenTimestamps, "https://a.pool.opentimestamps.org", None),
-        ("ots-bob", "OpenTimestamps (Bob)", OpenTimestamps, "https://b.pool.opentimestamps.org", None),
-        ("ots-eternitywall", "OpenTimestamps (Eternity Wall)", OpenTimestamps, "https://a.pool.eternitywall.com", None),
-        ("ots-catallaxy", "OpenTimestamps (Catallaxy)", OpenTimestamps, "https://ots.btc.catallaxy.com", None),
+        (
+            "freetsa",
+            "FreeTSA",
+            Rfc3161,
+            "https://freetsa.org/tsr",
+            Some(FREETSA_ROOT),
+        ),
+        (
+            "ots-alice",
+            "OpenTimestamps (Alice)",
+            OpenTimestamps,
+            "https://a.pool.opentimestamps.org",
+            None,
+        ),
+        (
+            "ots-bob",
+            "OpenTimestamps (Bob)",
+            OpenTimestamps,
+            "https://b.pool.opentimestamps.org",
+            None,
+        ),
+        (
+            "ots-eternitywall",
+            "OpenTimestamps (Eternity Wall)",
+            OpenTimestamps,
+            "https://a.pool.eternitywall.com",
+            None,
+        ),
+        (
+            "ots-catallaxy",
+            "OpenTimestamps (Catallaxy)",
+            OpenTimestamps,
+            "https://ots.btc.catallaxy.com",
+            None,
+        ),
     ]
     .into_iter()
     .map(|(id, name, kind, url, ca)| TimestampService {
@@ -37,7 +79,9 @@ pub fn presets() -> Vec<TimestampService> {
 
 /// The least time between two requests to a service. The caller spaces them.
 pub fn min_interval(service: &TimestampService) -> Duration {
-    let host = url::Url::parse(&service.url).ok().and_then(|u| u.host_str().map(str::to_owned));
+    let host = url::Url::parse(&service.url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_owned));
     Duration::from_secs(match host.as_deref() {
         // Sectigo asks scripts to wait 15 seconds or more between requests.
         Some("timestamp.sectigo.com" | "timestamp.entrust.net") => 15,

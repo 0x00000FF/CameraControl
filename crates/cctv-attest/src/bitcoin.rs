@@ -9,7 +9,8 @@ use crate::http::{Answer, Http, Request, parse_url};
 use crate::reason::{Reason, Result};
 
 /// Two operators with the same (Esplora) interface.
-pub(crate) const EXPLORERS: [&str; 2] = ["https://blockstream.info/api", "https://mempool.space/api"];
+pub(crate) const EXPLORERS: [&str; 2] =
+    ["https://blockstream.info/api", "https://mempool.space/api"];
 
 /// The network has been far above this since 2020. A made-up header would need
 /// about 2^75 hashes to pass.
@@ -28,7 +29,10 @@ pub(crate) fn merkle_root(h: &Header) -> &[u8] {
 }
 
 pub(crate) fn time(h: &Header) -> Option<DateTime<Utc>> {
-    DateTime::from_timestamp(i64::from(u32::from_le_bytes([h[68], h[69], h[70], h[71]])), 0)
+    DateTime::from_timestamp(
+        i64::from(u32::from_le_bytes([h[68], h[69], h[70], h[71]])),
+        0,
+    )
 }
 
 /// The header carries the proof of work it claims, and that is a serious amount.
@@ -58,8 +62,18 @@ pub(crate) fn check(h: &Header, height: u32, commitment: &[u8]) -> Result<DateTi
 async fn text(http: &Http, url: String) -> Result<String> {
     let url = parse_url(&url)?;
     let host = url.host_str().unwrap_or_default().to_owned();
-    match http.send(Request { url, body: None, accept: "text/plain", limit: 1024 }).await? {
-        Answer::Ok(b) => String::from_utf8(b).map(|s| s.trim().to_owned()).map_err(Reason::malformed),
+    match http
+        .send(Request {
+            url,
+            body: None,
+            accept: "text/plain",
+            limit: 1024,
+        })
+        .await?
+    {
+        Answer::Ok(b) => String::from_utf8(b)
+            .map(|s| s.trim().to_owned())
+            .map_err(Reason::malformed),
         Answer::NotFound => Err(Reason::HttpStatus { host, status: 404 }),
     }
 }
@@ -67,20 +81,36 @@ async fn text(http: &Http, url: String) -> Result<String> {
 async fn fetch(http: &Http, base: &str, height: u32) -> Result<Header> {
     let invalid = || Reason::BlockHeaderInvalid { height };
     let hash = text(http, format!("{base}/block-height/{height}")).await?;
-    let hash: [u8; 32] = HEX.decode(hash.as_bytes()).ok().and_then(|h| h.try_into().ok()).ok_or_else(invalid)?;
+    let hash: [u8; 32] = HEX
+        .decode(hash.as_bytes())
+        .ok()
+        .and_then(|h| h.try_into().ok())
+        .ok_or_else(invalid)?;
     let header = text(http, format!("{base}/block/{}/header", HEX.encode(&hash))).await?;
-    let header: Header = HEX.decode(header.as_bytes()).ok().and_then(|h| h.try_into().ok()).ok_or_else(invalid)?;
-    if block_hash(&header) == hash { Ok(header) } else { Err(invalid()) }
+    let header: Header = HEX
+        .decode(header.as_bytes())
+        .ok()
+        .and_then(|h| h.try_into().ok())
+        .ok_or_else(invalid)?;
+    if block_hash(&header) == hash {
+        Ok(header)
+    } else {
+        Err(invalid())
+    }
 }
 
 /// The header of a block. Both explorers are asked; if both answer they must
 /// agree, and one is enough while the other is down.
 pub(crate) async fn header(http: &Http, explorers: &[String; 2], height: u32) -> Result<Header> {
-    let (a, b) = tokio::join!(fetch(http, &explorers[0], height), fetch(http, &explorers[1], height));
+    let (a, b) = tokio::join!(
+        fetch(http, &explorers[0], height),
+        fetch(http, &explorers[1], height)
+    );
     match (a, b) {
         (Ok(a), Ok(b)) if a != b => Err(Reason::ExplorersDisagree { height }),
         // One that gives a wrong header is not merely down.
-        (Err(e @ Reason::BlockHeaderInvalid { .. }), _) | (_, Err(e @ Reason::BlockHeaderInvalid { .. })) => Err(e),
+        (Err(e @ Reason::BlockHeaderInvalid { .. }), _)
+        | (_, Err(e @ Reason::BlockHeaderInvalid { .. })) => Err(e),
         (Ok(h), _) | (_, Ok(h)) => Ok(h),
         (Err(e), Err(_)) => Err(e),
     }
@@ -105,7 +135,10 @@ pub(crate) mod tests {
             .unwrap()
             .try_into()
             .unwrap();
-        assert_eq!(HEX.encode(&block_hash(&h)), "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f");
+        assert_eq!(
+            HEX.encode(&block_hash(&h)),
+            "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
+        );
         assert_eq!(time(&h).unwrap().to_rfc3339(), "2009-01-03T18:15:05+00:00");
         assert!(has_work(&h, 1.0));
         // Genuine work, but anyone can redo that much today.

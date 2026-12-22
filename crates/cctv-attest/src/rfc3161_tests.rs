@@ -8,11 +8,35 @@ macro_rules! fixture {
 
 const LOCAL_ROOT: &str = include_str!("../tests/fixtures/local-root.pem");
 /// Name, answer, digest, request, private root.
-type Recorded = (&'static str, &'static [u8], &'static [u8], &'static [u8], Option<&'static str>);
+type Recorded = (
+    &'static str,
+    &'static [u8],
+    &'static [u8],
+    &'static [u8],
+    Option<&'static str>,
+);
 const PUBLIC: [Recorded; 4] = [
-    ("digicert", fixture!("digicert.tsr"), fixture!("digicert.dig"), fixture!("digicert.tsq"), None),
-    ("sectigo", fixture!("sectigo.tsr"), fixture!("sectigo.dig"), fixture!("sectigo.tsq"), None),
-    ("sslcom", fixture!("sslcom.tsr"), fixture!("sslcom.dig"), fixture!("sslcom.tsq"), None),
+    (
+        "digicert",
+        fixture!("digicert.tsr"),
+        fixture!("digicert.dig"),
+        fixture!("digicert.tsq"),
+        None,
+    ),
+    (
+        "sectigo",
+        fixture!("sectigo.tsr"),
+        fixture!("sectigo.dig"),
+        fixture!("sectigo.tsq"),
+        None,
+    ),
+    (
+        "sslcom",
+        fixture!("sslcom.tsr"),
+        fixture!("sslcom.dig"),
+        fixture!("sslcom.tsq"),
+        None,
+    ),
     (
         "freetsa",
         fixture!("freetsa.tsr"),
@@ -27,29 +51,54 @@ fn local_digest() -> [u8; 32] {
 }
 
 fn nonce(tsq: &[u8]) -> Vec<u8> {
-    TimeStampReq::from_der(tsq).unwrap().nonce.unwrap().as_bytes().to_vec()
+    TimeStampReq::from_der(tsq)
+        .unwrap()
+        .nonce
+        .unwrap()
+        .as_bytes()
+        .to_vec()
 }
 
 fn local(tsr: &[u8]) -> Result<Verified> {
-    verify(tsr, &local_digest(), Some(&nonce(fixture!("local.tsq"))), Some(LOCAL_ROOT))
+    verify(
+        tsr,
+        &local_digest(),
+        Some(&nonce(fixture!("local.tsq"))),
+        Some(LOCAL_ROOT),
+    )
 }
 
 #[test]
 fn recorded_answers_of_public_authorities() {
     for (name, tsr, digest, tsq, ca) in PUBLIC {
         let digest = digest.try_into().unwrap();
-        let v = verify(tsr, digest, Some(&nonce(tsq)), ca).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!(v.time.format("%Y-%m-%d").to_string(), "2026-12-22", "{name}");
+        let v =
+            verify(tsr, digest, Some(&nonce(tsq)), ca).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(
+            v.time.format("%Y-%m-%d").to_string(),
+            "2026-12-22",
+            "{name}"
+        );
         assert!(!v.chain.is_empty() && !v.signer.is_empty() && !v.root.is_empty());
         verify(tsr, digest, None, ca).unwrap();
     }
     // Sectigo's signature names the chain up to USERTrust, not only its own root.
     let (_, tsr, digest, _, _) = PUBLIC[1];
     let v = verify(tsr, digest.try_into().unwrap(), None, None).unwrap();
-    assert!(v.root.starts_with("CN=USERTrust RSA") && v.chain.len() == 3, "{}", v.root);
+    assert!(
+        v.root.starts_with("CN=USERTrust RSA") && v.chain.len() == 3,
+        "{}",
+        v.root
+    );
     // Fractions of a second survive.
     let (_, tsr, digest, _, ca) = PUBLIC[3];
-    assert_eq!(verify(tsr, digest.try_into().unwrap(), None, ca).unwrap().time.timestamp_subsec_millis(), 416);
+    assert_eq!(
+        verify(tsr, digest.try_into().unwrap(), None, ca)
+            .unwrap()
+            .time
+            .timestamp_subsec_millis(),
+        416
+    );
 }
 
 #[test]
@@ -66,21 +115,42 @@ fn request_is_what_openssl_sends() {
 fn private_authority_needs_its_root() {
     let tsr = fixture!("local-good.tsr");
     let v = local(tsr).unwrap();
-    assert_eq!((v.signer.as_str(), v.root.as_str()), ("CN=good,O=Test", "CN=Test Root,O=Test"));
-    let e = verify(tsr, &local_digest(), None, None).unwrap_err();
-    assert_eq!(e, Reason::UntrustedChain { issuer: "CN=Test Root,O=Test".into() });
     assert_eq!(
-        verify(tsr, &local_digest(), None, Some(crate::roots::FREETSA_ROOT)).unwrap_err().code(),
+        (v.signer.as_str(), v.root.as_str()),
+        ("CN=good,O=Test", "CN=Test Root,O=Test")
+    );
+    let e = verify(tsr, &local_digest(), None, None).unwrap_err();
+    assert_eq!(
+        e,
+        Reason::UntrustedChain {
+            issuer: "CN=Test Root,O=Test".into()
+        }
+    );
+    assert_eq!(
+        verify(tsr, &local_digest(), None, Some(crate::roots::FREETSA_ROOT))
+            .unwrap_err()
+            .code(),
         "untrusted_chain"
     );
-    assert_eq!(verify(tsr, &local_digest(), None, Some("junk")).unwrap_err().code(), "invalid_ca_pem");
+    assert_eq!(
+        verify(tsr, &local_digest(), None, Some("junk"))
+            .unwrap_err()
+            .code(),
+        "invalid_ca_pem"
+    );
 }
 
 #[test]
 fn wrong_digest_and_nonce() {
     for (_, tsr, digest, _, ca) in PUBLIC {
-        assert_eq!(verify(tsr, &[1; 32], None, ca).unwrap_err(), Reason::DigestMismatch);
-        assert_eq!(verify(tsr, digest.try_into().unwrap(), Some(&[1; 8]), ca).unwrap_err(), Reason::NonceMismatch);
+        assert_eq!(
+            verify(tsr, &[1; 32], None, ca).unwrap_err(),
+            Reason::DigestMismatch
+        );
+        assert_eq!(
+            verify(tsr, digest.try_into().unwrap(), Some(&[1; 8]), ca).unwrap_err(),
+            Reason::NonceMismatch
+        );
     }
 }
 
@@ -88,21 +158,36 @@ fn wrong_digest_and_nonce() {
 fn unsuitable_signers() {
     for (tsr, code) in [
         (fixture!("local-noeku.tsr"), "not_timestamping_certificate"),
-        (fixture!("local-noncritical.tsr"), "not_timestamping_certificate"),
+        (
+            fixture!("local-noncritical.tsr"),
+            "not_timestamping_certificate",
+        ),
         (fixture!("local-mixed.tsr"), "not_timestamping_certificate"),
-        (fixture!("local-expired.tsr"), "certificate_not_valid_at_time"),
+        (
+            fixture!("local-expired.tsr"),
+            "certificate_not_valid_at_time",
+        ),
         (fixture!("local-underbad.tsr"), "chain_invalid"),
         (fixture!("local-noess.tsr"), "malformed"),
         (fixture!("local-nocert.tsr"), "signer_certificate_missing"),
     ] {
         assert_eq!(local(tsr).unwrap_err().code(), code);
     }
-    let Reason::Rejected { status, failure, text } = local(fixture!("local-rejected.tsr")).unwrap_err() else {
+    let Reason::Rejected {
+        status,
+        failure,
+        text,
+    } = local(fixture!("local-rejected.tsr")).unwrap_err()
+    else {
         panic!()
     };
     assert_eq!(
         (status.as_str(), failure, text.as_str()),
-        ("rejection", vec!["bad_alg".to_owned()], "Message digest algorithm is not supported.")
+        (
+            "rejection",
+            vec!["bad_alg".to_owned()],
+            "Message digest algorithm is not supported."
+        )
     );
 }
 
@@ -138,16 +223,30 @@ fn tampering_is_found() {
 
 /// The TSTInfo inside a response.
 fn local_parts(tsr: &[u8]) -> Vec<u8> {
-    let token = TimeStampResp::from_der(tsr).unwrap().time_stamp_token.unwrap();
+    let token = TimeStampResp::from_der(tsr)
+        .unwrap()
+        .time_stamp_token
+        .unwrap();
     let signed: SignedData = token.content.decode_as().unwrap();
-    signed.encap_content_info.econtent.unwrap().decode_as::<OctetString>().unwrap().as_bytes().to_vec()
+    signed
+        .encap_content_info
+        .econtent
+        .unwrap()
+        .decode_as::<OctetString>()
+        .unwrap()
+        .as_bytes()
+        .to_vec()
 }
 
 #[test]
 fn damaged_answers_never_panic_or_change_the_time() {
     for (tsr, digest, ca) in [
         (fixture!("local-good.tsr"), local_digest(), Some(LOCAL_ROOT)),
-        (fixture!("freetsa.tsr"), fixture!("freetsa.dig").try_into().unwrap(), Some(crate::roots::FREETSA_ROOT)),
+        (
+            fixture!("freetsa.tsr"),
+            fixture!("freetsa.dig").try_into().unwrap(),
+            Some(crate::roots::FREETSA_ROOT),
+        ),
     ] {
         let time = verify(tsr, &digest, None, ca).unwrap().time;
         for n in 0..tsr.len() {
@@ -165,7 +264,10 @@ fn damaged_answers_never_panic_or_change_the_time() {
         }
         let mut long = tsr.to_vec();
         long.push(0);
-        assert_eq!(verify(&long, &digest, None, ca).unwrap_err().code(), "malformed");
+        assert_eq!(
+            verify(&long, &digest, None, ca).unwrap_err().code(),
+            "malformed"
+        );
     }
     for bad in [
         &b""[..],
@@ -177,6 +279,9 @@ fn damaged_answers_never_panic_or_change_the_time() {
         &[0xa0; 60000],
         &vec![0; MAX_RESPONSE + 1],
     ] {
-        assert_eq!(verify(bad, &[0; 32], None, None).unwrap_err().code(), "malformed");
+        assert_eq!(
+            verify(bad, &[0; 32], None, None).unwrap_err().code(),
+            "malformed"
+        );
     }
 }

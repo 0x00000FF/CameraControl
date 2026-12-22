@@ -26,9 +26,13 @@ pub(crate) struct Root {
 
 impl Root {
     fn new(der: CertificateDer<'static>) -> Result<Self> {
-        let bad = |e: &dyn std::fmt::Display| Reason::InvalidCaPem { detail: e.to_string() };
+        let bad = |e: &dyn std::fmt::Display| Reason::InvalidCaPem {
+            detail: e.to_string(),
+        };
         let cert = Certificate::from_der(&der).map_err(|e| bad(&e))?;
-        let anchor = webpki::anchor_from_trusted_cert(&der).map_err(|e| bad(&e))?.to_owned();
+        let anchor = webpki::anchor_from_trusted_cert(&der)
+            .map_err(|e| bad(&e))?
+            .to_owned();
         Ok(Self { der, cert, anchor })
     }
 }
@@ -50,8 +54,12 @@ pub(crate) struct Custom {
 impl Custom {
     pub fn parse(pem: Option<&str>) -> Result<Self> {
         let mut out = Self::default();
-        let Some(pem) = pem.filter(|p| !p.trim().is_empty()) else { return Ok(out) };
-        let bad = |detail: &str| Reason::InvalidCaPem { detail: detail.into() };
+        let Some(pem) = pem.filter(|p| !p.trim().is_empty()) else {
+            return Ok(out);
+        };
+        let bad = |detail: &str| Reason::InvalidCaPem {
+            detail: detail.into(),
+        };
         if pem.len() > 256 * 1024 {
             return Err(bad("larger than 256 KiB"));
         }
@@ -83,7 +91,10 @@ mod tests {
             .lines()
             .filter(|l| l.len() == 64 && l.bytes().all(|b| matches!(b, b'0'..=b'9' | b'A'..=b'F')))
             .collect();
-        let actual: Vec<String> = PUBLIC.iter().map(|r| HEXUPPER.encode(&crate::hash::sha256(&r.der))).collect();
+        let actual: Vec<String> = PUBLIC
+            .iter()
+            .map(|r| HEXUPPER.encode(&crate::hash::sha256(&r.der)))
+            .collect();
         assert_eq!(actual, published);
         assert_eq!(actual.len(), 13);
     }
@@ -98,7 +109,10 @@ mod tests {
             "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
             "-----BEGIN CERTIFICATE-----\nMII",
         ] {
-            assert!(matches!(Custom::parse(Some(bad)), Err(Reason::InvalidCaPem { .. })), "{bad}");
+            assert!(
+                matches!(Custom::parse(Some(bad)), Err(Reason::InvalidCaPem { .. })),
+                "{bad}"
+            );
         }
     }
 }

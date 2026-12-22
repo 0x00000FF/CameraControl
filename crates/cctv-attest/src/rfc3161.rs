@@ -120,7 +120,9 @@ pub(crate) struct Verified {
 /// A positive 64-bit number: the size every authority accepts.
 pub(crate) fn new_nonce() -> Result<[u8; 8]> {
     let mut n = [0; 8];
-    getrandom::fill(&mut n).map_err(|e| Reason::Internal { detail: format!("random numbers: {e}") })?;
+    getrandom::fill(&mut n).map_err(|e| Reason::Internal {
+        detail: format!("random numbers: {e}"),
+    })?;
     // No sign bit and no leading zero, so the DER form is these eight bytes.
     n[0] = (n[0] & 0x7f) | 0x40;
     Ok(n)
@@ -131,7 +133,10 @@ pub(crate) fn request(sha256: &[u8; 32], nonce: &[u8; 8]) -> Result<Vec<u8>> {
         TimeStampReq {
             version: TspVersion::V1,
             message_imprint: MessageImprint {
-                hash_algorithm: AlgorithmIdentifierOwned { oid: SHA256, parameters: Some(Any::null()) },
+                hash_algorithm: AlgorithmIdentifierOwned {
+                    oid: SHA256,
+                    parameters: Some(Any::null()),
+                },
                 hashed_message: OctetString::new(sha256.as_slice())?,
             },
             req_policy: None,
@@ -141,20 +146,32 @@ pub(crate) fn request(sha256: &[u8; 32], nonce: &[u8; 8]) -> Result<Vec<u8>> {
         }
         .to_der()
     };
-    build().map_err(|e| Reason::Internal { detail: format!("timestamp request: {e}") })
+    build().map_err(|e| Reason::Internal {
+        detail: format!("timestamp request: {e}"),
+    })
 }
 
 /// Checks a `TimeStampResp`. `nonce` is known only right after the request; later
 /// checks of a stored proof pass `None`.
-pub(crate) fn verify(tsr: &[u8], sha256: &[u8; 32], nonce: Option<&[u8]>, ca_pem: Option<&str>) -> Result<Verified> {
+pub(crate) fn verify(
+    tsr: &[u8],
+    sha256: &[u8; 32],
+    nonce: Option<&[u8]>,
+    ca_pem: Option<&str>,
+) -> Result<Verified> {
     if tsr.len() > MAX_RESPONSE {
         return Err(Reason::malformed("too large"));
     }
     let resp = TimeStampResp::from_der(tsr).map_err(Reason::malformed)?;
-    if !matches!(resp.status.status, PkiStatus::Accepted | PkiStatus::GrantedWithMods) {
+    if !matches!(
+        resp.status.status,
+        PkiStatus::Accepted | PkiStatus::GrantedWithMods
+    ) {
         return Err(rejected(&resp.status));
     }
-    let token = resp.time_stamp_token.ok_or_else(|| Reason::malformed("granted, but without a token"))?;
+    let token = resp
+        .time_stamp_token
+        .ok_or_else(|| Reason::malformed("granted, but without a token"))?;
     if token.content_type != SIGNED_DATA {
         return Err(Reason::malformed("the token is not CMS SignedData"));
     }
@@ -172,7 +189,9 @@ pub(crate) fn verify(tsr: &[u8], sha256: &[u8; 32], nonce: Option<&[u8]>, ca_pem
         .map_err(Reason::malformed)?;
     let tst = TstInfo::from_der(tst_der.as_bytes()).map_err(Reason::malformed)?;
 
-    if tst.message_imprint.hash_algorithm.oid != SHA256 || tst.message_imprint.hashed_message.as_bytes() != sha256 {
+    if tst.message_imprint.hash_algorithm.oid != SHA256
+        || tst.message_imprint.hashed_message.as_bytes() != sha256
+    {
         return Err(Reason::DigestMismatch);
     }
     if let Some(nonce) = nonce
@@ -180,7 +199,12 @@ pub(crate) fn verify(tsr: &[u8], sha256: &[u8; 32], nonce: Option<&[u8]>, ca_pem
     {
         return Err(Reason::NonceMismatch);
     }
-    if tst.extensions.iter().flat_map(|e| e.iter()).any(|e| e.critical) {
+    if tst
+        .extensions
+        .iter()
+        .flat_map(|e| e.iter())
+        .any(|e| e.critical)
+    {
         return Err(Reason::malformed("unknown critical extension in TSTInfo"));
     }
 
@@ -211,7 +235,15 @@ pub(crate) fn verify(tsr: &[u8], sha256: &[u8; 32], nonce: Option<&[u8]>, ca_pem
         .ok()
         .and_then(|s| DateTime::from_timestamp(s, since_epoch.subsec_nanos()))
         .ok_or_else(|| Reason::malformed("time out of range"))?;
-    check_chain(signer_der, &signer_cert, &certs, &named, since_epoch, time, ca_pem)
+    check_chain(
+        signer_der,
+        &signer_cert,
+        &certs,
+        &named,
+        since_epoch,
+        time,
+        ca_pem,
+    )
 }
 
 fn rejected(s: &PkiStatusInfo<'_>) -> Reason {
@@ -242,16 +274,27 @@ fn rejected(s: &PkiStatusInfo<'_>) -> Reason {
         })
         .map(str::to_owned)
         .collect();
-    let text = s.status_string.iter().flatten().map(|t| t.to_string()).collect::<Vec<_>>().join(" ");
-    Reason::Rejected { status: status.into(), failure, text: clean(&text) }
+    let text = s
+        .status_string
+        .iter()
+        .flatten()
+        .map(|t| t.to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    Reason::Rejected {
+        status: status.into(),
+        failure,
+        text: clean(&text),
+    }
 }
 
 fn identifies(sid: &SignerIdentifier, cert: &Certificate) -> bool {
     let tbs = cert.tbs_certificate();
     match sid {
-        SignerIdentifier::IssuerAndSerialNumber(IssuerAndSerialNumber { issuer, serial_number }) => {
-            issuer == tbs.issuer() && serial_number == tbs.serial_number()
-        }
+        SignerIdentifier::IssuerAndSerialNumber(IssuerAndSerialNumber {
+            issuer,
+            serial_number,
+        }) => issuer == tbs.issuer() && serial_number == tbs.serial_number(),
         SignerIdentifier::SubjectKeyIdentifier(id) => {
             matches!(tbs.get_extension::<SubjectKeyIdentifier>(), Ok(Some((_, ski))) if ski == *id)
         }
@@ -263,7 +306,11 @@ fn digest(alg: &ObjectIdentifier, data: &[u8]) -> Result<Vec<u8>> {
         SHA256 => sha2::Sha256::digest(data).to_vec(),
         SHA384 => sha2::Sha384::digest(data).to_vec(),
         SHA512 => sha2::Sha512::digest(data).to_vec(),
-        _ => return Err(Reason::UnsupportedAlgorithm { oid: alg.to_string() }),
+        _ => {
+            return Err(Reason::UnsupportedAlgorithm {
+                oid: alg.to_string(),
+            });
+        }
     })
 }
 
@@ -271,26 +318,44 @@ fn digest(alg: &ObjectIdentifier, data: &[u8]) -> Result<Vec<u8>> {
 /// and the signer's certificate, and the signature must cover them.
 ///
 /// Returns the hashes of the further certificates that the signer names.
-fn check_signature(signer: &SignerInfo, content: &[u8], cert_der: &[u8], cert: &Certificate) -> Result<Vec<CertHash>> {
-    let attrs = signer.signed_attrs.as_ref().ok_or_else(|| Reason::malformed("the token has no signed attributes"))?;
+fn check_signature(
+    signer: &SignerInfo,
+    content: &[u8],
+    cert_der: &[u8],
+    cert: &Certificate,
+) -> Result<Vec<CertHash>> {
+    let attrs = signer
+        .signed_attrs
+        .as_ref()
+        .ok_or_else(|| Reason::malformed("the token has no signed attributes"))?;
     let attr = |oid: ObjectIdentifier| -> Result<Option<&Any>> {
         let mut found = attrs.iter().filter(|a| a.oid == oid);
         match (found.next(), found.next()) {
             (None, _) => Ok(None),
             (Some(a), None) => match a.values.as_slice() {
                 [v] => Ok(Some(v)),
-                _ => Err(Reason::malformed(format!("signed attribute {oid} must have one value"))),
+                _ => Err(Reason::malformed(format!(
+                    "signed attribute {oid} must have one value"
+                ))),
             },
-            _ => Err(Reason::malformed(format!("signed attribute {oid} is repeated"))),
+            _ => Err(Reason::malformed(format!(
+                "signed attribute {oid} is repeated"
+            ))),
         }
     };
-    let required = |oid| attr(oid)?.ok_or_else(|| Reason::malformed(format!("signed attribute {oid} is missing")));
+    let required = |oid| {
+        attr(oid)?.ok_or_else(|| Reason::malformed(format!("signed attribute {oid} is missing")))
+    };
 
-    let content_type: ObjectIdentifier = required(CONTENT_TYPE)?.decode_as().map_err(Reason::malformed)?;
+    let content_type: ObjectIdentifier = required(CONTENT_TYPE)?
+        .decode_as()
+        .map_err(Reason::malformed)?;
     if content_type != TST_INFO {
         return Err(Reason::malformed("the signed content type is not TSTInfo"));
     }
-    let message_digest: OctetString = required(MESSAGE_DIGEST)?.decode_as().map_err(Reason::malformed)?;
+    let message_digest: OctetString = required(MESSAGE_DIGEST)?
+        .decode_as()
+        .map_err(Reason::malformed)?;
     if message_digest.as_bytes() != digest(&signer.digest_alg.oid, content)? {
         return Err(Reason::ContentDigestMismatch);
     }
@@ -312,30 +377,47 @@ fn check_signature(signer: &SignerInfo, content: &[u8], cert_der: &[u8], cert: &
         return Err(if matched_key {
             Reason::SignatureInvalid
         } else {
-            let key = cert.tbs_certificate().subject_public_key_info().algorithm.oid;
-            Reason::UnsupportedAlgorithm { oid: format!("{} with key {key}", signer.signature_algorithm.oid) }
+            let key = cert
+                .tbs_certificate()
+                .subject_public_key_info()
+                .algorithm
+                .oid;
+            Reason::UnsupportedAlgorithm {
+                oid: format!("{} with key {key}", signer.signature_algorithm.oid),
+            }
         });
     }
 
     let v1 = attr(SIGNING_CERTIFICATE)?;
     let v2 = attr(SIGNING_CERTIFICATE_V2)?;
     if v1.is_none() && v2.is_none() {
-        return Err(Reason::malformed("the signed attributes do not identify the signer's certificate"));
+        return Err(Reason::malformed(
+            "the signed attributes do not identify the signer's certificate",
+        ));
     }
     let mut others = Vec::new();
     if let Some(v) = v1 {
         let v: SigningCertificate = v.decode_as().map_err(Reason::malformed)?;
         let (id, rest) = v.certs.split_first().ok_or(Reason::CertificateIdMismatch)?;
-        if !has_hash(cert_der, &(SHA1, id.cert_hash.as_bytes().to_vec()))? || !names(&id.issuer_serial, cert) {
+        if !has_hash(cert_der, &(SHA1, id.cert_hash.as_bytes().to_vec()))?
+            || !names(&id.issuer_serial, cert)
+        {
             return Err(Reason::CertificateIdMismatch);
         }
-        others.extend(rest.iter().map(|id| (SHA1, id.cert_hash.as_bytes().to_vec())));
+        others.extend(
+            rest.iter()
+                .map(|id| (SHA1, id.cert_hash.as_bytes().to_vec())),
+        );
     }
     if let Some(v) = v2 {
         let v: SigningCertificateV2 = v.decode_as().map_err(Reason::malformed)?;
         let (id, rest) = v.certs.split_first().ok_or(Reason::CertificateIdMismatch)?;
-        let hash =
-            |id: &EssCertIdV2| (id.hash_algorithm.as_ref().map_or(SHA256, |a| a.oid), id.cert_hash.as_bytes().to_vec());
+        let hash = |id: &EssCertIdV2| {
+            (
+                id.hash_algorithm.as_ref().map_or(SHA256, |a| a.oid),
+                id.cert_hash.as_bytes().to_vec(),
+            )
+        };
         if !has_hash(cert_der, &hash(id))? || !names(&id.issuer_serial, cert) {
             return Err(Reason::CertificateIdMismatch);
         }
@@ -361,7 +443,10 @@ fn names(id: &Option<IssuerSerial>, cert: &Certificate) -> bool {
     let Some(id) = id else { return true };
     let tbs = cert.tbs_certificate();
     id.serial_number == *tbs.serial_number()
-        && id.issuer.iter().any(|n| matches!(n, GeneralName::DirectoryName(n) if n == tbs.issuer()))
+        && id
+            .issuer
+            .iter()
+            .any(|n| matches!(n, GeneralName::DirectoryName(n) if n == tbs.issuer()))
 }
 
 /// Candidates for the signature algorithm; which one applies depends on the key.
@@ -376,20 +461,38 @@ fn algorithms(signer: &SignerInfo) -> Result<Vec<&'static dyn SignatureVerificat
         _ => signer.digest_alg.oid,
     };
     Ok(match (sig.as_str(), hash) {
-        ("1.2.840.113549.1.1.1" | "1.2.840.113549.1.1.11", SHA256) => vec![a::RSA_PKCS1_2048_8192_SHA256],
-        ("1.2.840.113549.1.1.1" | "1.2.840.113549.1.1.12", SHA384) => vec![a::RSA_PKCS1_2048_8192_SHA384],
-        ("1.2.840.113549.1.1.1" | "1.2.840.113549.1.1.13", SHA512) => vec![a::RSA_PKCS1_2048_8192_SHA512],
+        ("1.2.840.113549.1.1.1" | "1.2.840.113549.1.1.11", SHA256) => {
+            vec![a::RSA_PKCS1_2048_8192_SHA256]
+        }
+        ("1.2.840.113549.1.1.1" | "1.2.840.113549.1.1.12", SHA384) => {
+            vec![a::RSA_PKCS1_2048_8192_SHA384]
+        }
+        ("1.2.840.113549.1.1.1" | "1.2.840.113549.1.1.13", SHA512) => {
+            vec![a::RSA_PKCS1_2048_8192_SHA512]
+        }
         ("1.2.840.113549.1.1.10", SHA256) => vec![a::RSA_PSS_2048_8192_SHA256_LEGACY_KEY],
         ("1.2.840.113549.1.1.10", SHA384) => vec![a::RSA_PSS_2048_8192_SHA384_LEGACY_KEY],
         ("1.2.840.113549.1.1.10", SHA512) => vec![a::RSA_PSS_2048_8192_SHA512_LEGACY_KEY],
         ("1.2.840.10045.2.1" | "1.2.840.10045.4.3.2", SHA256) => {
-            vec![a::ECDSA_P256_SHA256, a::ECDSA_P384_SHA256, a::ECDSA_P521_SHA256]
+            vec![
+                a::ECDSA_P256_SHA256,
+                a::ECDSA_P384_SHA256,
+                a::ECDSA_P521_SHA256,
+            ]
         }
         ("1.2.840.10045.2.1" | "1.2.840.10045.4.3.3", SHA384) => {
-            vec![a::ECDSA_P256_SHA384, a::ECDSA_P384_SHA384, a::ECDSA_P521_SHA384]
+            vec![
+                a::ECDSA_P256_SHA384,
+                a::ECDSA_P384_SHA384,
+                a::ECDSA_P521_SHA384,
+            ]
         }
         ("1.2.840.10045.2.1" | "1.2.840.10045.4.3.4", SHA512) => {
-            vec![a::ECDSA_P256_SHA512, a::ECDSA_P384_SHA512, a::ECDSA_P521_SHA512]
+            vec![
+                a::ECDSA_P256_SHA512,
+                a::ECDSA_P384_SHA512,
+                a::ECDSA_P521_SHA512,
+            ]
         }
         ("1.3.101.112", _) => vec![a::ED25519],
         _ => return Err(Reason::UnsupportedAlgorithm { oid: sig }),
@@ -406,7 +509,11 @@ fn check_purpose(cert: &Certificate) -> Result<()> {
         Ok(Some((_, ku))) => ku.digital_signature() || ku.non_repudiation(),
         Err(_) => false,
     };
-    if only_time_stamping && may_sign { Ok(()) } else { Err(Reason::NotTimestampingCertificate) }
+    if only_time_stamping && may_sign {
+        Ok(())
+    } else {
+        Err(Reason::NotTimestampingCertificate)
+    }
 }
 
 fn check_chain(
@@ -421,10 +528,12 @@ fn check_chain(
     let custom = Custom::parse(ca_pem)?;
     // webpki does not look at the validity of roots, so leave out the ones that
     // were not valid at that moment.
-    let (current, other): (Vec<_>, Vec<_>) = roots::PUBLIC.iter().chain(&custom.roots).partition(|r| {
-        let v = r.cert.tbs_certificate().validity();
-        (v.not_before.to_unix_duration()..=v.not_after.to_unix_duration()).contains(&since_epoch)
-    });
+    let (current, other): (Vec<_>, Vec<_>) =
+        roots::PUBLIC.iter().chain(&custom.roots).partition(|r| {
+            let v = r.cert.tbs_certificate().validity();
+            (v.not_before.to_unix_duration()..=v.not_after.to_unix_duration())
+                .contains(&since_epoch)
+        });
     let anchors: Vec<TrustAnchor<'_>> = current.iter().map(|r| r.anchor.clone()).collect();
     let intermediates: Vec<CertificateDer<'_>> = certs
         .iter()
@@ -440,10 +549,16 @@ fn check_chain(
     // OpenSSL insists on this too.
     let other_path = std::cell::Cell::new(false);
     let is_named_path = |path: &VerifiedPath<'_>| {
-        let mut on_path: Vec<Vec<u8>> = path.intermediate_certificates().map(|c| c.der().to_vec()).collect();
+        let mut on_path: Vec<Vec<u8>> = path
+            .intermediate_certificates()
+            .map(|c| c.der().to_vec())
+            .collect();
         on_path.push(signer_der.to_vec());
         on_path.extend(root_of(path.anchor()).map(|r| r.der.to_vec()));
-        if named.iter().all(|n| on_path.iter().any(|c| has_hash(c, n) == Ok(true))) {
+        if named
+            .iter()
+            .all(|n| on_path.iter().any(|c| has_hash(c, n) == Ok(true)))
+        {
             Ok(())
         } else {
             other_path.set(true);
@@ -467,10 +582,15 @@ fn check_chain(
             webpki::Error::UnknownIssuer => {
                 // Name the certificate where the path breaks off.
                 let issuer = top_issuer(signer, certs);
-                if other.iter().any(|r| r.cert.tbs_certificate().subject() == &issuer) {
+                if other
+                    .iter()
+                    .any(|r| r.cert.tbs_certificate().subject() == &issuer)
+                {
                     Reason::CertificateNotValidAtTime { time }
                 } else {
-                    Reason::UntrustedChain { issuer: clean(&issuer.to_string()) }
+                    Reason::UntrustedChain {
+                        issuer: clean(&issuer.to_string()),
+                    }
                 }
             }
             webpki::Error::CertExpired { .. } | webpki::Error::CertNotValidYet { .. } => {
@@ -487,11 +607,17 @@ fn check_chain(
         match parsed.tbs_certificate().get_extension::<KeyUsageExt>() {
             Ok(None) => {}
             Ok(Some((_, ku))) if ku.key_cert_sign() => {}
-            _ => return Err(Reason::ChainInvalid { detail: "an issuer may not sign certificates".into() }),
+            _ => {
+                return Err(Reason::ChainInvalid {
+                    detail: "an issuer may not sign certificates".into(),
+                });
+            }
         }
         chain.push(der.to_vec());
     }
-    let root = root_of(path.anchor()).ok_or_else(|| Reason::Internal { detail: "trust anchor not found".into() })?;
+    let root = root_of(path.anchor()).ok_or_else(|| Reason::Internal {
+        detail: "trust anchor not found".into(),
+    })?;
     Ok(Verified {
         time,
         signer: clean(&signer.tbs_certificate().subject().to_string()),
@@ -502,11 +628,16 @@ fn check_chain(
 }
 
 fn top_issuer(signer: &Certificate, certs: &[Vec<u8>]) -> x509_cert::name::Name {
-    let certs: Vec<Certificate> = certs.iter().filter_map(|c| Certificate::from_der(c).ok()).collect();
+    let certs: Vec<Certificate> = certs
+        .iter()
+        .filter_map(|c| Certificate::from_der(c).ok())
+        .collect();
     let mut issuer = signer.tbs_certificate().issuer();
     for _ in 0..certs.len() {
-        let next =
-            certs.iter().map(Certificate::tbs_certificate).find(|t| t.subject() == issuer && t.issuer() != issuer);
+        let next = certs
+            .iter()
+            .map(Certificate::tbs_certificate)
+            .find(|t| t.subject() == issuer && t.issuer() != issuer);
         let Some(next) = next else { break };
         issuer = next.issuer();
     }
@@ -514,7 +645,9 @@ fn top_issuer(signer: &Certificate, certs: &[Vec<u8>]) -> x509_cert::name::Name 
 }
 
 fn chain_invalid(e: webpki::Error) -> Reason {
-    Reason::ChainInvalid { detail: clean(&format!("{e:?}")) }
+    Reason::ChainInvalid {
+        detail: clean(&format!("{e:?}")),
+    }
 }
 
 #[cfg(test)]

@@ -8,7 +8,12 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// fallback. Text that came from a remote service is cut short and stripped of
 /// control characters.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
-#[serde(remote = "Self", tag = "code", content = "params", rename_all = "snake_case")]
+#[serde(
+    remote = "Self",
+    tag = "code",
+    content = "params",
+    rename_all = "snake_case"
+)]
 #[non_exhaustive]
 pub enum Reason {
     // Configuration
@@ -37,7 +42,10 @@ pub enum Reason {
     #[error("{host} redirects elsewhere (HTTP {status}); redirects are not followed")]
     RedirectRefused { host: String, status: u16 },
     #[error("{host} asks for fewer requests")]
-    RateLimited { host: String, retry_after_s: Option<u64> },
+    RateLimited {
+        host: String,
+        retry_after_s: Option<u64>,
+    },
     #[error("the answer from {host} is larger than {limit_bytes} bytes")]
     ResponseTooLarge { host: String, limit_bytes: u64 },
     #[error("internal error: {detail}")]
@@ -51,7 +59,11 @@ pub enum Reason {
 
     // RFC 3161
     #[error("the timestamp authority refused the request: {status} {failure:?} {text}")]
-    Rejected { status: String, failure: Vec<String>, text: String },
+    Rejected {
+        status: String,
+        failure: Vec<String>,
+        text: String,
+    },
     #[error("the token does not contain the nonce of the request")]
     NonceMismatch,
     #[error("algorithm {oid} is not supported")]
@@ -120,13 +132,19 @@ impl Reason {
     /// The stable snake_case identifier.
     pub fn code(&self) -> String {
         match serde_json::to_value(self) {
-            Ok(serde_json::Value::Object(m)) => m.get("code").and_then(|c| c.as_str()).unwrap_or_default().to_owned(),
+            Ok(serde_json::Value::Object(m)) => m
+                .get("code")
+                .and_then(|c| c.as_str())
+                .unwrap_or_default()
+                .to_owned(),
             _ => String::new(),
         }
     }
 
     pub(crate) fn malformed(detail: impl std::fmt::Display) -> Self {
-        Self::Malformed { detail: clean(&detail.to_string()) }
+        Self::Malformed {
+            detail: clean(&detail.to_string()),
+        }
     }
 }
 
@@ -145,7 +163,10 @@ impl<'de> Deserialize<'de> for Reason {
     fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
         let mut m = serde_json::Map::deserialize(d)?;
         m.remove("message");
-        if m.get("params").and_then(|p| p.as_object()).is_some_and(|p| p.is_empty()) {
+        if m.get("params")
+            .and_then(|p| p.as_object())
+            .is_some_and(|p| p.is_empty())
+        {
             m.remove("params");
         }
         Reason::deserialize(serde_json::Value::Object(m)).map_err(serde::de::Error::custom)
@@ -163,7 +184,10 @@ mod tests {
 
     #[test]
     fn json_form_is_stable() {
-        let r = Reason::HttpStatus { host: "tsa.example".into(), status: 503 };
+        let r = Reason::HttpStatus {
+            host: "tsa.example".into(),
+            status: 503,
+        };
         let v = serde_json::to_value(&r).unwrap();
         assert_eq!(
             v,
@@ -172,8 +196,14 @@ mod tests {
         );
         assert_eq!(serde_json::from_value::<Reason>(v).unwrap(), r);
         let v = serde_json::to_value(Reason::NonceMismatch).unwrap();
-        assert_eq!((&v["code"], &v["params"]), (&"nonce_mismatch".into(), &serde_json::json!({})));
-        assert_eq!(serde_json::from_value::<Reason>(v).unwrap(), Reason::NonceMismatch);
+        assert_eq!(
+            (&v["code"], &v["params"]),
+            (&"nonce_mismatch".into(), &serde_json::json!({}))
+        );
+        assert_eq!(
+            serde_json::from_value::<Reason>(v).unwrap(),
+            Reason::NonceMismatch
+        );
         assert_eq!(Reason::NonceMismatch.code(), "nonce_mismatch");
     }
 }

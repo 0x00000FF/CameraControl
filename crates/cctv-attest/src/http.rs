@@ -59,15 +59,21 @@ fn refused(ip: IpAddr) -> bool {
 
 /// Parses a service URL and refuses what can be refused without resolving it.
 pub(crate) fn parse_url(s: &str) -> Result<Url> {
-    let url = Url::parse(s.trim()).map_err(|e| Reason::InvalidUrl { detail: e.to_string() })?;
+    let url = Url::parse(s.trim()).map_err(|e| Reason::InvalidUrl {
+        detail: e.to_string(),
+    })?;
     if !matches!(url.scheme(), "http" | "https") {
-        return Err(Reason::UnsupportedScheme { scheme: clean(url.scheme()) });
+        return Err(Reason::UnsupportedScheme {
+            scheme: clean(url.scheme()),
+        });
     }
     if !url.username().is_empty() || url.password().is_some() {
         return Err(Reason::CredentialsInUrl);
     }
     if url.fragment().is_some() {
-        return Err(Reason::InvalidUrl { detail: "it has a fragment".into() });
+        return Err(Reason::InvalidUrl {
+            detail: "it has a fragment".into(),
+        });
     }
     Ok(url)
 }
@@ -77,10 +83,16 @@ fn check_literal(url: &Url, guard: bool) -> Result<()> {
         Some(Host::Ipv4(ip)) => IpAddr::V4(ip),
         Some(Host::Ipv6(ip)) => IpAddr::V6(ip),
         Some(Host::Domain(_)) => return Ok(()),
-        None => return Err(Reason::InvalidUrl { detail: "it has no host".into() }),
+        None => {
+            return Err(Reason::InvalidUrl {
+                detail: "it has no host".into(),
+            });
+        }
     };
     if guard && refused(ip) {
-        return Err(Reason::AddressRefused { host: ip.to_string() });
+        return Err(Reason::AddressRefused {
+            host: ip.to_string(),
+        });
     }
     Ok(())
 }
@@ -103,7 +115,10 @@ impl Resolve for GuardedResolver {
         Box::pin(async move {
             let host = name.as_str().to_owned();
             let failed = || Reason::DnsFailed { host: host.clone() };
-            let addrs: Vec<_> = tokio::net::lookup_host((host.as_str(), 0)).await.map_err(|_| failed())?.collect();
+            let addrs: Vec<_> = tokio::net::lookup_host((host.as_str(), 0))
+                .await
+                .map_err(|_| failed())?
+                .collect();
             if addrs.is_empty() {
                 return Err(failed().into());
             }
@@ -146,7 +161,9 @@ impl Http {
             .pool_idle_timeout(Duration::from_secs(20))
             .dns_resolver(Arc::new(GuardedResolver { guard }))
             .build()
-            .map_err(|e| Reason::Internal { detail: clean(&format!("HTTP client: {e}")) })?;
+            .map_err(|e| Reason::Internal {
+                detail: clean(&format!("HTTP client: {e}")),
+            })?;
         Ok(Self { client, guard })
     }
 
@@ -154,26 +171,53 @@ impl Http {
         check_literal(&req.url, self.guard)?;
         let host = req.url.host_str().unwrap_or_default().to_owned();
         let builder = match req.body {
-            Some((content_type, body)) => self.client.post(req.url).header(CONTENT_TYPE, content_type).body(body),
+            Some((content_type, body)) => self
+                .client
+                .post(req.url)
+                .header(CONTENT_TYPE, content_type)
+                .body(body),
             None => self.client.get(req.url),
         };
-        let mut resp = builder.header(ACCEPT, req.accept).send().await.map_err(|e| network_error(&host, &e))?;
+        let mut resp = builder
+            .header(ACCEPT, req.accept)
+            .send()
+            .await
+            .map_err(|e| network_error(&host, &e))?;
         let status = resp.status();
         match status.as_u16() {
             200 => {}
             404 => return Ok(Answer::NotFound),
-            300..=399 => return Err(Reason::RedirectRefused { host, status: status.as_u16() }),
-            429 => {
-                let retry_after_s =
-                    resp.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok());
-                return Err(Reason::RateLimited { host, retry_after_s });
+            300..=399 => {
+                return Err(Reason::RedirectRefused {
+                    host,
+                    status: status.as_u16(),
+                });
             }
-            _ => return Err(Reason::HttpStatus { host, status: status.as_u16() }),
+            429 => {
+                let retry_after_s = resp
+                    .headers()
+                    .get(RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.trim().parse().ok());
+                return Err(Reason::RateLimited {
+                    host,
+                    retry_after_s,
+                });
+            }
+            _ => {
+                return Err(Reason::HttpStatus {
+                    host,
+                    status: status.as_u16(),
+                });
+            }
         }
         let mut body = Vec::new();
         while let Some(chunk) = resp.chunk().await.map_err(|e| network_error(&host, &e))? {
             if body.len() + chunk.len() > req.limit {
-                return Err(Reason::ResponseTooLarge { host, limit_bytes: req.limit as u64 });
+                return Err(Reason::ResponseTooLarge {
+                    host,
+                    limit_bytes: req.limit as u64,
+                });
             }
             body.extend_from_slice(&chunk);
         }
@@ -194,7 +238,10 @@ fn network_error(host: &str, e: &reqwest::Error) -> Reason {
     if e.is_timeout() {
         Reason::Timeout { host: host.into() }
     } else {
-        Reason::ConnectionFailed { host: host.into(), detail: clean(&last) }
+        Reason::ConnectionFailed {
+            host: host.into(),
+            detail: clean(&last),
+        }
     }
 }
 
@@ -216,7 +263,9 @@ pub(crate) mod tests {
                     let mut buf = [0; 4096];
                     let n = s.read(&mut buf).await.unwrap();
                     req.extend_from_slice(&buf[..n]);
-                    let Some(end) = req.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
+                    let Some(end) = req.windows(4).position(|w| w == b"\r\n\r\n") else {
+                        continue;
+                    };
                     let head = String::from_utf8_lossy(&req[..end]).to_lowercase();
                     let len = head
                         .lines()
@@ -236,14 +285,22 @@ pub(crate) mod tests {
     }
 
     pub fn http(status: &str, body: &[u8]) -> Vec<u8> {
-        let mut v =
-            format!("HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len()).into_bytes();
+        let mut v = format!(
+            "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
         v.extend_from_slice(body);
         v
     }
 
     fn get(url: &str) -> Request<'static> {
-        Request { url: parse_url(url).unwrap(), body: None, accept: "*/*", limit: 100 }
+        Request {
+            url: parse_url(url).unwrap(),
+            body: None,
+            accept: "*/*",
+            limit: 100,
+        }
     }
 
     #[test]
@@ -272,7 +329,15 @@ pub(crate) mod tests {
         ] {
             assert!(refused(ip.parse().unwrap()), "{ip}");
         }
-        for ip in ["10.0.0.5", "192.168.1.9", "172.16.0.1", "100.101.1.1", "8.8.8.8", "fd12:3456::1", "2606:4700::1"] {
+        for ip in [
+            "10.0.0.5",
+            "192.168.1.9",
+            "172.16.0.1",
+            "100.101.1.1",
+            "8.8.8.8",
+            "fd12:3456::1",
+            "2606:4700::1",
+        ] {
             assert!(!refused(ip.parse().unwrap()), "{ip}");
         }
     }
@@ -304,8 +369,15 @@ pub(crate) mod tests {
     async fn names_are_checked_after_resolution() {
         let (url, task) = serve(vec![http("200 OK", b"secret")]).await;
         let url = url.replace("127.0.0.1", "localhost");
-        let Err(e) = Http::new(true).unwrap().send(get(&url)).await else { panic!("reached loopback") };
-        assert_eq!(e, Reason::AddressRefused { host: "localhost".into() });
+        let Err(e) = Http::new(true).unwrap().send(get(&url)).await else {
+            panic!("reached loopback")
+        };
+        assert_eq!(
+            e,
+            Reason::AddressRefused {
+                host: "localhost".into()
+            }
+        );
         assert!(!task.is_finished());
         task.abort();
     }
@@ -334,19 +406,37 @@ pub(crate) mod tests {
         .await;
         let c = Http::new(false).unwrap();
         assert!(matches!(c.send(get(&url)).await, Ok(Answer::Ok(b)) if b == b"fine"));
-        for code in ["response_too_large", "response_too_large", "redirect_refused"] {
-            let Err(e) = c.send(get(&url)).await else { panic!() };
+        for code in [
+            "response_too_large",
+            "response_too_large",
+            "redirect_refused",
+        ] {
+            let Err(e) = c.send(get(&url)).await else {
+                panic!()
+            };
             assert_eq!(e.code(), code);
         }
-        let Err(e) = c.send(get(&url)).await else { panic!() };
-        assert_eq!(e, Reason::RateLimited { host: "127.0.0.1".into(), retry_after_s: Some(120) });
-        let Err(e) = c.send(get(&url)).await else { panic!() };
+        let Err(e) = c.send(get(&url)).await else {
+            panic!()
+        };
+        assert_eq!(
+            e,
+            Reason::RateLimited {
+                host: "127.0.0.1".into(),
+                retry_after_s: Some(120)
+            }
+        );
+        let Err(e) = c.send(get(&url)).await else {
+            panic!()
+        };
         assert!(e.is_retryable());
         for req in task.await.unwrap() {
             let req = String::from_utf8(req).unwrap().to_lowercase();
             assert!(req.contains("user-agent: timestamp-client/1.0\r\n"));
         }
-        let Err(e) = c.send(get(&url)).await else { panic!() };
+        let Err(e) = c.send(get(&url)).await else {
+            panic!()
+        };
         assert_eq!(e.code(), "connection_failed");
     }
 }

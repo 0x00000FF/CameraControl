@@ -80,7 +80,10 @@ fn verify_ots(proof: &Proof, sha256: &[u8; 32]) -> Result<Verdict> {
         _ => None,
     });
     match calendar {
-        Some(calendar) => Ok(Verdict::not_valid(StampStatus::Pending, Reason::PendingAttestation { calendar })),
+        Some(calendar) => Ok(Verdict::not_valid(
+            StampStatus::Pending,
+            Reason::PendingAttestation { calendar },
+        )),
         None => Err(Reason::NoBitcoinAttestation),
     }
 }
@@ -107,7 +110,10 @@ pub struct Client {
 
 impl Client {
     pub fn new() -> Result<Self> {
-        Ok(Self { http: Http::new(true)?, explorers: bitcoin::EXPLORERS.map(str::to_owned) })
+        Ok(Self {
+            http: Http::new(true)?,
+            explorers: bitcoin::EXPLORERS.map(str::to_owned),
+        })
     }
 
     /// Obtains a proof for a digest. An RFC 3161 token is returned only after
@@ -142,7 +148,9 @@ impl Client {
             }
             TimestampKind::OpenTimestamps => {
                 let mut nonce = [0; 16];
-                getrandom::fill(&mut nonce).map_err(|e| Reason::Internal { detail: format!("random numbers: {e}") })?;
+                getrandom::fill(&mut nonce).map_err(|e| Reason::Internal {
+                    detail: format!("random numbers: {e}"),
+                })?;
                 let (build, submitted) = ots::blind(sha256, nonce);
                 let answer = self
                     .post(Request {
@@ -178,7 +186,11 @@ impl Client {
     ///
     /// The returned proof can still be `Pending`, when the calendar's part is
     /// complete but the block could not be checked yet; store it all the same.
-    pub async fn upgrade(&self, service: &TimestampService, proof: &Proof) -> Result<Option<Proof>> {
+    pub async fn upgrade(
+        &self,
+        service: &TimestampService,
+        proof: &Proof,
+    ) -> Result<Option<Proof>> {
         if proof.kind != TimestampKind::OpenTimestamps || service.kind != proof.kind {
             return Err(Reason::WrongServiceKind);
         }
@@ -190,7 +202,9 @@ impl Client {
         if bitcoin_attestations(&file.attestations()?).is_empty() {
             let mut refused = None;
             for (commitment, attestation) in file.attestations()? {
-                let Attestation::Pending(uri) = attestation else { continue };
+                let Attestation::Pending(uri) = attestation else {
+                    continue;
+                };
                 match self.ask_calendar(service, &uri, &commitment).await {
                     Ok(Some(more)) => {
                         file.complete(&commitment, &more)?;
@@ -207,11 +221,16 @@ impl Client {
 
         let attestations = file.attestations()?;
         let blocks = bitcoin_attestations(&attestations);
-        let mut out = Proof { data: file.serialize(), ..proof.clone() };
+        let mut out = Proof {
+            data: file.serialize(),
+            ..proof.clone()
+        };
         let mut unverified = None;
         for (commitment, height) in blocks {
             let checked = match bitcoin::header(&self.http, &self.explorers, height).await {
-                Ok(header) => bitcoin::check(&header, height, commitment).map(|time| (header, time)),
+                Ok(header) => {
+                    bitcoin::check(&header, height, commitment).map(|time| (header, time))
+                }
                 Err(e) => Err(e),
             };
             match checked {
@@ -236,22 +255,45 @@ impl Client {
 
     /// Like [`verify`], but asks the block explorers for the header again
     /// instead of relying on the stored one.
-    pub async fn verify(&self, proof: &Proof, sha256: &[u8; 32], service: &TimestampService) -> Verdict {
+    pub async fn verify(
+        &self,
+        proof: &Proof,
+        sha256: &[u8; 32],
+        service: &TimestampService,
+    ) -> Verdict {
         let stored = verify(proof, sha256, service);
-        let (true, Some(height)) = (stored.valid, stored.bitcoin_block) else { return stored };
+        let (true, Some(height)) = (stored.valid, stored.bitcoin_block) else {
+            return stored;
+        };
         match bitcoin::header(&self.http, &self.explorers, height).await {
             Ok(header) if Some(header) == proof.bitcoin_header => stored,
             Ok(_) => Verdict::not_valid(StampStatus::Failed, Reason::BlockHeaderInvalid { height }),
-            Err(reason) => Verdict { valid: false, status: StampStatus::Pending, reason: Some(reason), ..stored },
+            Err(reason) => Verdict {
+                valid: false,
+                status: StampStatus::Pending,
+                reason: Some(reason),
+                ..stored
+            },
         }
     }
 
-    async fn ask_calendar(&self, service: &TimestampService, uri: &str, commitment: &[u8]) -> Result<Option<Node>> {
+    async fn ask_calendar(
+        &self,
+        service: &TimestampService,
+        uri: &str,
+        commitment: &[u8],
+    ) -> Result<Option<Node>> {
         let url = ots::known_calendar(uri, &service.url)?;
         let path = format!("timestamp/{}", data_encoding::HEXLOWER.encode(commitment));
-        let request =
-            Request { url: join(&url, &path), body: None, accept: OTS_ACCEPT, limit: ots::MAX_CALENDAR_ANSWER };
-        let Answer::Ok(answer) = self.http.send(request).await? else { return Ok(None) };
+        let request = Request {
+            url: join(&url, &path),
+            body: None,
+            accept: OTS_ACCEPT,
+            limit: ots::MAX_CALENDAR_ANSWER,
+        };
+        let Answer::Ok(answer) = self.http.send(request).await? else {
+            return Ok(None);
+        };
         let more = Node::parse(&answer)?;
         // Calendars also answer with where the commitment has got to so far.
         let mut found = Vec::new();
