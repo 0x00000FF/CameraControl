@@ -563,7 +563,7 @@ setInterval(() => {
   if (x !== null) {
     if (!seen) { seen = now; track++; const r = Math.random(); walker = r < 0.1 ? null : r < 0.4 ? 9 + Math.floor(Math.random() * 14) : 1 + Math.floor(Math.random() * 8); if (!people.has(walker)) walker = null; }
     const known = now - seen > 900 && walker ? people.get(walker) : null;
-    setTimeout(() => emit({ type: 'tracks', captured_at: iso(now), tracks: [{ track_id: track, body: figureBody(x), face: figureFace(x), person_id: known?.id ?? null, similarity: known ? 0.62 + Math.sin(t) * 0.05 : null, label: known?.name ?? '' }] }), visionMs());
+    setTimeout(() => emit({ type: 'tracks', captured_at: iso(now), tracks: [{ track_id: track, body: figureBody(x), face: figureFace(x), person_id: known?.id ?? null, similarity: known ? 0.62 + Math.sin(t) * 0.05 : null, name: known?.name ?? null, temp_no: known?.temp_no ?? null, registered: !!known?.registered, color: known ? labelsOf(known)[0]?.color ?? null : null }] }), visionMs());
   } else if (seen) {
     emit({ type: 'tracks', captured_at: iso(now), tracks: [] });
     emit({ type: 'passage', passage: passageOut(addPassage(seen, Math.floor(t / CYCLE) % 2 ? 'out' : 'in', walker)) });

@@ -1,4 +1,3 @@
-import type { Person } from './types';
 import { tr } from './i18n';
 import { saveUrl, request } from './api';
 import { statusStore } from './events';
@@ -30,7 +29,7 @@ export class Stage {
 
   constructor(readonly hasLive: boolean) { this.mode = new Store<'live' | 'playback'>(hasLive ? 'live' : 'playback'); }
 
-  attach(els: StageElements, onPick: (b: Box) => void, known: (id: number) => Person | undefined) {
+  attach(els: StageElements, onPick: (b: Box) => void) {
     this.els = els;
     const stream = (this.stream = new LivePlayer(els.live, els.still, this.live.set));
     const player = (this.player = new SegmentPlayer(els.a, els.b, this.playback.set));
@@ -39,7 +38,6 @@ export class Stage {
     player.setRate(this.rate.get());
     this.liveTracks.delay = () => (this.live.get().mode === 'live' ? stream.latency : 0);
     overlay.onPick = onPick;
-    this.liveTracks.known = known;
     overlay.read = () => {
       const cam = statusStore.get()?.camera, v = this.mode.get() === 'live' ? els.live : player.video();
       overlay.door = this.mode.get() === 'live' || player.frameTime() !== null ? (cam?.door ?? null) : null;

@@ -37,7 +37,10 @@ export interface Track {
   face: NormRect | null;
   person_id: number | null;
   similarity: number | null;
-  label: string | null;
+  name: string | null;
+  temp_no: number | null;
+  registered: boolean;
+  color: string | null;
 }
 export interface PassagePerson { id: number; name: string | null; temp_no: number | null; registered: boolean; labels: Label[] }
 export interface Passage {

@@ -3,7 +3,7 @@ import { type MessageKey, useT } from '@/lib/i18n';
 import Link from 'next/link';
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { saveUrl } from '@/lib/api';
-import { changes, directory } from '@/lib/directory';
+import { changes } from '@/lib/directory';
 import { statusStore, useEvent } from '@/lib/events';
 import { overlayOptions, type OverlayOptions } from '@/lib/overlay';
 import { useSession } from '@/lib/session';
@@ -42,7 +42,6 @@ export function Player({ ref, stage, span, onData }: { ref?: Ref<PlayerHandle>; 
     return stage.attach(
       { live: live.current!, still: still.current!, a: a.current!, b: b.current!, canvas: canvas.current! },
       (x) => { if (x.personId !== null) openPerson(x.personId); else if (x.passageId !== null) windows.set({ kind: 'passage', id: x.passageId }); },
-      (id) => directory.get().byId.get(id),
     );
   }, [stage]);
   useEvent('tracks', (e) => stage.liveTracks.push(e.tracks));

@@ -1,7 +1,7 @@
 import { api } from './api';
 import { mix, type Box } from './overlay';
 import { iso, now } from './time';
-import type { NormRect, Person, RecordedTrack, Track } from './types';
+import type { NormRect, RecordedTrack, Track } from './types';
 
 /** Points further apart than this are a gap, not a movement. */
 const GAP = 1000, BIN = 120_000, PAD = 2000;
@@ -11,7 +11,6 @@ export class LiveTracks {
   private samples: { at: number; tracks: Track[] }[] = [];
   /** Seconds of video buffered ahead of the frame on screen. */
   delay: () => number = () => 0;
-  known: (id: number) => Person | undefined = () => undefined;
 
   push(tracks: Track[]) {
     this.samples.push({ at: performance.now(), tracks });
@@ -25,11 +24,9 @@ export class LiveTracks {
     if (!a || t - a.at > GAP) return [];
     const k = b ? (t - a.at) / Math.max(1, b.at - a.at) : 0;
     return a.tracks.map((x) => {
-      const who = x.person_id === null ? undefined : this.known(x.person_id), y = b?.tracks.find((o) => o.track_id === x.track_id) ?? x;
+      const y = b?.tracks.find((o) => o.track_id === x.track_id) ?? x;
       return {
-        body: mix(x.body, y.body, k), face: mix(x.face, y.face, k), personId: x.person_id, passageId: null, name: who ? who.name : x.label || null, temp_no: who?.temp_no ?? null, similarity: x.similarity,
-        // The event does not say; the directory soon knows every id.
-        registered: who?.registered ?? false,
+        body: mix(x.body, y.body, k), face: mix(x.face, y.face, k), personId: x.person_id, passageId: null, name: x.name, temp_no: x.temp_no, similarity: x.similarity, registered: x.registered,
       };
     });
   };
