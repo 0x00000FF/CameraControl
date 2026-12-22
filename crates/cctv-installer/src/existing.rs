@@ -1,7 +1,7 @@
 //! Reinstalling: what an old disk holds. Looks only; databases are opened as
 //! a copy, never in place.
 use crate::{
-    compose::{compose, docker},
+    compose::{self, compose, docker},
     disks,
     host::{Host, Kind},
     paths::{DATA_MARKER, DB_MARKER, POSTGRES},
@@ -9,7 +9,7 @@ use crate::{
     run::Runner,
     systemd,
 };
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -188,14 +188,6 @@ pub struct Subject {
     pub backup: Option<String>,
 }
 
-pub fn steps(kind: Kind) -> &'static [&'static str] {
-    if kind == Kind::Compose {
-        &["images", "inspect"]
-    } else {
-        &["inspect"]
-    }
-}
-
 /// `--mount` takes one CSV record; quotes keep commas in paths.
 fn mount(from: &Path, to: &str) -> String {
     format!(
@@ -224,29 +216,13 @@ async fn clear(host: &Host) {
         .await;
 }
 
-/// Prepares the programs and asks cctv-server what is there.
+/// Asks cctv-server what is there.
 pub async fn inspect(
     host: &Host,
     run: &Runner,
     s: &Subject,
     key: Option<Zeroizing<String>>,
 ) -> Result<Value, Problem> {
-    // With systemd the programs are there already.
-    if host.kind == Kind::Compose && !run.is_done("images") {
-        run.start("images");
-        let built = async {
-            run.command(
-                "images",
-                compose(host, &["pull", "--policy", "missing", "db"]),
-            )
-            .await?;
-            run.command("images", compose(host, &["build", "api"]))
-                .await
-        };
-        let built = built.await;
-        run.end("images", built.clone());
-        built?;
-    }
     run.start("inspect");
     clear(host).await;
     let result = ask(host, run, s, key).await;
@@ -294,6 +270,8 @@ async fn inspection(host: &Host, run: &Runner, s: &Subject) -> Result<Command, P
     let mut c = docker(&[
         "run",
         "--rm",
+        "--pull",
+        "never",
         "-i",
         "--network",
         "none",
@@ -324,18 +302,9 @@ async fn inspection(host: &Host, run: &Runner, s: &Subject) -> Result<Command, P
         }
         _ => {}
     }
-    // The project's own image name, whatever compose.yaml calls it.
-    let config = compose(host, &["config", "--images", "api"])
-        .output()
-        .await
-        .context("asking for the image")
-        .map_err(Problem::from)?;
-    let images = String::from_utf8_lossy(&config.stdout).into_owned();
-    let image = images
-        .lines()
-        .find(|l| l.contains("api"))
-        .ok_or_else(|| problem("internal", "no API image"))?;
-    c.args([image, "inspect", "--data-dir", "/data"]).args(more);
+    let [image, _] = compose::images(host).await.map_err(Problem::from)?;
+    c.args([&image, "inspect", "--data-dir", "/data"])
+        .args(more);
     Ok(c)
 }
 
@@ -347,6 +316,8 @@ async fn open_copy(host: &Host, run: &Runner, dir: &Path) -> Result<(), Problem>
     let mut copy = docker(&[
         "run",
         "--rm",
+        "--pull",
+        "never",
         "--network",
         "none",
         "--mount",
@@ -365,6 +336,8 @@ async fn open_copy(host: &Host, run: &Runner, dir: &Path) -> Result<(), Problem>
     let mut start = docker(&[
         "run",
         "-d",
+        "--pull",
+        "never",
         "--name",
         &container,
         "--network",

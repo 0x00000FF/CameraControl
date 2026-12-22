@@ -459,7 +459,7 @@ impl Wizard {
     pub fn inspect(self: &Arc<Self>, key: Option<Zeroizing<String>>) -> Result<(), Problem> {
         let subject = self.subject()?;
         if self.runner.progress().state == State::Running
-            || !self.inspector.begin(existing::steps(self.host.kind), true)
+            || !self.inspector.begin(&["inspect"], true)
         {
             return Err(problem("running", "already at work"));
         }

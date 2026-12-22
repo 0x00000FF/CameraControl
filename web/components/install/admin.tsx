@@ -9,7 +9,7 @@ import { Select } from '../ui/select';
 import { Notice, Pane, Row } from './bits';
 
 export const MIN_PASSWORD = 10;
-export const actionsOf = (kind: State['kind']) => (kind === 'compose' ? ['directories', 'config', 'images', 'database', 'admin', 'server', 'health'] as const : ['directories', 'database', 'config', 'admin', 'server', 'health'] as const);
+export const actionsOf = (kind: State['kind']) => (kind === 'compose' ? ['directories', 'config', 'database', 'admin', 'server', 'health'] as const : ['directories', 'database', 'config', 'admin', 'server', 'health'] as const);
 
 /** Actions with their wording; taking over an account is worded differently from creating one. */
 export function planOf(kind: State['kind'], c: Choices) {

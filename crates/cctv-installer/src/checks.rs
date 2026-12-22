@@ -1,6 +1,6 @@
 //! What the landing page says about the host.
 use crate::{
-    compose::docker,
+    compose::{self, docker},
     host::{Host, Kind},
     problem::{Problem, problem},
     systemd,
@@ -107,7 +107,30 @@ async fn engine(host: &Host) -> Vec<Check> {
         )
     };
     let dir = info["DockerRootDir"].as_str().unwrap_or("/var/lib/docker");
-    vec![first, space(host, Path::new(dir), 6 * GB, 15 * GB)]
+    // The images are there already.
+    let space = space(host, Path::new(dir), 2 * GB, 6 * GB);
+    vec![first, images(host).await, space]
+}
+
+/// Nothing is built or pulled during the installation, so all must be there.
+async fn images(host: &Host) -> Check {
+    let missing = |e: String| {
+        let p = problem("images_missing", "program images are missing").with("detail", e);
+        blocking("build", p, Some("docker compose up -d --build".into()))
+    };
+    let names = match compose::images(host).await {
+        Ok(n) => n,
+        Err(e) => return missing(format!("{e:#}")),
+    };
+    for n in &names {
+        if ask(&["image", "inspect", "--format", "{{.Id}}", n])
+            .await
+            .is_err()
+        {
+            return missing(n.clone());
+        }
+    }
+    ok("build", problem("build_ok", "the images are there"))
 }
 
 /// Room for programs and images.

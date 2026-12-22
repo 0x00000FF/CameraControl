@@ -105,7 +105,7 @@ export function SourceStep() {
         <p className="notice warning">{t('retention_paused')}</p>
       </Pane>
       <Pane title={t('found')} extra={!running && broken && <Button icon="refresh" onClick={() => void start()}>{t('recheck')}</Button>}>
-        {running && <><p className="lead">{t('inspecting')}</p><ol className="tasks">{got?.progress.actions.map((a) => <li key={a.id} className={a.state}><i>{a.state === 'running' ? <span className="spin" /> : <Icon name={a.state === 'done' ? 'check' : 'minus'} />}</i><div><b>{a.id === 'images' ? t('inspect_images') : t('inspect_inspect')}</b></div></li>)}</ol><p className="num dim last cut">{got?.last}</p></>}
+        {running && <><p className="lead">{t('inspecting')}</p><ol className="tasks">{got?.progress.actions.map((a) => <li key={a.id} className={a.state}><i>{a.state === 'running' ? <span className="spin" /> : <Icon name={a.state === 'done' ? 'check' : 'minus'} />}</i><div><b>{t('inspect_inspect')}</b></div></li>)}</ol><p className="num dim last cut">{got?.last}</p></>}
         {!running && broken && <><p className="lead bad">{t('inspect_failed')}</p><Notice problem={broken} /></>}
         {found && !running && <dl>
           <Row name={t('recordings')}><span className="num">{t('recordings_n', { n: found.recordings.count, size: fBytes(found.recordings.bytes) })}</span></Row>

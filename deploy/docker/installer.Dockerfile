@@ -7,7 +7,7 @@ COPY crates/ crates/
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
     cargo build --release --locked -p cctv-installer && cp target/release/cctv-installer /
 
-# Has Compose and Buildx, which build and start the rest.
+# Has Compose, which starts the rest.
 FROM docker:29-cli
 RUN apk add --no-cache curl
 COPY --from=build /cctv-installer /usr/local/bin/

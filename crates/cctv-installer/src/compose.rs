@@ -20,10 +20,9 @@ use std::{
 };
 use tokio::process::Command;
 
-pub const ACTIONS: [&str; 7] = [
+pub const ACTIONS: [&str; 6] = [
     "directories",
     "config",
-    "images",
     "database",
     "admin",
     "server",
@@ -45,6 +44,27 @@ pub fn compose(host: &Host, args: &[&str]) -> Command {
     // Go takes the working directory from PWD, which keeps the link's name.
     c.args(args).current_dir(&host.repo).env("PWD", &host.repo);
     c
+}
+
+/// The images that `docker compose up` left for the installation to start:
+/// the server's, whatever compose.yaml calls it, and the database's.
+pub async fn images(host: &Host) -> Result<[String; 2]> {
+    let out = compose(host, &["config", "--format", "json"])
+        .output()
+        .await
+        .context("running docker")?;
+    ensure!(
+        out.status.success(),
+        "reading compose.yaml: {}",
+        String::from_utf8_lossy(&out.stderr).trim()
+    );
+    let v: Value = serde_json::from_slice(&out.stdout)?;
+    let of = |s: &str| {
+        let name = v["services"][s]["image"].as_str();
+        name.map(str::to_owned)
+            .with_context(|| format!("compose.yaml names no image for {s}"))
+    };
+    Ok([of("api")?, of("db")?])
 }
 
 /// Finds out from Docker which container this is, and from which directory on
@@ -118,7 +138,7 @@ pub fn override_file(host: &Host, r: &Record, config_hash: &str) -> String {
         out +=
             "  # Installation is over: never started again.\n  installer: { profiles: [setup] }\n";
     }
-    out += "  db:\n    profiles: !reset []\n    volumes:\n";
+    out += "  db:\n    scale: 1\n    volumes:\n";
     out += &bind(
         &r.database_dir,
         Path::new("/var/lib/postgresql"),
@@ -126,9 +146,9 @@ pub fn override_file(host: &Host, r: &Record, config_hash: &str) -> String {
     );
     out += "  api:\n";
     if r.settled {
-        out += "    profiles: !reset []\n";
+        out += "    scale: 1\n";
     } else {
-        out += "    # Not started by anyone before it is safe: old footage would be deleted.\n    profiles: [after-installation]\n";
+        out += "    # Not started by anyone before it is safe: old footage would be deleted.\n    scale: 0\n";
     }
     out += &format!("    user: \"{}:{}\"\n", r.uid, r.gid);
     let groups: Vec<_> = host.groups.iter().map(|g| format!("\"{g}\"")).collect();
@@ -268,17 +288,14 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
             }
             Ok(())
         }
-        "images" => {
-            run.command(id, compose(host, &["pull", "--policy", "missing", "db"]))
-                .await?;
-            run.command(id, compose(host, &["build", "api"])).await
-        }
         "database" => {
             // The image decides which user the server runs as.
             let image = format!("postgres:{POSTGRES}");
             let ask = [
                 "run",
                 "--rm",
+                "--pull",
+                "never",
                 "--network",
                 "none",
                 "--entrypoint",
@@ -314,6 +331,8 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
                             "up",
                             "-d",
                             "--no-build",
+                            "--pull",
+                            "never",
                             "--wait",
                             "--wait-timeout",
                             "180",
@@ -348,6 +367,8 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
                 let c = [
                     "run",
                     "--rm",
+                    "--pull",
+                    "never",
                     "-T",
                     "--no-deps",
                     "api",
@@ -367,6 +388,8 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
                 &[
                     "run",
                     "--rm",
+                    "--pull",
+                    "never",
                     "-T",
                     "--no-deps",
                     "api",
@@ -381,7 +404,15 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
             Ok(generate(host, &r)?)
         }
         "server" => {
-            let mut up = vec!["up", "-d", "--no-build", "--no-deps", "api"];
+            let mut up = vec![
+                "up",
+                "-d",
+                "--no-build",
+                "--pull",
+                "never",
+                "--no-deps",
+                "api",
+            ];
             // Only then does HAProxy need to restart, which cuts the page's connection.
             if r.api_port != host.api_port {
                 up.push("haproxy");
@@ -526,14 +557,10 @@ mod tests {
                 .trim()
                 .to_owned()
         };
-        assert_eq!(
-            api(&o),
-            "profiles: [after-installation]",
-            "not before old data is taken over"
-        );
+        assert_eq!(api(&o), "scale: 0", "not before old data is taken over");
         (r.settled, r.installed, r.api_port) = (true, true, 8081);
         let o = override_file(&h, &r, "abc");
-        assert!(o.contains("\n  api:\n    profiles: !reset []\n"));
+        assert!(o.contains("\n  api:\n    scale: 1\n"));
         assert!(o.contains("installer: { profiles: [setup] }") && o.contains("127.0.0.1:8081"));
     }
 
