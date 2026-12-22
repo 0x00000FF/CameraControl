@@ -1,6 +1,6 @@
 # HTTP API
 
-Same origin, JSON, prefix `/api`. Times are RFC 3339 UTC with milliseconds. Auth is the `cctv_session` HttpOnly SameSite=Strict cookie. Everything but `GET /api/session`, `setup` and the sign-in calls needs it. Mutations and WebSockets check `Origin`. Errors: `{"error":{"code":"snake_case","message":"한국어 문장"}}`, 401 when signed out, 429 with `Retry-After` when throttled.
+Served by Rust, reached by browsers through the Next.js server on one origin. JSON, prefix `/api`. Times are RFC 3339 UTC with milliseconds. Auth is the `cctv_session` HttpOnly SameSite=Strict cookie. Everything but `GET /api/session`, `setup` and the sign-in calls needs it. Mutations and WebSockets check `Origin` against `server.public_url` and `allowed_origins`. Errors: `{"error":{"code":"snake_case","message":"한국어 문장"}}`, 401 when signed out, 429 with `Retry-After` when throttled.
 
 ## Session
 - `GET /api/session` → `{authenticated, setup_required, username|null, timezone, camera_name}`
@@ -21,7 +21,7 @@ Changes need a sign-in or re-authentication within the last 10 minutes, else 403
 `options` and `credential` use the WebAuthn JSON forms (`PublicKeyCredential.parseCreationOptionsFromJSON` / `toJSON`). Passkeys need `server.public_url` with a host name over HTTPS (or localhost); browsers refuse IP addresses.
 
 ## Status
-`GET /api/status` → `{capture: CaptureStats, motion: MotionState, vision: {enabled, ok, avg_ms}, storage: {total_bytes, free_bytes, recordings_bytes, oldest_at|null, retention_days}, uptime_s, today: {in, out, unknown_direction, unregistered}, camera: {name, width, height, fps, door: NormRect|null}}`
+`GET /api/status` → `{capture: CaptureStats, recording: {mode:"motion"|"continuous", pre_roll_seconds, post_roll_seconds}, motion: MotionState, vision: {enabled, ok, avg_ms}, storage: {total_bytes, free_bytes, recordings_bytes, oldest_at|null, retention_days}, uptime_s, today: {in, out, unknown_direction, unregistered}, camera: {name, width, height, fps, door: NormRect|null}}`
 
 ## Live
 - `WS /api/live`: first text message `{"codec":"avc1.xxxxxx"}`, then binary: init segment, then fMP4 chunks starting at a keyframe. Closed with 1012 on encoder restart; reconnect.
@@ -55,8 +55,8 @@ Changes need a sign-in or re-authentication within the last 10 minutes, else 403
 - `GET /api/faces/{id}.jpg`
 
 ## Timeline
-- `GET /api/timeline?from&to&person_id&label_id` → `{recordings:[{id, started_at, ended_at}], motion:[{started_at, ended_at, peak}], passages:[{id, started_at, ended_at, direction, person_id|null, name|null, registered, color|null}]}`. Up to 31 days. Adjacent recordings and motion are merged to at most ~2000 intervals per list on long ranges (`id` is then the first recording). Gaps between recordings are missing footage. Filters apply to passages only.
-- `GET /api/timeline/thumb.jpg?t=`: nearest preview (320 px wide, one per 10 s), 404 when none within 30 s
+- `GET /api/timeline?from&to&person_id&label_id` → `{mode, offline:[{started_at, ended_at}], recordings:[{id, started_at, ended_at}], motion:[{started_at, ended_at, peak}], passages:[{id, started_at, ended_at, direction, person_id|null, name|null, registered, color|null}]}`. Up to 31 days. Adjacent recordings and motion are merged to at most ~2000 intervals per list on long ranges (`id` is then the first recording). `offline` is time the camera or server was down. Other gaps are idle time in motion mode; in continuous mode every gap is missing footage. Filters apply to passages only.
+- `GET /api/timeline/thumb.jpg?t=`: nearest preview (320 px wide, one per 10 s), 404 when none within 30 s; previews exist only for recorded time
 
 ## Recordings
 - `GET /api/recordings?from&to` → `[{id, started_at, ended_at, bytes, had_motion}]` oldest first, max 24 h

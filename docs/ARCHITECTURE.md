@@ -1,17 +1,19 @@
 # Architecture
 
-One process, one camera, everything local. No image or biometric leaves the host.
+Two services on one host: `cctv-server` (Rust), the backend API server that also owns the camera, and `web` (Next.js), the frontend server. The browser talks only to Next.js, which proxies `/api`, WebSockets included, to Rust. Rust serves no pages. One camera, everything local. No image or biometric leaves the host.
 
 ```
 V4L2 MJPEG 1080p30
   └ capture thread: decode → NV12 → burn timestamp → motion
       ├ every frame → ffmpeg child (h264_vaapi, fallback libx264), encoded ONCE
-      │     ├ 60 s MP4 segments, crash safe → <data_dir>/recordings/YYYY/MM/DD/
+      │     ├ recorder: MP4 segments, max 60 s, crash safe → <data_dir>/recordings/YYYY/MM/DD/
       │     └ fMP4 on stdout → LiveFeed → WebSocket viewers
       └ latest frame (watch) → vision thread, only while motion is active or tracks are alive
             person + face detection → tracker → SFace embedding → gallery match
             └ VisionEvent → server → SQLite + WebSocket
 ```
+
+Recording is by motion unless `recording.mode = "continuous"`. The encoder always runs, for live view and pre-roll: the last `pre_roll_seconds` of encoded GOPs stay in memory, are written first when motion starts, and recording ends `post_roll_seconds` after motion stops. Overlapping motion extends the recording. Nothing is written to disk while idle, previews included.
 
 | Crate | Public surface |
 |---|---|
@@ -19,7 +21,7 @@ V4L2 MJPEG 1080p30
 | `cctv-capture` | `start(&Config, mpsc::Sender<SegmentClosed>, CancellationToken) -> Result<CaptureHandle>`; handle has `frames: watch::Receiver<Option<Arc<Frame>>>`, `motion: watch::Receiver<MotionState>`, `live: LiveFeed`, `stats: watch::Receiver<CaptureStats>`, `async fn join(self)` |
 | `cctv-vision` | `Engine::new(&Config) -> Result<Engine>`; `engine.analyze_image(&[u8]) -> Result<Vec<FaceSample>>` for enrolment; `start(Arc<Engine>, &Config, frames, motion, Gallery, mpsc::Sender<VisionEvent>, CancellationToken) -> JoinHandle<()>` |
 | `cctv-store` | `Store::open(&Config)`: SQLite, embedding encryption, segment index, retention, gallery |
-| `cctv-server` | Binary `cctv-server`: HTTP/WS API (docs/API.md), auth, wiring, static web files |
+| `cctv-server` | Binary `cctv-server`: HTTP/WS API (docs/API.md), auth, wiring. API only |
 
 Rules
 - Never block capture. A slow consumer loses frames; recording takes priority over vision and live view.
