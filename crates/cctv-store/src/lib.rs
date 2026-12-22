@@ -9,13 +9,17 @@
 #![allow(clippy::type_complexity)]
 
 mod accounts;
+mod adopt;
+mod backup;
 mod crypto;
 mod evidence;
 mod files;
+mod hold;
 mod labels;
 mod locations;
 mod passages;
 mod people;
+mod pg;
 mod recordings;
 mod retention;
 mod roots;
@@ -24,12 +28,17 @@ mod timeline;
 mod tracks;
 
 pub use accounts::{AuditEntry, NewAudit, PasskeyRow, Session, Totp, User};
+pub use adopt::{Adopted, Adoption, Encrypted, Footage, Found, inspect_database, inspect_directory};
+pub use backup::{Backup, Manifest, Summary, list_backups, read_backup};
+pub use crypto::RecoveryKey;
 pub use evidence::{Evidence, Hashed, Integrity, IntegrityCheck, Sha256, Stamp, StampJob, StampState, ToHash};
 pub use files::Disk;
+pub use hold::{Hold, HoldReason, WouldDelete};
 pub use labels::{LABEL_COLORS, Label};
 pub use locations::StorageState;
 pub use passages::{PassageFilter, PassageKind, PassagePatch, PassageRow, PersonRef, Today};
 pub use people::{FaceRow, PeopleFilter, PersonRow};
+pub use pg::{DatabaseState, supported_schema, use_client_programs};
 pub use recordings::{RecordingRow, RecordingStats};
 pub use roots::{Directory, PathError, Roots, Volume};
 pub use timeline::{MotionSpan, OutageKind, PREVIEW_SECONDS, Span, Timeline, TimelinePassage};
@@ -54,6 +63,10 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
+
+/// Names the model behind `cctv_core::Embedding`. To be changed together with
+/// the one in cctv-vision: only embeddings of the same model are compared.
+pub const FACE_MODEL: &str = "sface_2021dec";
 
 static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!();
 
@@ -113,6 +126,11 @@ pub(crate) struct Inner {
     key_file: PathBuf,
     cipher: OnceLock<crypto::Cipher>,
     pool: PgPool,
+    /// Never to be shown.
+    pub(crate) url: String,
+    /// Of the embeddings vision delivers.
+    pub(crate) model: String,
+    pub(crate) backing_up: tokio::sync::Mutex<()>,
     ready: AtomicBool,
     /// Serialises changes to people and faces, so that the published gallery
     /// always follows commit order.
@@ -145,7 +163,7 @@ pub struct Store(Arc<Inner>);
 
 /// Never put the URL or this error's source in a log line: it may hold a password.
 fn pool(cfg: &BootConfig, max: u32) -> AnyResult<PgPool> {
-    let opts = PgConnectOptions::from_str(&cfg.database.url)
+    let opts = PgConnectOptions::from_str(&pg::readable(&cfg.database.url))
         .map_err(|_| anyhow!("database.url is not a valid PostgreSQL URL"))?
         .application_name("cctv-server")
         .options([("statement_timeout", "20s"), ("lock_timeout", "10s"), ("idle_in_transaction_session_timeout", "30s")])
@@ -159,6 +177,10 @@ fn pool(cfg: &BootConfig, max: u32) -> AnyResult<PgPool> {
 impl Store {
     /// Does not touch the database yet. Must run inside a Tokio runtime.
     pub fn open(cfg: &BootConfig) -> AnyResult<Self> {
+        Self::open_with_model(cfg, FACE_MODEL)
+    }
+
+    pub fn open_with_model(cfg: &BootConfig, model: &str) -> AnyResult<Self> {
         Ok(Self(Arc::new(Inner {
             roots: Roots::new(cfg.storage_roots.clone()),
             locations: Default::default(),
@@ -166,6 +188,9 @@ impl Store {
             key_file: cfg.key_file.clone(),
             cipher: OnceLock::new(),
             pool: pool(cfg, 12)?,
+            url: cfg.database.url.clone(),
+            model: model.to_owned(),
+            backing_up: Default::default(),
             ready: AtomicBool::new(false),
             people: Default::default(),
             gallery: Arc::new(ArcSwap::from_pointee(vec![])),
@@ -191,10 +216,8 @@ impl Store {
         // A first plain connection, so that "database away" is told apart
         // from a failing migration.
         drop(i.pool.acquire().await?);
-        MIGRATIONS.run(&i.pool).await.map_err(|e| match e {
-            sqlx::migrate::MigrateError::Execute(e) => Error::from(e),
-            e => Error::Internal(anyhow!(e).context("migrating the database")),
-        })?;
+        self.back_up_before_migration().await?;
+        self.migrate().await?;
         i.load_key().await?;
         let mut c = i.pool.acquire().await?;
         let g = i.load_gallery(&mut c).await?;
@@ -203,6 +226,46 @@ impl Store {
         self.load_locations().await?;
         i.ready.store(true, Ordering::Release);
         Ok(())
+    }
+
+    async fn migrate(&self) -> Result<()> {
+        MIGRATIONS.run(&self.0.pool).await.map_err(|e| match e {
+            sqlx::migrate::MigrateError::Execute(e) => Error::from(e),
+            e => Error::Internal(anyhow!(e).context("migrating the database")),
+        })
+    }
+
+    /// An older database is copied before it is changed, unless no storage
+    /// directory is there to take the copy.
+    async fn back_up_before_migration(&self) -> Result<()> {
+        let mut c = self.0.pool.acquire().await?;
+        match pg::state(&mut c).await? {
+            DatabaseState::Empty => return Ok(()),
+            DatabaseState::Other => return Err(Error::Conflict("database_foreign")),
+            DatabaseState::Ours(v) => match v.last().map(|v| v.cmp(&supported_schema())) {
+                Some(std::cmp::Ordering::Greater) => return Err(Error::Conflict("database_newer")),
+                Some(std::cmp::Ordering::Less) => {}
+                _ => return Ok(()),
+            },
+        }
+        let dir: Option<String> =
+            query_scalar("SELECT value->'storage'->>'data_dir' FROM settings").fetch_optional(&mut *c).await?.flatten();
+        drop(c);
+        self.load_locations().await?;
+        let l = self.blocking(move |i| {
+            let real = dir.and_then(|d| std::path::Path::new(&d).canonicalize().ok());
+            Ok(i.locations.load().values().find(|l| real.as_deref() == Some(l.dir.root()) && l.is_present()).cloned())
+        });
+        match l.await? {
+            Some(l) => match self.backup_into(&l.dir).await {
+                Err(Error::Internal(e)) => Err(Error::Internal(e.context("no backup, hence no upgrade of the database"))),
+                r => r.map(drop),
+            },
+            None => {
+                tracing::warn!("upgrading the database without a backup: no storage directory is available");
+                Ok(())
+            }
+        }
     }
 
     pub fn is_ready(&self) -> bool {
@@ -320,9 +383,7 @@ impl Inner {
         // A sealed constant tells a wrong key from a damaged row.
         let check: Option<Vec<u8>> =
             query_scalar("SELECT value FROM meta WHERE key = 'key_check'").fetch_optional(&self.pool).await?;
-        let good = check.is_some_and(|v| {
-            v.split_at_checked(crypto::NONCE_LEN).is_some_and(|(n, s)| cipher.open(crypto::Slot::Check, n, s).is_ok())
-        });
+        let good = check.is_some_and(|v| backup::opens(&cipher, &v));
         if !good {
             if encrypted > 0 {
                 return Err(Error::Internal(anyhow!(
@@ -345,7 +406,8 @@ impl Inner {
     async fn load_gallery(&self, c: &mut PgConnection) -> Result<Loaded> {
         let cipher = self.cipher()?;
         let rows: Vec<(i64, i64, Vec<u8>, Vec<u8>)> =
-            sqlx::query_as("SELECT id, person_id, nonce, embedding FROM faces ORDER BY person_id, id")
+            sqlx::query_as("SELECT id, person_id, nonce, embedding FROM faces WHERE model = $1 ORDER BY person_id, id")
+                .bind(&self.model)
                 .fetch_all(&mut *c)
                 .await?;
         let mut gallery = Vec::with_capacity(rows.len());

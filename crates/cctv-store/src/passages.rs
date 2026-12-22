@@ -236,8 +236,8 @@ impl Store {
         let (nonce, sealed) = sealed.unzip();
         query(
             "INSERT INTO passages(id, run, track_no, started_at, ended_at, direction, person_id, similarity, face_quality,
-                                  location_id, face_path, face_nonce, face_embedding, snapshot_path)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
+                                  location_id, face_path, face_nonce, face_embedding, snapshot_path, face_model)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
         )
         .bind(id)
         .bind(run)
@@ -253,6 +253,7 @@ impl Store {
         .bind(nonce)
         .bind(sealed)
         .bind(&snapshot)
+        .bind(p.face.as_ref().map(|_| &self.0.model))
         .execute(&mut *c)
         .await?;
         let mut used: Vec<String> = snapshot.into_iter().collect();
@@ -371,7 +372,7 @@ impl Store {
             if new.is_none() {
                 // Nobody it could belong to, so no reason to keep it.
                 query(
-                    "UPDATE passages SET face_path = NULL, face_nonce = NULL, face_embedding = NULL, face_quality = NULL
+                    "UPDATE passages SET face_path = NULL, face_nonce = NULL, face_embedding = NULL, face_model = NULL, face_quality = NULL
                      WHERE id = $1",
                 )
                 .bind(id)
@@ -390,9 +391,9 @@ impl Store {
 
     /// Adds the passage's face to its registered person's samples.
     async fn learn_confirmed(&self, c: &mut PgConnection, id: i64, (at, crop): (Arc<Location>, String)) -> Result<Vec<i64>> {
-        type Row = (Option<i64>, Option<bool>, Option<i64>, Option<String>, Option<Vec<u8>>, Option<Vec<u8>>, Option<f32>);
-        let (person, registered, location, path, nonce, sealed, quality): Row = query_as(
-            "SELECT p.person_id, pe.registered, p.location_id, p.face_path, p.face_nonce, p.face_embedding, p.face_quality
+        type Row = (Option<i64>, Option<bool>, Option<i64>, Option<String>, Option<Vec<u8>>, Option<Vec<u8>>, Option<f32>, Option<String>);
+        let (person, registered, location, path, nonce, sealed, quality, model): Row = query_as(
+            "SELECT p.person_id, pe.registered, p.location_id, p.face_path, p.face_nonce, p.face_embedding, p.face_quality, p.face_model
              FROM passages p LEFT JOIN people pe ON pe.id = p.person_id WHERE p.id = $1",
         )
         .bind(id)
@@ -404,6 +405,9 @@ impl Store {
         let (Some(path), Some(nonce), Some(sealed)) = (path, nonce, sealed) else {
             return Err(Error::Conflict("no_face"));
         };
+        if model.as_ref() != Some(&self.0.model) {
+            return Err(Error::Conflict("old_face_model"));
+        }
         let had = query("UPDATE faces SET confirmed = true WHERE passage_id = $1 AND person_id = $2")
             .bind(id)
             .bind(person)

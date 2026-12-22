@@ -358,8 +358,8 @@ impl Store {
             query_scalar("SELECT nextval(pg_get_serial_sequence('faces', 'id'))").fetch_one(&mut *c).await?;
         let (nonce, sealed) = self.0.cipher()?.seal_embedding(Slot::Face(id), &face.embedding)?;
         let row = query_as(
-            "INSERT INTO faces(id, person_id, confirmed, passage_id, quality, created_at, location_id, crop_path, nonce, embedding)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, quality, created_at",
+            "INSERT INTO faces(id, person_id, confirmed, passage_id, quality, created_at, location_id, crop_path, nonce, embedding, model)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id, quality, created_at",
         )
         .bind(id)
         .bind(person_id)
@@ -371,6 +371,7 @@ impl Store {
         .bind(&crop)
         .bind(nonce)
         .bind(sealed)
+        .bind(&self.0.model)
         .fetch_one(&mut *c)
         .await?;
         untrash(c, at.id, &[crop]).await?;
@@ -429,9 +430,11 @@ pub(crate) fn new_crop_path() -> Result<String> {
 impl Inner {
     async fn samples(&self, c: &mut PgConnection, person_id: i64) -> Result<Vec<Sample>> {
         let rows: Vec<(i64, bool, f32, i64, String, Vec<u8>, Vec<u8>)> = query_as(
-            "SELECT id, confirmed, quality, location_id, crop_path, nonce, embedding FROM faces WHERE person_id = $1 ORDER BY id",
+            "SELECT id, confirmed, quality, location_id, crop_path, nonce, embedding FROM faces
+             WHERE person_id = $1 AND model = $2 ORDER BY id",
         )
         .bind(person_id)
+        .bind(&self.model)
         .fetch_all(c)
         .await?;
         let cipher = self.cipher()?;
@@ -530,8 +533,9 @@ impl Inner {
         let threshold = self.limits.load().match_threshold;
         let rows: Vec<(i64, i64, bool, bool, Vec<u8>, Vec<u8>)> = query_as(
             "SELECT f.id, f.person_id, pe.registered, f.confirmed, f.nonce, f.embedding
-             FROM faces f JOIN people pe ON pe.id = f.person_id",
+             FROM faces f JOIN people pe ON pe.id = f.person_id WHERE f.model = $1",
         )
+        .bind(&self.model)
         .fetch_all(&mut *c)
         .await?;
         let cipher = self.cipher()?;
@@ -613,7 +617,7 @@ pub(crate) async fn erase_biometrics(c: &mut PgConnection, people: &[i64]) -> Re
         .await?;
     gone.extend(
         query_as::<_, FileRef>(
-            "UPDATE passages p SET face_path = NULL, face_nonce = NULL, face_embedding = NULL
+            "UPDATE passages p SET face_path = NULL, face_nonce = NULL, face_embedding = NULL, face_model = NULL
              FROM (SELECT id, face_path FROM passages WHERE person_id = ANY($1) AND face_path IS NOT NULL FOR UPDATE) old
              WHERE p.id = old.id RETURNING p.location_id, old.face_path",
         )

@@ -1,7 +1,7 @@
 //! Directories that hold footage. After a move the old ones stay in use for
 //! what is in them. Each carries a marker file with an id the database knows:
 //! without it the disk is not mounted, and nothing may be written or deleted.
-use crate::{Error, Result, Store, files, files::DataDir, passages, people, recordings, timeline};
+use crate::{Error, HoldReason, Result, Store, backup, files, files::DataDir, hold::set_hold, passages, people, recordings, timeline};
 use anyhow::Context;
 use sqlx::{query, query_as, query_scalar};
 use std::{
@@ -83,7 +83,7 @@ impl Store {
 
         let locations = self.0.locations.load_full();
         for l in locations.values() {
-            let nested = [recordings::DIR, "snapshots", timeline::DIR].iter().any(|d| root.starts_with(l.dir.root().join(d)));
+            let nested = [recordings::DIR, "snapshots", timeline::DIR, backup::DIR].iter().any(|d| root.starts_with(l.dir.root().join(d)));
             if nested {
                 return Err(Error::Conflict("inside_storage"));
             }
@@ -120,11 +120,23 @@ impl Store {
                         m
                     }
                 };
-                query_scalar("INSERT INTO locations(path, marker, created_at) VALUES ($1,$2,now()) RETURNING id")
-                    .bind(&shown)
-                    .bind(marker)
-                    .fetch_one(self.db()?)
-                    .await?
+                let d = dir.clone();
+                let holds_footage =
+                    self.blocking(move |_| Ok(d.walk(recordings::DIR)?.iter().any(|p| p.ends_with(".mp4")))).await?;
+                let mut tx = self.db()?.begin().await?;
+                if holds_footage {
+                    // Or the next upkeep would delete what is past its time
+                    // before anybody has seen it.
+                    set_hold(&mut tx, HoldReason::Reinstalled).await?;
+                }
+                let id =
+                    query_scalar("INSERT INTO locations(path, marker, created_at) VALUES ($1,$2,now()) RETURNING id")
+                        .bind(&shown)
+                        .bind(marker)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                tx.commit().await?;
+                id
             }
         };
         self.load_locations().await?;

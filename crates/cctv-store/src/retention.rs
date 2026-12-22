@@ -1,5 +1,6 @@
 use crate::{
     FileRef, Result, Store, files,
+    hold::may_delete,
     locations::Location,
     people::erase_biometrics,
     timeline::{delete_hour, hour_floor, preview_hours},
@@ -15,11 +16,21 @@ use std::{
 
 const BATCH: i64 = 200;
 
+/// Settings are checked against the disk in use. On a smaller one left from
+/// before a move, the same limit could never be met and would delete
+/// everything.
+pub(crate) fn wanted_free(min_free: u64, total: u64) -> u64 {
+    if min_free < total { min_free } else { total / 10 }
+}
+
 impl Store {
     /// Erases the biometrics of unregistered visitors not seen for the
     /// configured time. Their passages stay. Returns how many it erased.
     pub async fn erase_expired(&self, now: DateTime<Utc>) -> Result<usize> {
         let mut p = self.people_tx().await?;
+        if !may_delete(&mut p.tx).await? {
+            return Ok(0);
+        }
         let ids: Vec<i64> = query_scalar(
             "UPDATE people SET erased_at = $1
              WHERE NOT registered AND erased_at IS NULL AND coalesce(last_seen_at, created_at) <= $2 RETURNING id",
@@ -30,7 +41,7 @@ impl Store {
         .await?;
         erase_biometrics(&mut p.tx, &ids).await?;
         let unnamed: Vec<FileRef> = query_as(
-            "UPDATE passages p SET face_path = NULL, face_nonce = NULL, face_embedding = NULL
+            "UPDATE passages p SET face_path = NULL, face_nonce = NULL, face_embedding = NULL, face_model = NULL
              FROM (SELECT id, face_path FROM passages
                    WHERE person_id IS NULL AND face_path IS NOT NULL AND ended_at <= $1 FOR UPDATE) old
              WHERE p.id = old.id RETURNING p.location_id, old.face_path",
@@ -63,6 +74,12 @@ impl Store {
     /// `maintain` with free space given instead of measured, for tests.
     #[doc(hidden)]
     pub async fn maintain_with_free(&self, now: DateTime<Utc>, free: Option<u64>) -> Result<()> {
+        query("DELETE FROM sessions WHERE expires_at <= $1").bind(now).execute(self.db()?).await?;
+        if self.hold().await?.is_some() {
+            // Finishes only what users have deleted. That the pause may begin
+            // right after this line is why every transaction below asks again.
+            return self.empty_trash().await;
+        }
         self.erase_expired(now).await?;
         let locations = self.present().await?;
         self.expire_by_age(now, &locations).await?;
@@ -73,11 +90,7 @@ impl Store {
                 let mut disks: BTreeMap<u64, (u64, Vec<Arc<Location>>)> = BTreeMap::new();
                 for l in measured {
                     let d = l.dir.disk()?;
-                    // Settings are checked against the disk in use. On a
-                    // smaller one left from before a move, the same limit
-                    // could never be met and would delete everything.
-                    let want = if min_free < d.total { min_free } else { d.total / 10 };
-                    let need = want.saturating_sub(free.unwrap_or(d.free));
+                    let need = wanted_free(min_free, d.total).saturating_sub(free.unwrap_or(d.free));
                     let dev = std::fs::metadata(l.dir.root())?.dev();
                     disks.entry(dev).or_insert((need, vec![])).1.push(l);
                 }
@@ -87,12 +100,16 @@ impl Store {
         for (need, locations) in disks.into_values() {
             self.free_space(need, &locations).await?;
         }
+        let mut tx = self.db()?.begin().await?;
+        if !may_delete(&mut tx).await? {
+            return Ok(());
+        }
         // Unregistered visitors live only through their passages.
         query(
             "DELETE FROM people p WHERE NOT registered AND erased_at IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM passages WHERE person_id = p.id)",
         )
-        .execute(self.db()?)
+        .execute(&mut *tx)
         .await?;
         // Boxes are of use only with footage. The last hour is spared: its
         // recording may not be finished or indexed yet.
@@ -100,9 +117,9 @@ impl Store {
             "DELETE FROM track_chunks WHERE ended_at < least((SELECT min(started_at) FROM recordings), $1 - interval '1 hour')",
         )
         .bind(now)
-        .execute(self.db()?)
+        .execute(&mut *tx)
         .await?;
-        query("DELETE FROM sessions WHERE expires_at <= $1").bind(now).execute(self.db()?).await?;
+        tx.commit().await?;
         self.empty_trash().await
     }
 
@@ -110,6 +127,9 @@ impl Store {
         let cutoff = now - self.0.limits.load().retention;
         loop {
             let mut tx = self.db()?.begin().await?;
+            if !may_delete(&mut tx).await? {
+                return Ok(());
+            }
             let mut gone: Vec<FileRef> = query_as(
                 "DELETE FROM recordings WHERE id IN (SELECT id FROM recordings WHERE ended_at < $1 ORDER BY started_at LIMIT $2)
                  RETURNING location_id, path",
@@ -134,8 +154,13 @@ impl Store {
             }
             self.empty_trash().await?;
         }
+        let mut tx = self.db()?.begin().await?;
+        query("SET LOCAL idle_in_transaction_session_timeout = 0").execute(&mut *tx).await?;
+        if !may_delete(&mut tx).await? {
+            return Ok(());
+        }
         for q in ["DELETE FROM motion WHERE ended_at < $1", "DELETE FROM outages WHERE ended_at < $1"] {
-            query(q).bind(cutoff).execute(self.db()?).await?;
+            query(q).bind(cutoff).execute(&mut *tx).await?;
         }
         let locations = locations.to_vec();
         self.blocking(move |_| {
@@ -146,7 +171,8 @@ impl Store {
             }
             Ok(())
         })
-        .await
+        .await?;
+        Ok(tx.commit().await?)
     }
 
     /// Deletes the oldest footage and images of one disk until `need` bytes
@@ -216,6 +242,11 @@ impl Store {
                 tracing::error!("nothing left to delete, yet the disk is still too full");
                 break;
             }
+            // Previews go right there, so ask before.
+            let mut tx = self.db()?.begin().await?;
+            if !may_delete(&mut tx).await? {
+                return Ok(());
+            }
             // Pick on the blocking pool, where file sizes can be read.
             let start = freed;
             let all = dirs.clone();
@@ -245,7 +276,6 @@ impl Store {
                 })
                 .await?;
             freed = now_freed;
-            let mut tx = self.db()?.begin().await?;
             let mut gone: Vec<FileRef> = query_as("DELETE FROM recordings WHERE id = ANY($1) RETURNING location_id, path")
                 .bind(&recs)
                 .fetch_all(&mut *tx)
@@ -263,7 +293,7 @@ impl Store {
 /// Takes the images off passages; the log entries stay.
 async fn drop_images(c: &mut sqlx::PgConnection, ids: &[i64]) -> Result<Vec<FileRef>> {
     let rows: Vec<(i64, Option<String>, Option<String>)> = query_as(
-        "UPDATE passages p SET snapshot_path = NULL, face_path = NULL, face_nonce = NULL, face_embedding = NULL
+        "UPDATE passages p SET snapshot_path = NULL, face_path = NULL, face_nonce = NULL, face_embedding = NULL, face_model = NULL
          FROM (SELECT id, snapshot_path, face_path FROM passages WHERE id = ANY($1)) old
          WHERE p.id = old.id RETURNING p.location_id, old.snapshot_path, old.face_path",
     )

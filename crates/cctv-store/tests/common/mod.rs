@@ -121,6 +121,27 @@ pub async fn database() -> String {
     create_database(&s.url).await
 }
 
+/// pg_dump, pg_restore and psql of the server's version, without having them
+/// installed.
+pub fn programs() -> &'static Path {
+    static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let d = DIR.get_or_init(|| {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        for name in ["pg_dump", "pg_restore", "psql"] {
+            let pass: String = ["PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGOPTIONS", "PGCONNECT_TIMEOUT", "LC_ALL"]
+                .map(|v| format!(" -e {v}"))
+                .concat();
+            let p = d.path().join(name);
+            let script = format!("#!/bin/sh\nexec docker run --rm -i --network host{pass} postgres:18 {name} \"$@\"\n");
+            std::fs::write(&p, script).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        d
+    });
+    d.path()
+}
+
 /// A configuration below `dir`: `face.key` is the key, `disks` the storage root.
 pub fn config(dir: &Path, database: &str) -> BootConfig {
     let root = dir.join("disks");

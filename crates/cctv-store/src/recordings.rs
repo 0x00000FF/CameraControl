@@ -52,14 +52,14 @@ pub(crate) fn day_of(rel: &str) -> Option<NaiveDate> {
     })
 }
 
-fn start_from_name(rel: &str) -> Option<DateTime<Utc>> {
+pub(crate) fn start_from_name(rel: &str) -> Option<DateTime<Utc>> {
     let stem = Path::new(rel).file_name()?.to_str()?.strip_suffix(".mp4")?;
     let stem = stem.split('_').next()?;
     DateTime::parse_from_str(stem, NAME).ok().map(|t| t.to_utc())
 }
 
 /// Duration from the movie header, without reading the footage.
-fn mp4_duration(f: &File) -> AnyResult<Duration> {
+fn mp4_times(f: &File) -> AnyResult<(Option<DateTime<Utc>>, Duration)> {
     let size = f.metadata()?.len();
     let header = |at: u64| -> AnyResult<([u8; 4], u64, u64)> {
         let mut h = [0u8; 16];
@@ -91,9 +91,30 @@ fn mp4_duration(f: &File) -> AnyResult<Duration> {
     let mut b = [0u8; 32];
     f.read_exact_at(&mut b, at)?;
     let u32_at = |i: usize| u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as u64;
+    // Seconds since 1904.
+    let created = if b[0] == 1 { (u32_at(4) << 32) | u32_at(8) } else { u32_at(4) };
+    let created = created.checked_sub(2_082_844_800).filter(|s| *s > 0).and_then(|s| DateTime::from_timestamp(s as i64, 0));
     let (scale, duration) = if b[0] == 1 { (u32_at(20), (u32_at(24) << 32) | u32_at(28)) } else { (u32_at(12), u32_at(16)) };
     ensure!(scale > 0 && duration > 0 && duration / scale < 86_400, "implausible duration");
-    Ok(Duration::milliseconds((duration * 1000 / scale) as i64))
+    Ok((created, Duration::milliseconds((duration * 1000 / scale) as i64)))
+}
+
+/// Start and length of a finished recording, from the file. Its name has the
+/// start to the millisecond, but counts only if the header agrees: names
+/// change when files are copied about.
+pub(crate) fn probe(path: &Path, rel: &str) -> AnyResult<(DateTime<Utc>, Duration)> {
+    let name = start_from_name(rel);
+    // An unreadable file still takes space and must age out.
+    let (created, length) = mp4_times(&File::open(path)?).unwrap_or_else(|e| {
+        tracing::warn!(path = rel, "recording has no readable header: {e:#}");
+        (None, Duration::zero())
+    });
+    let start = match (name, created) {
+        (Some(n), Some(c)) if (n - c).abs() > Duration::seconds(2) => c,
+        (Some(n), _) => n,
+        (None, c) => c.context("neither its name nor its header says when it was made")?,
+    };
+    Ok((start, length))
 }
 
 impl Store {
@@ -171,14 +192,9 @@ impl Store {
             let (at, r) = (l.clone(), rel.clone());
             let probed = self
                 .blocking(move |_| {
-                    let f = File::open(at.dir.resolve(&r)?)?;
-                    let start = start_from_name(&r).context("no start time in its name")?;
-                    // An unreadable file still takes space and must age out.
-                    let length = mp4_duration(&f).unwrap_or_else(|e| {
-                        tracing::warn!(path = r, "recording has no readable duration: {e:#}");
-                        Duration::zero()
-                    });
-                    Ok((start, length, f.metadata()?.len()))
+                    let path = at.dir.resolve(&r)?;
+                    let (start, length) = probe(&path, &r)?;
+                    Ok((start, length, std::fs::metadata(path)?.len()))
                 })
                 .await;
             match probed {
