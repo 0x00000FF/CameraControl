@@ -1,0 +1,11 @@
+/target
+/target-*
+node_modules
+.next
+/web/out
+*.onnx
+.env
+*.db
+*.db-*
+/data
+/models
