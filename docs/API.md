@@ -41,7 +41,7 @@ Changes need recent authentication (403 `reauth_required`) and are audited with 
 - `GET /api/integrity` → `{running, checked, total, mismatched, missing}` for the check after a reinstall; `POST` starts one
 
 ## Status
-`GET /api/status` → `{capture: CaptureStats, recording: {mode:"motion"|"continuous", pre_roll_seconds, post_roll_seconds, current_started_at|null}, motion: MotionState, vision: {enabled, ok, avg_ms}, storage: {total_bytes, free_bytes, recordings_bytes, oldest_at|null, retention_days}, uptime_s, today: {in, out, unknown_direction, unregistered}, camera: {name, width, height, fps, door: NormRect|null}}`
+`GET /api/status` → `{capture: CaptureStats, recording: {mode:"motion"|"continuous", pre_roll_seconds, post_roll_seconds, current_started_at|null}, motion: MotionState, vision: {enabled, ok, avg_ms}, storage: {total_bytes, free_bytes, recordings_bytes, oldest_at|null, retention_days, retention_paused, cleanup_below_bytes, stop_below_bytes, recording_stops_at|null, error|null, broken_files}, uptime_s, today: {in, out, unknown_direction, unregistered}, camera: {name, width, height, fps, door: NormRect|null}}`. Recording stops cleanly with `storage.error` = `storage_full` when free space falls below `stop_below_bytes`, and resumes by itself; `recording_stops_at` is the estimate for that while deletion is paused
 
 ## Live
 - `WS /api/live`: first text message `{"codec":"avc1.xxxxxx"}`, then binary: init segment, then fMP4 chunks starting at a keyframe. Closed with 1012 on encoder restart; reconnect.
