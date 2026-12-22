@@ -1,0 +1,516 @@
+use crate::{
+    Error, FileRef, Inner, Label, Result, Store,
+    crypto::Slot,
+    files, like,
+    labels::labels_of,
+    locations::Location,
+    ms, trash, untrash,
+};
+use cctv_core::{Embedding, FaceSample, GalleryEntry};
+use chrono::{DateTime, Utc};
+use sqlx::{FromRow, PgConnection, Postgres, QueryBuilder, query, query_as, query_scalar};
+use std::{collections::HashMap, sync::Arc};
+
+pub(crate) const DIR: &str = "snapshots/faces";
+
+/// Samples kept per person.
+const MAX_REGISTERED: usize = 12;
+const MAX_UNREGISTERED: usize = 5;
+/// A face joins a person's samples only when it is clearly theirs and good.
+/// Otherwise one wrong match would teach the gallery a stranger's face, and
+/// that stranger would match ever better from then on.
+const LEARN_REGISTERED: f32 = 0.60;
+const LEARN_UNREGISTERED: f32 = 0.50;
+const LEARN_MIN_QUALITY: f32 = 0.5;
+/// Closer than this, a new sample adds nothing.
+const SAME_VIEW: f32 = 0.92;
+
+#[derive(Debug, Clone)]
+pub struct PersonRow {
+    pub id: i64,
+    pub name: String,
+    pub registered: bool,
+    pub labels: Vec<Label>,
+    pub note: String,
+    pub consent_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub last_seen_at: Option<DateTime<Utc>>,
+    pub face_count: i64,
+    pub passage_count: i64,
+    /// The best sample.
+    pub face_id: Option<i64>,
+    /// When an unregistered person's biometrics will be erased.
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+#[derive(FromRow)]
+struct RawPerson {
+    id: i64,
+    name: String,
+    registered: bool,
+    note: String,
+    consent_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+    last_seen_at: Option<DateTime<Utc>>,
+    erased_at: Option<DateTime<Utc>>,
+    face_count: i64,
+    passage_count: i64,
+    face_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct FaceRow {
+    pub id: i64,
+    pub quality: f32,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PeopleFilter {
+    pub registered: Option<bool>,
+    pub label_ids: Vec<i64>,
+    pub q: Option<String>,
+}
+
+const PERSON: &str = "SELECT id, name, registered, note, consent_at, created_at, last_seen_at, erased_at,
+    (SELECT count(*) FROM faces WHERE person_id = people.id) AS face_count,
+    (SELECT count(*) FROM passages WHERE person_id = people.id) AS passage_count,
+    (SELECT id FROM faces WHERE person_id = people.id ORDER BY confirmed DESC, quality DESC, id LIMIT 1) AS face_id
+    FROM people WHERE true";
+
+pub(crate) fn similarity(a: &Embedding, b: &Embedding) -> f32 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+/// Whether two embeddings are plausible, comparable vectors.
+fn usable(e: &Embedding) -> bool {
+    e.iter().all(|v| v.is_finite()) && (similarity(e, e) - 1.0).abs() < 0.05
+}
+
+impl Store {
+    pub async fn people(&self, f: PeopleFilter) -> Result<Vec<PersonRow>> {
+        let mut q = QueryBuilder::<Postgres>::new(PERSON);
+        // An unregistered visitor whose face has been erased cannot be
+        // recognised or registered; only their passages remain.
+        q.push(" AND erased_at IS NULL");
+        if let Some(r) = f.registered {
+            q.push(" AND registered = ").push_bind(r);
+        }
+        if !f.label_ids.is_empty() {
+            q.push(" AND id IN (SELECT person_id FROM person_labels WHERE label_id = ANY(")
+                .push_bind(f.label_ids)
+                .push("))");
+        }
+        if let Some(s) = f.q.filter(|s| !s.is_empty()) {
+            let s = like(&s);
+            q.push(" AND (name ILIKE ").push_bind(s.clone()).push(" OR note ILIKE ").push_bind(s.clone());
+            q.push(
+                " OR id IN (SELECT pl.person_id FROM person_labels pl JOIN labels l ON l.id = pl.label_id
+                            WHERE l.name ILIKE ",
+            )
+            .push_bind(s)
+            .push("))");
+        }
+        q.push(" ORDER BY registered DESC, coalesce(last_seen_at, created_at) DESC, id DESC");
+        self.load_people(q).await
+    }
+
+    pub async fn person(&self, id: i64) -> Result<PersonRow> {
+        let mut q = QueryBuilder::<Postgres>::new(PERSON);
+        q.push(" AND id = ").push_bind(id);
+        self.load_people(q).await?.pop().ok_or(Error::NotFound)
+    }
+
+    async fn load_people(&self, mut q: QueryBuilder<Postgres>) -> Result<Vec<PersonRow>> {
+        let mut c = self.db()?.acquire().await?;
+        let rows: Vec<RawPerson> = q.build_query_as().fetch_all(&mut *c).await?;
+        let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
+        let mut labels = labels_of(&mut c, &ids).await?;
+        let ttl = self.0.limits.load().unknown_ttl;
+        Ok(rows
+            .into_iter()
+            .map(|r| PersonRow {
+                labels: labels.remove(&r.id).unwrap_or_default(),
+                expires_at: (!r.registered && r.erased_at.is_none())
+                    .then(|| r.last_seen_at.unwrap_or(r.created_at) + ttl),
+                id: r.id,
+                name: r.name,
+                registered: r.registered,
+                note: r.note,
+                consent_at: r.consent_at,
+                created_at: r.created_at,
+                last_seen_at: r.last_seen_at,
+                face_count: r.face_count,
+                passage_count: r.passage_count,
+                face_id: r.face_id,
+            })
+            .collect())
+    }
+
+    /// The caller has obtained consent; its time is recorded.
+    pub async fn create_person(&self, name: &str, note: &str) -> Result<PersonRow> {
+        let mut p = self.people_tx().await?;
+        let id = query_scalar(
+            "INSERT INTO people(name, note, registered, consent_at, created_at) VALUES ($1,$2,true,$3,$3) RETURNING id",
+        )
+        .bind(name)
+        .bind(note)
+        .bind(ms(Utc::now()))
+        .fetch_one(&mut *p.tx)
+        .await?;
+        p.commit().await?;
+        self.person(id).await
+    }
+
+    pub async fn update_person(&self, id: i64, name: Option<&str>, note: Option<&str>) -> Result<PersonRow> {
+        let mut p = self.people_tx().await?;
+        let n = query("UPDATE people SET name = coalesce($2, name), note = coalesce($3, note) WHERE id = $1")
+            .bind(id)
+            .bind(name)
+            .bind(note)
+            .execute(&mut *p.tx)
+            .await?;
+        if n.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+        p.commit().await?;
+        self.person(id).await
+    }
+
+    /// Turns an unregistered visitor into a registered person. The caller has
+    /// obtained consent. Fails with `expired` once the face is erased.
+    pub async fn register_person(&self, id: i64, name: &str, note: &str) -> Result<PersonRow> {
+        let mut p = self.people_tx().await?;
+        let (registered, erased): (bool, bool) =
+            query_as("SELECT registered, erased_at IS NOT NULL FROM people WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_one(&mut *p.tx)
+                .await?;
+        if registered {
+            return Err(Error::Conflict("already_registered"));
+        }
+        if erased {
+            return Err(Error::Conflict("expired"));
+        }
+        query("UPDATE people SET registered = true, name = $2, note = $3, consent_at = $4 WHERE id = $1")
+            .bind(id)
+            .bind(name)
+            .bind(note)
+            .bind(ms(Utc::now()))
+            .execute(&mut *p.tx)
+            .await?;
+        // The operator has looked at these faces.
+        query("UPDATE faces SET confirmed = true WHERE person_id = $1").bind(id).execute(&mut *p.tx).await?;
+        p.commit().await?;
+        self.person(id).await
+    }
+
+    /// Moves everything of `id` to `into`. A registered person cannot be
+    /// merged into an unregistered one, whose face would then expire.
+    pub async fn merge_people(&self, id: i64, into: i64) -> Result<PersonRow> {
+        if id == into {
+            return Err(Error::Conflict("same_person"));
+        }
+        let mut p = self.people_tx().await?;
+        let c = &mut *p.tx;
+        let rows: Vec<(i64, bool, Option<DateTime<Utc>>, bool)> = query_as(
+            "SELECT id, registered, last_seen_at, erased_at IS NOT NULL FROM people WHERE id IN ($1,$2) ORDER BY id FOR UPDATE",
+        )
+        .bind(id)
+        .bind(into)
+        .fetch_all(&mut *c)
+        .await?;
+        let find = |x| rows.iter().find(|r| r.0 == x).ok_or(Error::NotFound);
+        let (from, to) = (find(id)?, find(into)?);
+        if from.1 && !to.1 {
+            return Err(Error::Conflict("merge_into_unregistered"));
+        }
+        if to.3 {
+            return Err(Error::Conflict("expired"));
+        }
+        for q in [
+            "UPDATE passages SET person_id = $2 WHERE person_id = $1",
+            // Merging is an operator's statement that these faces are theirs.
+            "UPDATE faces SET person_id = $2, confirmed = true WHERE person_id = $1",
+            "INSERT INTO person_labels(person_id, label_id) SELECT $2, label_id FROM person_labels WHERE person_id = $1 ON CONFLICT DO NOTHING",
+            "UPDATE person_alias SET new_id = $2 WHERE new_id = $1",
+            "INSERT INTO person_alias(old_id, new_id) VALUES ($1,$2)",
+        ] {
+            query(q).bind(id).bind(into).execute(&mut *c).await?;
+        }
+        query("UPDATE people SET last_seen_at = greatest(last_seen_at, $2) WHERE id = $1")
+            .bind(into)
+            .bind(from.2)
+            .execute(&mut *c)
+            .await?;
+        query("DELETE FROM people WHERE id = $1").bind(id).execute(&mut *c).await?;
+        self.0.prune_samples(c, into, to.1, None).await?;
+        p.commit().await?;
+        self.person(into).await
+    }
+
+    /// Erases a person: embeddings, samples, face crops and the identity of
+    /// their passages, which stay as anonymous entries.
+    pub async fn delete_person(&self, id: i64) -> Result<()> {
+        let mut p = self.people_tx().await?;
+        erase_biometrics(&mut p.tx, &[id]).await?;
+        query("UPDATE passages SET person_id = NULL, similarity = NULL, face_quality = NULL WHERE person_id = $1")
+            .bind(id)
+            .execute(&mut *p.tx)
+            .await?;
+        if query("DELETE FROM people WHERE id = $1").bind(id).execute(&mut *p.tx).await?.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+        p.commit().await
+    }
+
+    pub async fn faces(&self, person_id: i64) -> Result<Vec<FaceRow>> {
+        self.person(person_id).await?;
+        Ok(query_as("SELECT id, quality, created_at FROM faces WHERE person_id = $1 ORDER BY quality DESC, id")
+            .bind(person_id)
+            .fetch_all(self.db()?)
+            .await?)
+    }
+
+    /// Enrols a face chosen by an operator. Only for registered people.
+    pub async fn add_face(&self, person_id: i64, face: FaceSample) -> Result<FaceRow> {
+        let (at, crop) = (self.active().await?, new_crop_path()?);
+        self.announce_files(at.id, std::slice::from_ref(&crop)).await?;
+        let mut p = self.people_tx().await?;
+        let registered: bool = query_scalar("SELECT registered FROM people WHERE id = $1 FOR UPDATE")
+            .bind(person_id)
+            .fetch_one(&mut *p.tx)
+            .await?;
+        if !registered {
+            return Err(Error::Conflict("not_registered"));
+        }
+        let row = self.insert_sample(&mut p.tx, person_id, true, None, &face, (&at, crop)).await?;
+        self.0.prune_samples(&mut p.tx, person_id, true, Some(row.id)).await?;
+        p.commit().await?;
+        Ok(row)
+    }
+
+    pub async fn delete_face(&self, person_id: i64, face_id: i64) -> Result<()> {
+        let mut p = self.people_tx().await?;
+        let crop: FileRef = query_as("DELETE FROM faces WHERE id = $1 AND person_id = $2 RETURNING location_id, crop_path")
+            .bind(face_id)
+            .bind(person_id)
+            .fetch_one(&mut *p.tx)
+            .await?;
+        trash(&mut p.tx, &[crop]).await?;
+        p.commit().await
+    }
+
+    pub async fn face_jpeg(&self, face_id: i64) -> Result<Vec<u8>> {
+        let at = query_as("SELECT location_id, crop_path FROM faces WHERE id = $1")
+            .bind(face_id)
+            .fetch_one(self.db()?)
+            .await?;
+        self.file(Some(at)).await
+    }
+
+    /// People resembling a face, best first.
+    pub async fn search_face(&self, e: &Embedding, at_least: f32, limit: usize) -> Result<Vec<(PersonRow, f32)>> {
+        let mut best: HashMap<i64, f32> = HashMap::new();
+        for g in self.0.gallery.load().iter() {
+            let s = similarity(e, &g.embedding);
+            if s >= at_least {
+                best.entry(g.person_id).and_modify(|b| *b = b.max(s)).or_insert(s);
+            }
+        }
+        let mut best: Vec<_> = best.into_iter().collect();
+        best.sort_by(|a, b| b.1.total_cmp(&a.1));
+        best.truncate(limit);
+        let mut out = vec![];
+        for (id, s) in best {
+            match self.person(id).await {
+                Ok(p) => out.push((p, s)),
+                Err(Error::NotFound) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Writes the crop and inserts the sample. `crop` has been announced.
+    pub(crate) async fn insert_sample(
+        &self,
+        c: &mut PgConnection,
+        person_id: i64,
+        confirmed: bool,
+        passage_id: Option<i64>,
+        face: &FaceSample,
+        (at, crop): (&Arc<Location>, String),
+    ) -> Result<FaceRow> {
+        if !usable(&face.embedding) {
+            return Err(Error::Internal(anyhow::anyhow!("the face embedding is not normalised")));
+        }
+        let (l, rel, data) = (at.clone(), crop.clone(), face.crop_jpeg.clone());
+        self.blocking(move |_| l.dir.write(&rel, &data, true)).await?;
+        let id: i64 =
+            query_scalar("SELECT nextval(pg_get_serial_sequence('faces', 'id'))").fetch_one(&mut *c).await?;
+        let (nonce, sealed) = self.0.cipher()?.seal_embedding(Slot::Face(id), &face.embedding)?;
+        let row = query_as(
+            "INSERT INTO faces(id, person_id, confirmed, passage_id, quality, created_at, location_id, crop_path, nonce, embedding)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, quality, created_at",
+        )
+        .bind(id)
+        .bind(person_id)
+        .bind(confirmed)
+        .bind(passage_id)
+        .bind(face.quality)
+        .bind(ms(Utc::now()))
+        .bind(at.id)
+        .bind(&crop)
+        .bind(nonce)
+        .bind(sealed)
+        .fetch_one(&mut *c)
+        .await?;
+        untrash(c, at.id, &[crop]).await?;
+        Ok(row)
+    }
+
+    /// Adds a passage's face to the person it was matched to, if it is safe
+    /// to learn from. `crop` has been announced.
+    pub(crate) async fn learn_from_passage(
+        &self,
+        c: &mut PgConnection,
+        person_id: i64,
+        registered: bool,
+        passage_id: i64,
+        face: &FaceSample,
+        (at, crop): (&Arc<Location>, String),
+    ) -> Result<()> {
+        let samples = self.0.samples(c, person_id).await?;
+        let worth = if samples.is_empty() {
+            // The first face of a new visitor. A registered person without
+            // samples gets them from the operator only.
+            !registered
+        } else {
+            // For registered people compare with confirmed faces only, so
+            // that learned ones cannot lead away step by step.
+            let anchor = samples
+                .iter()
+                .filter(|s| s.confirmed || !registered)
+                .map(|s| similarity(&s.embedding, &face.embedding))
+                .fold(f32::MIN, f32::max);
+            let closest = samples.iter().map(|s| similarity(&s.embedding, &face.embedding)).fold(f32::MIN, f32::max);
+            face.quality >= LEARN_MIN_QUALITY
+                && anchor >= if registered { LEARN_REGISTERED } else { LEARN_UNREGISTERED }
+                && closest < SAME_VIEW
+        };
+        if worth {
+            self.insert_sample(c, person_id, false, Some(passage_id), face, (at, crop)).await?;
+            self.0.prune_samples(c, person_id, registered, None).await?;
+        }
+        Ok(())
+    }
+}
+
+struct Sample {
+    id: i64,
+    confirmed: bool,
+    quality: f32,
+    crop: FileRef,
+    embedding: Embedding,
+}
+
+pub(crate) fn new_crop_path() -> Result<String> {
+    Ok(format!("{DIR}/{}.jpg", files::random_name()?))
+}
+
+impl Inner {
+    async fn samples(&self, c: &mut PgConnection, person_id: i64) -> Result<Vec<Sample>> {
+        let rows: Vec<(i64, bool, f32, i64, String, Vec<u8>, Vec<u8>)> = query_as(
+            "SELECT id, confirmed, quality, location_id, crop_path, nonce, embedding FROM faces WHERE person_id = $1 ORDER BY id",
+        )
+        .bind(person_id)
+        .fetch_all(c)
+        .await?;
+        let cipher = self.cipher()?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, confirmed, quality, location, crop, nonce, sealed)| {
+                let embedding = cipher.open_embedding(Slot::Face(id), &nonce, &sealed).ok()?;
+                Some(Sample { id, confirmed, quality, crop: (location, crop), embedding })
+            })
+            .collect())
+    }
+
+    /// Drops samples above the limit. Each time, of the two most alike the
+    /// lesser goes: what remains is good and varied. Learned samples go
+    /// before confirmed ones; `keep` always stays.
+    pub(crate) async fn prune_samples(
+        &self,
+        c: &mut PgConnection,
+        person_id: i64,
+        registered: bool,
+        keep: Option<i64>,
+    ) -> Result<()> {
+        let max = if registered { MAX_REGISTERED } else { MAX_UNREGISTERED };
+        let mut s = self.samples(c, person_id).await?;
+        let mut dropped = vec![];
+        while s.len() > max {
+            let learned = s.iter().filter(|x| !x.confirmed).count();
+            // Only one learned sample left beside confirmed ones: it goes.
+            let mut victim = (learned == 1).then(|| s.iter().position(|x| !x.confirmed)).flatten();
+            if victim.is_none() {
+                let mut closest = f32::MIN;
+                for a in 0..s.len() {
+                    for b in a + 1..s.len() {
+                        if learned > 0 && s[a].confirmed && s[b].confirmed {
+                            continue;
+                        }
+                        let sim = similarity(&s[a].embedding, &s[b].embedding);
+                        if sim > closest {
+                            closest = sim;
+                            let rank = |i: usize| (Some(s[i].id) == keep, s[i].confirmed, s[i].quality);
+                            let a_stays = rank(a).partial_cmp(&rank(b)).is_none_or(|o| o.is_ge());
+                            victim = Some(if a_stays { b } else { a });
+                        }
+                    }
+                }
+            }
+            let Some(v) = victim else { break };
+            dropped.push(s.remove(v));
+        }
+        if !dropped.is_empty() {
+            let ids: Vec<i64> = dropped.iter().map(|x| x.id).collect();
+            query("DELETE FROM faces WHERE id = ANY($1)").bind(ids).execute(&mut *c).await?;
+            trash(c, &dropped.into_iter().map(|x| x.crop).collect::<Vec<_>>()).await?;
+        }
+        Ok(())
+    }
+
+    /// The unregistered visitor a face belongs to, if any.
+    pub(crate) fn match_unregistered(&self, e: &Embedding) -> Option<(i64, f32)> {
+        let people = self.directory.load();
+        self.gallery
+            .load()
+            .iter()
+            .filter(|g: &&GalleryEntry| people.get(&g.person_id).is_some_and(|p| !p.registered))
+            .map(|g| (g.person_id, similarity(e, &g.embedding)))
+            .filter(|m| m.1 >= self.limits.load().match_threshold)
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+    }
+}
+
+/// Removes samples and passages' faces of these people; the images follow
+/// after the commit.
+pub(crate) async fn erase_biometrics(c: &mut PgConnection, people: &[i64]) -> Result<()> {
+    let mut gone: Vec<FileRef> = query_as("DELETE FROM faces WHERE person_id = ANY($1) RETURNING location_id, crop_path")
+        .bind(people)
+        .fetch_all(&mut *c)
+        .await?;
+    gone.extend(
+        query_as::<_, FileRef>(
+            "UPDATE passages p SET face_path = NULL, face_nonce = NULL, face_embedding = NULL
+             FROM (SELECT id, face_path FROM passages WHERE person_id = ANY($1) AND face_path IS NOT NULL FOR UPDATE) old
+             WHERE p.id = old.id RETURNING p.location_id, old.face_path",
+        )
+        .bind(people)
+        .fetch_all(&mut *c)
+        .await?,
+    );
+    trash(c, &gone).await
+}
