@@ -36,8 +36,9 @@ get() { # url file
     [[ -s $2 ]] && return
     mkdir -p -- "$(dirname -- "$2")"
     echo "fetching ${2#"$dir"/}"
+    # Every try starts over: three archives came out damaged when tries continued.
     curl --fail --location --silent --show-error --proto '=https' --retry 5 --retry-delay 5 \
-        --connect-timeout 20 --continue-at - --output "$2.partial" -- "$1"
+        --connect-timeout 20 --speed-limit 1000 --speed-time 60 --output "$2.partial" -- "$1"
     mv -- "$2.partial" "$2"
 }
 
