@@ -5,6 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* && rustup default stable
 WORKDIR /src
 COPY scripts/fetch-models.sh scripts/
+COPY scripts/person-model/ scripts/person-model/
 RUN scripts/fetch-models.sh /models
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
