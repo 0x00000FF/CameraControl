@@ -1,7 +1,7 @@
 //! Directories that hold footage. After a move the old ones stay in use for
 //! what is in them. Each carries a marker file with an id the database knows:
 //! without it the disk is not mounted, and nothing may be written or deleted.
-use crate::{Error, HoldReason, Result, Store, backup, files, files::DataDir, hold::set_hold, passages, people, recordings, timeline};
+use crate::{Error, HoldReason, Result, Store, backup, files, files::{DataDir, Disk}, hold::set_hold, passages, people, recordings, timeline};
 use anyhow::Context;
 use sqlx::{query, query_as, query_scalar};
 use std::{
@@ -22,6 +22,23 @@ impl Location {
     pub fn is_present(&self) -> bool {
         self.dir.marker().is_ok_and(|m| m.as_deref() == Some(&self.marker))
     }
+}
+
+/// Enough to finish the open file and for the database to go on, should it
+/// share the disk.
+const STOP_BELOW: u64 = 500_000_000;
+
+/// The disk in use. All in bytes; the last three are levels of free space.
+#[derive(Debug, Clone, Copy)]
+pub struct Space {
+    pub total: u64,
+    pub free: u64,
+    /// Below it the oldest footage is deleted, unless deletion is paused.
+    pub cleanup_below: u64,
+    /// Below it recording has to stop.
+    pub stop_below: u64,
+    /// From here on it may go on again.
+    pub resume_at: u64,
 }
 
 /// State of the directory in use.
@@ -173,9 +190,27 @@ impl Store {
     }
 
     /// Size and free space of the disk in use.
-    pub async fn disk(&self) -> Result<files::Disk> {
+    pub async fn disk(&self) -> Result<Disk> {
         let l = self.active().await?;
-        self.blocking(move |_| l.dir.disk()).await
+        let mut d = self.blocking(move |_| l.dir.disk()).await?;
+        if let Some(free) = self.0.pretended_free.load().as_deref() {
+            d.free = *free;
+        }
+        Ok(d)
+    }
+
+    #[doc(hidden)]
+    pub fn pretend_free(&self, bytes: Option<u64>) {
+        self.0.pretended_free.store(bytes.map(Arc::new));
+    }
+
+    /// The disk in use, and what happens at which level.
+    pub async fn space(&self) -> Result<Space> {
+        let Disk { total, free } = self.disk().await?;
+        let cleanup_below = crate::retention::wanted_free(self.0.limits.load().min_free, total);
+        // Well below the cleanup, so that it always comes first.
+        let stop_below = STOP_BELOW.min(cleanup_below / 4);
+        Ok(Space { total, free, cleanup_below, stop_below, resume_at: stop_below * 2 })
     }
 
     /// The directory in use, if it is mounted.

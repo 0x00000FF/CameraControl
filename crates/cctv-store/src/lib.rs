@@ -33,6 +33,7 @@ pub use backup::{Backup, Manifest, Summary, list_backups, read_backup};
 pub use crypto::RecoveryKey;
 pub use evidence::{Evidence, Hashed, Integrity, IntegrityCheck, Sha256, Stamp, StampJob, StampState, ToHash};
 pub use files::Disk;
+pub use locations::Space;
 pub use hold::{Hold, HoldReason, WouldDelete};
 pub use labels::{LABEL_COLORS, Label};
 pub use locations::StorageState;
@@ -139,6 +140,8 @@ pub(crate) struct Inner {
     gallery: Gallery,
     directory: ArcSwap<HashMap<i64, PersonLabel>>,
     pub(crate) limits: ArcSwap<Limits>,
+    /// Free space to report instead of the real one, for tests.
+    pub(crate) pretended_free: ArcSwapOption<u64>,
 }
 
 /// What the store needs of [`Settings`].
@@ -198,6 +201,7 @@ impl Store {
             gallery: Arc::new(ArcSwap::from_pointee(vec![])),
             directory: ArcSwap::default(),
             limits: ArcSwap::from_pointee(Limits::from(&Settings::default())),
+            pretended_free: ArcSwapOption::empty(),
         })))
     }
 

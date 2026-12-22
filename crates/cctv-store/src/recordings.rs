@@ -306,6 +306,29 @@ impl Store {
     }
 }
 
+impl Store {
+    /// Bytes per second that recording took lately, pauses included: over a
+    /// day or a week, whichever was busier. None with less than an hour to
+    /// judge by.
+    pub async fn recording_rate(&self, now: DateTime<Utc>) -> Result<Option<f64>> {
+        let mut most: Option<f64> = None;
+        for days in [1, 7] {
+            let (bytes, first): (i64, Option<DateTime<Utc>>) = query_as(
+                "SELECT coalesce(sum(bytes), 0)::bigint, min(started_at) FROM recordings
+                 WHERE started_at >= $1 AND started_at < $2",
+            )
+            .bind(now - Duration::days(days))
+            .bind(now)
+            .fetch_one(self.db()?)
+            .await?;
+            let Some(span) = first.map(|t| now - t).filter(|s| *s >= Duration::hours(1)) else { continue };
+            let rate = bytes as f64 / span.num_seconds() as f64;
+            most = Some(most.map_or(rate, |m| m.max(rate)));
+        }
+        Ok(most)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
