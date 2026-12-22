@@ -1,8 +1,9 @@
 # UI rules
 
-A CCTV operator console, not a marketing page. Korean UI.
+A CCTV operator console, not a marketing page.
 
 - **Dense.** Whole viewport, no page scroll on desktop; panes scroll inside. Base text 12-13px, table rows 24-28px, gaps 1-8px. Panes divided by 1px lines, not floating cards with margins. No hero areas, big rounded corners, gradients or empty decoration.
+- **Korean, English, Japanese.** Every visible string, aria-label and page title comes from typed message catalogues; a missing key fails the build. Language menu in the top bar and in the sign-in modal, remembered in a cookie; first visit follows Accept-Language, else Korean. Switching keeps the page state. Dates, numbers, sizes and plurals through `Intl` with the chosen locale and the server's time zone. API codes are translated here, with the English message as fallback for unknown codes. `<html lang>` set, so that Japanese text gets Japanese glyph shapes rather than Korean ones. Layout holds with the longest language. Names, labels and notes typed by users are never translated.
 - **Dark control-room look**, neutral near-black; colour only for meaning: recording/alarm red, registered green, unregistered amber, selection blue. Tabular monospaced digits for every time and number.
 - **No native-looking controls.** Own Button, Checkbox, Radio, Select, DateTime picker, Slider, Modal, Menu, Toast. Real accessibility stays: roles, labels, focus ring, full keyboard use, Esc.
 - **Modals** for password entry (login, setup, change, re-auth), registration, merge, confirmation of deletion. Never `alert`/`confirm`/`prompt`.

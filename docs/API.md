@@ -1,6 +1,6 @@
 # HTTP API
 
-Served by Rust, reached by browsers through HAProxy, on one origin with the Next.js pages. JSON, prefix `/api`. Times are RFC 3339 UTC with milliseconds. Auth is the `cctv_session` HttpOnly SameSite=Strict cookie. Everything but `GET /api/session`, `setup` and the sign-in calls needs it. Mutations and WebSockets check `Origin` against `server.public_url` and `allowed_origins`. Errors: `{"error":{"code":"snake_case","message":"한국어 문장"}}`, 401 when signed out, 429 with `Retry-After` when throttled.
+Served by Rust, reached by browsers through HAProxy, on one origin with the Next.js pages. JSON, prefix `/api`. Times are RFC 3339 UTC with milliseconds. Auth is the `cctv_session` HttpOnly SameSite=Strict cookie. Everything but `GET /api/session`, `setup` and the sign-in calls needs it. Mutations and WebSockets check `Origin` against `server.public_url` and `allowed_origins`. The API is language neutral: it returns codes and values, the frontend words them. Errors: `{"error":{"code":"snake_case","params":{},"message":"English, for logs and API users"}}`. Every `reason` or `error` inside a response is likewise `{code, params, message}|null`, 401 when signed out, 429 with `Retry-After` when throttled.
 
 ## Session
 - `GET /api/session` → `{authenticated, setup_required, username|null, timezone, camera_name}`
@@ -23,7 +23,7 @@ Changes need a sign-in or re-authentication within the last 10 minutes, else 403
 ## Settings
 Changes need recent authentication (403 `reauth_required`) and are audited with old and new values.
 - `GET /api/settings` → `{settings: Settings, version, system_timezone, missing:["camera.device","storage.data_dir"]}`; `Settings` as in cctv-core; `camera.timezone` null means the system zone. Elsewhere the API reports the zone in effect
-- `PUT /api/settings` `{version, settings}` → `{settings, version, restarted:["capture","vision"]}`. 409 `version_conflict`; 422 `invalid_settings` with `error.fields: {"camera.fps": "…"}`. If capture delivers no frames within 10 s of a camera or video change, the old settings return and the answer is 422 `camera_failed`; `?force=true` keeps them.
+- `PUT /api/settings` `{version, settings}` → `{settings, version, restarted:["capture","vision"]}`. 409 `version_conflict`; 422 `invalid_settings` with `error.fields: {"camera.fps": {code, params, message}}`. If capture delivers no frames within 10 s of a camera or video change, the old settings return and the answer is 422 `camera_failed`; `?force=true` keeps them.
 - `GET /api/settings/cameras` → `[{device, name, in_use, formats:[{format, width, height, fps:[]}]}]`
 - `GET /api/settings/camera/controls` → `[{name, label, type:"int"|"bool"|"menu", min, max, step, default, value, inactive, menu:[{value,label}]}]`; `PUT` `{name: value}` applies at once for preview, unsaved until in `settings.camera.controls`
 - `GET /api/settings/encoders` → `[{encoder:"vaapi"|"software", codec:"h264"|"hevc"|"av1", available, reason|null}]`
@@ -44,10 +44,10 @@ Changes need recent authentication (403 `reauth_required`) and are audited with 
   - `{"type":"status", ...same as /api/status}` every 2 s
 
 ## Passages (출입 기록)
-`Passage` = `{id, started_at, ended_at, direction:"in"|"out"|"unknown", person:{id,name,registered,labels:[Label]}|null, similarity|null, face_quality|null, face_url|null, snapshot_url, note}`. `person` null means no usable face.
+`Passage` = `{id, started_at, ended_at, direction:"in"|"out"|"unknown", person:{id,name|null,temp_no|null,registered,labels:[Label]}|null, similarity|null, face_quality|null, face_url|null, snapshot_url, note}`. `person` null means no usable face.
 - `GET /api/passages?from&to&person_id&label_id&q&direction&kind=registered|unregistered|noface&limit=50&cursor` (`person_id` and `label_id` repeat, OR within each, AND between; `q` matches name, label and note) → `{items, next_cursor|null}` newest first
 - `GET /api/passages/{id}`; `PATCH` `{person_id?, direction?, note?, learn?}` (correction; `learn:true` also adds this face to a registered person); `DELETE`
-- `GET /api/passages.csv` same filters, UTF-8 with BOM
+- `GET /api/passages.csv` same filters plus `lang=ko|en|ja` for headers and values, UTF-8 with BOM
 - `GET /api/passages/{id}/face.jpg`, `/snapshot.jpg`
 
 ## People
@@ -56,7 +56,9 @@ Changes need recent authentication (403 `reauth_required`) and are audited with 
 - `PUT /api/people/{id}/labels` `{label_ids:[]}`
 - `POST /api/faces/search` multipart `image` → `[{person: Person, similarity}]` best first; the image is not stored
 
-`Person` = `{id, name, registered, labels:[Label], note, consent_at|null, created_at, last_seen_at|null, face_count, passage_count, face_url|null, expires_at|null}`
+An unregistered group has `name` null and a number `temp_no`, shown as 미등록 #n / Unregistered #n / 未登録 #n; the same holds wherever a person appears.
+
+`Person` = `{id, name|null, temp_no|null, registered, labels:[Label], note, consent_at|null, created_at, last_seen_at|null, face_count, passage_count, face_url|null, expires_at|null}`
 - `GET /api/people?registered=true|false&label_id&q`
 - `POST /api/people` `{name, note, consent:true}` → Person
 - `GET|PATCH|DELETE /api/people/{id}`; PATCH `{name?, note?}`. DELETE erases embeddings and face images; passages keep no identity.
@@ -66,7 +68,7 @@ Changes need recent authentication (403 `reauth_required`) and are audited with 
 - `GET /api/faces/{id}.jpg`
 
 ## Timeline
-- `GET /api/timeline?from&to&person_id&label_id` → `{mode, offline:[{started_at, ended_at}], recordings:[{id, started_at, ended_at}], motion:[{started_at, ended_at, peak}], passages:[{id, started_at, ended_at, direction, person_id|null, name|null, registered, color|null}]}`. Up to 31 days. Adjacent recordings and motion are merged to at most ~2000 intervals per list on long ranges (`id` is then the first recording). `offline` is time the camera or server was down. Other gaps are idle time in motion mode; in continuous mode every gap is missing footage. Filters apply to passages only.
+- `GET /api/timeline?from&to&person_id&label_id` → `{mode, offline:[{started_at, ended_at}], recordings:[{id, started_at, ended_at}], motion:[{started_at, ended_at, peak}], passages:[{id, started_at, ended_at, direction, person_id|null, name|null, temp_no|null, registered, color|null}]}`. Up to 31 days. Adjacent recordings and motion are merged to at most ~2000 intervals per list on long ranges (`id` is then the first recording). `offline` is time the camera or server was down. Other gaps are idle time in motion mode; in continuous mode every gap is missing footage. Filters apply to passages only.
 - `GET /api/timeline/thumb.jpg?t=`: nearest preview (320 px wide, one per 10 s), 404 when none within 30 s; previews exist only for recorded time
 
 ## Recordings
@@ -74,13 +76,13 @@ Changes need recent authentication (403 `reauth_required`) and are audited with 
 - `GET /api/recordings/{id}` → `Recording`
 - `POST /api/recordings/{id}/verify` → `{sha256_ok, timestamps:[Stamp + {valid, reason|null}]}`, rereads the file
 - `POST /api/recordings/{id}/timestamp`: queue again for services without a proof
-- `GET /api/recordings/{id}/proof.zip`: digest, `.tsr`, `.ots`, certificates and instructions for checking with `openssl` and `ots`
+- `GET /api/recordings/{id}/proof.zip`: digest, `.tsr`, `.ots`, certificates and instructions (README in Korean, English and Japanese) for checking with `openssl` and `ots`
 - `GET /api/verify?sha256=` → `Recording`-like record without `id` playback, also for expired footage, or 404; for checking an exported file hashed in the browser
 - `GET /api/recordings/{id}.mp4`: supports Range; `?download=1`
 - `GET /api/recordings/at?t=` → `{id, offset_s}` or 404
 
 ### Boxes for playback
-- `GET /api/tracks?from&to` (max 10 min) → `{tracks:[{track_id, passage_id|null, person:{id, name, registered, color|null}|null, similarity|null, points:[{t, body:NormRect|null, face:NormRect|null}]}]}`, `t` in ms after `from`, ascending. `track_id` is a string, unique across restarts. Identity is the passage's current one, so corrections, registration, merges and deletions show on old footage too. Kept as long as the footage.
+- `GET /api/tracks?from&to` (max 10 min) → `{tracks:[{track_id, passage_id|null, person:{id, name|null, temp_no|null, registered, color|null}|null, similarity|null, points:[{t, body:NormRect|null, face:NormRect|null}]}]}`, `t` in ms after `from`, ascending. `track_id` is a string, unique across restarts. Identity is the passage's current one, so corrections, registration, merges and deletions show on old footage too. Kept as long as the footage.
 
 ## Audit
 `GET /api/audit?limit&cursor` → `{items:[{id, at, username, action, detail, ip}], next_cursor}`: logins, playback, exports, person changes, deletions.
