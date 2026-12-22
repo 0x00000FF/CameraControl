@@ -40,7 +40,8 @@ pub struct TrackRow {
 #[derive(Debug, Clone)]
 pub struct TrackPerson {
     pub id: i64,
-    pub name: String,
+    pub name: Option<String>,
+    pub temp_no: Option<i64>,
     pub registered: bool,
     pub color: Option<String>,
 }
@@ -55,6 +56,7 @@ struct Raw {
     similarity: Option<f32>,
     person_id: Option<i64>,
     name: Option<String>,
+    temp_no: Option<i64>,
     registered: Option<bool>,
     color: Option<String>,
 }
@@ -129,7 +131,7 @@ impl Store {
     pub async fn tracks(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<TrackRow>> {
         let rows: Vec<Raw> = query_as(
             "SELECT c.run, c.track_no, c.started_at, c.points, p.id AS passage_id, p.similarity,
-                    pe.id AS person_id, pe.name, pe.registered,
+                    pe.id AS person_id, pe.name, pe.temp_no, pe.registered,
                     (SELECT l.color FROM person_labels pl JOIN labels l ON l.id = pl.label_id
                      WHERE pl.person_id = pe.id ORDER BY l.id LIMIT 1) AS color
              FROM track_chunks c
@@ -150,7 +152,8 @@ impl Store {
                 similarity: r.similarity,
                 person: r.person_id.map(|id| TrackPerson {
                     id,
-                    name: r.name.unwrap_or_default(),
+                    name: r.name,
+                    temp_no: r.temp_no,
                     registered: r.registered.unwrap_or(false),
                     color: r.color,
                 }),

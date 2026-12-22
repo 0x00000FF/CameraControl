@@ -1,7 +1,7 @@
 use crate::{
     Error, FileRef, Label, Result, Store,
     crypto::Slot,
-    files, like,
+    files, like, number_in,
     labels::labels_of,
     locations::Location,
     ms,
@@ -18,7 +18,8 @@ pub(crate) const DIR: &str = "snapshots/passages";
 #[derive(Debug, Clone)]
 pub struct PersonRef {
     pub id: i64,
-    pub name: String,
+    pub name: Option<String>,
+    pub temp_no: Option<i64>,
     pub registered: bool,
     pub labels: Vec<Label>,
 }
@@ -44,6 +45,7 @@ struct RawPassage {
     direction: String,
     person_id: Option<i64>,
     person_name: Option<String>,
+    temp_no: Option<i64>,
     registered: Option<bool>,
     similarity: Option<f32>,
     face_quality: Option<f32>,
@@ -108,7 +110,7 @@ pub(crate) fn parse_direction(s: &str) -> Direction {
     }
 }
 
-const PASSAGE: &str = "SELECT p.id, p.started_at, p.ended_at, p.direction, p.person_id, pe.name AS person_name,
+const PASSAGE: &str = "SELECT p.id, p.started_at, p.ended_at, p.direction, p.person_id, pe.name AS person_name, pe.temp_no,
     pe.registered, p.similarity, p.face_quality, p.face_path IS NOT NULL AS has_face, p.note
     FROM passages p LEFT JOIN people pe ON pe.id = p.person_id WHERE true";
 
@@ -217,8 +219,7 @@ impl Store {
                 Identity::Ambiguous => None,
                 Identity::Stranger => {
                     let id = query_scalar(
-                        "WITH n AS (SELECT nextval('unregistered_no') AS n)
-                         INSERT INTO people(name, registered, created_at) SELECT '미등록 #' || n, false, $1 FROM n RETURNING id",
+                        "INSERT INTO people(temp_no, registered, created_at) VALUES (nextval('temp_no'), false, $1) RETURNING id",
                     )
                     .bind(started)
                     .fetch_one(&mut *c)
@@ -295,8 +296,10 @@ impl Store {
             None => {}
         }
         if let Some(s) = f.q.as_deref().filter(|s| !s.is_empty()) {
+            let no = number_in(s);
             let s = like(s);
-            q.push(" AND (p.note ILIKE ").push_bind(s.clone()).push(" OR pe.name ILIKE ").push_bind(s.clone());
+            q.push(" AND (pe.temp_no = ").push_bind(no);
+            q.push(" OR p.note ILIKE ").push_bind(s.clone()).push(" OR pe.name ILIKE ").push_bind(s.clone());
             q.push(
                 " OR p.person_id IN (SELECT pl.person_id FROM person_labels pl JOIN labels l ON l.id = pl.label_id
                                      WHERE l.name ILIKE ",
@@ -509,7 +512,8 @@ async fn load(c: &mut PgConnection, mut q: QueryBuilder<Postgres>) -> Result<Vec
             direction: parse_direction(&r.direction),
             person: r.person_id.map(|id| PersonRef {
                 id,
-                name: r.person_name.unwrap_or_default(),
+                name: r.person_name,
+                temp_no: r.temp_no,
                 registered: r.registered.unwrap_or(false),
                 labels: labels.get(&id).cloned().unwrap_or_default(),
             }),

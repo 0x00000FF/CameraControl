@@ -20,7 +20,9 @@ CREATE TABLE locations (
 
 CREATE TABLE people (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  name text NOT NULL,
+  -- Registered people have a name, unregistered visitors a number.
+  name text,
+  temp_no bigint,
   registered boolean NOT NULL,
   note text NOT NULL DEFAULT '',
   consent_at timestamptz,
@@ -28,10 +30,11 @@ CREATE TABLE people (
   last_seen_at timestamptz,
   -- Set when an unregistered visitor's biometrics have expired.
   erased_at timestamptz,
-  CHECK (NOT registered OR consent_at IS NOT NULL)
+  CHECK (NOT registered OR consent_at IS NOT NULL),
+  CHECK (registered = (name IS NOT NULL) AND registered = (temp_no IS NULL))
 );
 CREATE INDEX people_expiry ON people (coalesce(last_seen_at, created_at)) WHERE NOT registered AND erased_at IS NULL;
-CREATE SEQUENCE unregistered_no;
+CREATE SEQUENCE temp_no OWNED BY people.temp_no;
 
 CREATE TABLE labels (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

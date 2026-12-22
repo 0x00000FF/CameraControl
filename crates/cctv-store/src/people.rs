@@ -1,7 +1,7 @@
 use crate::{
     Error, FileRef, Inner, Label, Result, Store,
     crypto::Slot,
-    files, like,
+    files, like, number_in,
     labels::labels_of,
     locations::Location,
     ms, trash, untrash,
@@ -31,7 +31,8 @@ const SAME_VIEW: f32 = 0.92;
 #[derive(Debug, Clone)]
 pub struct PersonRow {
     pub id: i64,
-    pub name: String,
+    pub name: Option<String>,
+    pub temp_no: Option<i64>,
     pub registered: bool,
     pub labels: Vec<Label>,
     pub note: String,
@@ -49,7 +50,8 @@ pub struct PersonRow {
 #[derive(FromRow)]
 struct RawPerson {
     id: i64,
-    name: String,
+    name: Option<String>,
+    temp_no: Option<i64>,
     registered: bool,
     note: String,
     consent_at: Option<DateTime<Utc>>,
@@ -75,7 +77,7 @@ pub struct PeopleFilter {
     pub q: Option<String>,
 }
 
-const PERSON: &str = "SELECT id, name, registered, note, consent_at, created_at, last_seen_at, erased_at,
+const PERSON: &str = "SELECT id, name, temp_no, registered, note, consent_at, created_at, last_seen_at, erased_at,
     (SELECT count(*) FROM faces WHERE person_id = people.id) AS face_count,
     (SELECT count(*) FROM passages WHERE person_id = people.id) AS passage_count,
     (SELECT id FROM faces WHERE person_id = people.id ORDER BY confirmed DESC, quality DESC, id LIMIT 1) AS face_id
@@ -105,8 +107,10 @@ impl Store {
                 .push("))");
         }
         if let Some(s) = f.q.filter(|s| !s.is_empty()) {
+            let no = number_in(&s);
             let s = like(&s);
-            q.push(" AND (name ILIKE ").push_bind(s.clone()).push(" OR note ILIKE ").push_bind(s.clone());
+            q.push(" AND (temp_no = ").push_bind(no);
+            q.push(" OR name ILIKE ").push_bind(s.clone()).push(" OR note ILIKE ").push_bind(s.clone());
             q.push(
                 " OR id IN (SELECT pl.person_id FROM person_labels pl JOIN labels l ON l.id = pl.label_id
                             WHERE l.name ILIKE ",
@@ -138,6 +142,7 @@ impl Store {
                     .then(|| r.last_seen_at.unwrap_or(r.created_at) + ttl),
                 id: r.id,
                 name: r.name,
+                temp_no: r.temp_no,
                 registered: r.registered,
                 note: r.note,
                 consent_at: r.consent_at,
@@ -165,17 +170,22 @@ impl Store {
         self.person(id).await
     }
 
+    /// An unregistered visitor gets a name only by registration.
     pub async fn update_person(&self, id: i64, name: Option<&str>, note: Option<&str>) -> Result<PersonRow> {
         let mut p = self.people_tx().await?;
-        let n = query("UPDATE people SET name = coalesce($2, name), note = coalesce($3, note) WHERE id = $1")
+        let registered: bool = query_scalar("SELECT registered FROM people WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_one(&mut *p.tx)
+            .await?;
+        if name.is_some() && !registered {
+            return Err(Error::Conflict("not_registered"));
+        }
+        query("UPDATE people SET name = coalesce($2, name), note = coalesce($3, note) WHERE id = $1")
             .bind(id)
             .bind(name)
             .bind(note)
             .execute(&mut *p.tx)
             .await?;
-        if n.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
         p.commit().await?;
         self.person(id).await
     }
@@ -196,7 +206,7 @@ impl Store {
         if erased {
             return Err(Error::Conflict("expired"));
         }
-        query("UPDATE people SET registered = true, name = $2, note = $3, consent_at = $4 WHERE id = $1")
+        query("UPDATE people SET registered = true, temp_no = NULL, name = $2, note = $3, consent_at = $4 WHERE id = $1")
             .bind(id)
             .bind(name)
             .bind(note)

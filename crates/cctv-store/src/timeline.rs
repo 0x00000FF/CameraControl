@@ -41,6 +41,7 @@ pub struct TimelinePassage {
     pub direction: Direction,
     pub person_id: Option<i64>,
     pub name: Option<String>,
+    pub temp_no: Option<i64>,
     pub registered: bool,
     pub color: Option<String>,
 }
@@ -53,6 +54,7 @@ struct RawPassage {
     direction: String,
     person_id: Option<i64>,
     name: Option<String>,
+    temp_no: Option<i64>,
     registered: bool,
     color: Option<String>,
 }
@@ -173,7 +175,7 @@ impl Store {
         .bind(to)
         .fetch_all(db);
         let mut q = QueryBuilder::<Postgres>::new(
-            "SELECT p.id, p.started_at, p.ended_at, p.direction, p.person_id, pe.name,
+            "SELECT p.id, p.started_at, p.ended_at, p.direction, p.person_id, pe.name, pe.temp_no,
                     coalesce(pe.registered, false) AS registered, c.color
              FROM passages p LEFT JOIN people pe ON pe.id = p.person_id
              LEFT JOIN (SELECT DISTINCT ON (pl.person_id) pl.person_id, l.color FROM person_labels pl
@@ -201,6 +203,7 @@ impl Store {
                     direction: parse_direction(&p.direction),
                     person_id: p.person_id,
                     name: p.name,
+                    temp_no: p.temp_no,
                     registered: p.registered,
                     color: p.color,
                 })

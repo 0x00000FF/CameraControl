@@ -96,7 +96,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Name and status of a person, for labelling tracks without a query.
 #[derive(Debug, Clone)]
 pub struct PersonLabel {
-    pub name: String,
+    pub name: Option<String>,
+    pub temp_no: Option<i64>,
     pub registered: bool,
     /// Colour of the first label.
     pub color: Option<String>,
@@ -352,15 +353,17 @@ impl Inner {
                 Err(e) => tracing::error!(face = id, "skipping a damaged face: {e}"),
             }
         }
-        let people: Vec<(i64, String, bool, Option<String>)> = sqlx::query_as(
-            "SELECT id, name, registered, (SELECT l.color FROM person_labels pl JOIN labels l ON l.id = pl.label_id
+        let people: Vec<(i64, Option<String>, Option<i64>, bool, Option<String>)> = sqlx::query_as(
+            "SELECT id, name, temp_no, registered, (SELECT l.color FROM person_labels pl JOIN labels l ON l.id = pl.label_id
                                            WHERE pl.person_id = people.id ORDER BY l.id LIMIT 1)
              FROM people WHERE erased_at IS NULL",
         )
         .fetch_all(&mut *c)
         .await?;
-        let directory =
-            people.into_iter().map(|(id, name, registered, color)| (id, PersonLabel { name, registered, color })).collect();
+        let directory = people
+            .into_iter()
+            .map(|(id, name, temp_no, registered, color)| (id, PersonLabel { name, temp_no, registered, color }))
+            .collect();
         Ok((gallery, directory))
     }
 }
@@ -458,6 +461,11 @@ pub(crate) async fn untrash(c: &mut PgConnection, location: i64, paths: &[String
 /// ranges built from its output are exact.
 pub(crate) fn ms(t: DateTime<Utc>) -> DateTime<Utc> {
     t.trunc_subsecs(3)
+}
+
+/// The number of an unregistered visitor in a search: `12`, `#12`, `미등록 #12`.
+pub(crate) fn number_in(q: &str) -> Option<i64> {
+    q.rsplit('#').next()?.trim().parse().ok()
 }
 
 pub(crate) fn like(q: &str) -> String {

@@ -92,8 +92,15 @@ async fn a_returning_stranger_is_the_same_person() {
     let r = rig().await;
     let now = Utc::now();
     let a = r.pass(now, None, Some(face(1, 0, 0.0))).await.person.unwrap();
-    assert!(a.name.starts_with("미등록 #") && !a.registered);
+    assert!(a.name.is_none() && a.temp_no == Some(1) && !a.registered);
     assert_eq!(r.store.gallery().load().len(), 1, "strangers enter the gallery");
+    for q in ["1", "#1", "미등록 #1", "Unregistered #1"] {
+        let f = PeopleFilter { q: Some(q.into()), ..Default::default() };
+        assert_eq!(r.store.people(f).await.unwrap().len(), 1);
+        let f = PassageFilter { q: Some(q.into()), ..Default::default() };
+        assert_eq!(r.store.passages(&f, 9).await.unwrap().len(), 1);
+    }
+    assert!(matches!(r.store.update_person(a.id, Some("x"), None).await, Err(Error::Conflict("not_registered"))));
     let b = r.pass(now, None, Some(face(1, 1, 0.5))).await;
     assert_eq!(b.person.as_ref().unwrap().id, a.id);
     assert!((b.similarity.unwrap() - 0.866).abs() < 0.01);
@@ -599,7 +606,7 @@ async fn boxes_follow_the_passage_s_identity() {
 
     let p = r.store.insert_passage(run, Arc::new(passage(t, Some((a.id, 0.8)), Some(face(1, 1, 0.6))))).await.unwrap();
     let x = get().await;
-    assert_eq!((x.passage_id, x.person.unwrap().name.as_str(), x.similarity), (Some(p.id), "김철수", Some(0.8)));
+    assert_eq!((x.passage_id, x.person.unwrap().name.as_deref(), x.similarity), (Some(p.id), Some("김철수"), Some(0.8)));
     // Another run's track 1 is somebody else.
     r.store.put_tracks(&[chunk(key(), t + Duration::minutes(6), 5)]).await.unwrap();
 
@@ -608,7 +615,7 @@ async fn boxes_follow_the_passage_s_identity() {
     assert!(get().await.person.is_none());
     let b = r.store.create_person("이영희", "").await.unwrap();
     r.store.update_passage(p.id, PassagePatch { person_id: Some(Some(b.id)), ..Default::default() }).await.unwrap();
-    assert_eq!(get().await.person.unwrap().name, "이영희");
+    assert_eq!(get().await.person.unwrap().name.as_deref(), Some("이영희"));
     r.store.merge_people(b.id, a.id).await.unwrap();
     assert_eq!(get().await.person.unwrap().id, a.id);
     r.store.delete_person(a.id).await.unwrap();
