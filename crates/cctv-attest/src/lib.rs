@@ -5,6 +5,7 @@
 //! blinded form of it, leaves the host; block explorers see a block height.
 
 mod hash;
+mod http;
 mod reason;
 mod types;
 
