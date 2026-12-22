@@ -2,9 +2,9 @@
 FROM node:24-bookworm-slim AS build
 WORKDIR /web
 ENV NEXT_TELEMETRY_DISABLED=1
-COPY web/package.json web/package-lock.json ./
+COPY package.json package-lock.json ./
 RUN npm ci
-COPY web/ ./
+COPY . .
 RUN npm run build && mkdir -p public
 
 FROM node:24-bookworm-slim

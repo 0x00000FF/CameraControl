@@ -9,3 +9,5 @@ data
 compose.override.yaml
 deploy/local
 deploy/tls
+web
+Dockerfile

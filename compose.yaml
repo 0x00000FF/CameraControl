@@ -75,10 +75,7 @@ services:
     logging: *logging
 
   web:
-    build:
-      context: .
-      dockerfile: deploy/docker/web.Dockerfile
-      network: host
+    build: { context: web, network: host }
     image: cctv-web:local
     restart: unless-stopped
     init: true
@@ -143,10 +140,7 @@ services:
 
   api:
     profiles: [after-installation]
-    build:
-      context: .
-      dockerfile: deploy/docker/api.Dockerfile
-      network: host
+    build: { context: ., network: host }
     image: cctv-api:local
     labels: { cctv.product: cctv }
     restart: unless-stopped
