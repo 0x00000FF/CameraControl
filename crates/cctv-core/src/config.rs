@@ -10,6 +10,7 @@ use crate::types::NormRect;
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub storage: Storage,
+    pub database: Database,
     pub models: Models,
     #[serde(default)]
     pub server: Server,
@@ -27,7 +28,7 @@ pub struct Config {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Storage {
-    /// Root for recordings, snapshots, database. Required.
+    /// Root for recordings and snapshots. Required.
     pub data_dir: PathBuf,
     /// 32-byte key file encrypting face embeddings. Required.
     /// Created with mode 0600 on first start if absent.
@@ -48,7 +49,18 @@ fn d_unknown_ttl() -> u32 { 24 }
 impl Storage {
     pub fn recordings_dir(&self) -> PathBuf { self.data_dir.join("recordings") }
     pub fn snapshots_dir(&self) -> PathBuf { self.data_dir.join("snapshots") }
-    pub fn db_path(&self) -> PathBuf { self.data_dir.join("cctv.db") }
+}
+
+/// No Debug: the URL may hold a password.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Database {
+    /// PostgreSQL URL. Required, or given by `CCTV_DATABASE_URL`, which wins.
+    #[serde(default)]
+    pub url: String,
+}
+impl std::fmt::Debug for Database {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Database { url: <redacted> }") }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -189,7 +201,12 @@ impl Default for Vision {
 impl Config {
     pub fn load(path: &Path) -> Result<Self> {
         let s = std::fs::read_to_string(path).with_context(|| format!("reading config {}", path.display()))?;
-        let c: Config = toml::from_str(&s).with_context(|| format!("parsing config {}", path.display()))?;
+        // Drop the source text from errors: it could quote the database URL.
+        let mut c: Config = toml::from_str(&s)
+            .map_err(|e| anyhow::anyhow!("{}", e.message()))
+            .with_context(|| format!("parsing config {}", path.display()))?;
+        if let Ok(url) = std::env::var("CCTV_DATABASE_URL") { c.database.url = url; }
+        ensure!(!c.database.url.is_empty(), "database.url is required");
         ensure!(c.storage.data_dir.is_absolute(), "storage.data_dir must be absolute");
         ensure!(!c.storage.key_file.starts_with(&c.storage.data_dir), "storage.key_file must live outside storage.data_dir");
         ensure!(c.camera.width % 2 == 0 && c.camera.height % 2 == 0 && c.camera.fps > 0, "invalid camera geometry");

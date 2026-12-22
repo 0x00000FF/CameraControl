@@ -1,19 +1,23 @@
 # Copy, edit, and pass with: cctv-server --config <file>
 # Paths have no defaults. Every path below is an example.
 [storage]
-data_dir = "/path/to/footage"      # recordings, snapshots, database
+data_dir = "/path/to/footage"      # recordings and snapshots
 key_file = "/path/to/secret/face.key" # must be outside data_dir; back it up separately
 retention_days = 30
 min_free_gb = 50
 unknown_face_ttl_hours = 24
+
+[database]
+# Unix socket with peer authentication needs no password.
+url = "postgresql:///cctv?host=/var/run/postgresql"
 
 [models]
 dir = "/path/to/models"            # filled by scripts/fetch-models.sh
 
 [server]
 listen = "127.0.0.1:8080"
-# Address users open (the Next.js server). Passkeys need a host name, not an IP.
-public_url = "http://localhost:3000"
+# Address users open (HAProxy). Passkeys need a host name, not an IP.
+public_url = "http://localhost:8000"
 # allowed_origins = ["https://host.example.ts.net"]
 secure_cookie = false              # true when served over HTTPS
 
