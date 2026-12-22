@@ -74,6 +74,8 @@ pub async fn identify() -> Result<(String, String, String, PathBuf)> {
     let is_id = |s: &&str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
     let id = mounts
         .lines()
+        // Docker's own mount; those below --root may be of another container.
+        .filter(|l| l.split(' ').nth(4) == Some("/etc/hostname"))
         .filter_map(|l| l.split_once("/containers/")?.1.split('/').next())
         .find(is_id);
     let id = id.context("not running in a Docker container")?.to_owned();
