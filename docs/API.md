@@ -27,6 +27,7 @@ Changes need recent authentication (403 `reauth_required`) and are audited with 
 - `GET /api/settings/cameras` → `[{device, name, in_use, formats:[{format, width, height, fps:[]}]}]`
 - `GET /api/settings/camera/controls` → `[{name, label, type:"int"|"bool"|"menu", min, max, step, default, value, inactive, menu:[{value,label}]}]`; `PUT` `{name: value}` applies at once for preview, unsaved until in `settings.camera.controls`
 - `GET /api/settings/encoders` → `[{encoder:"vaapi"|"software", codec:"h264"|"hevc"|"av1", available, reason|null}]`
+- `GET /api/settings/timestamp-presets` → `[TimestampService]`; `POST /api/settings/timestamp-test` `TimestampService` → `{ok, time|null, latency_ms, error|null}`, stamps a random digest
 - `GET /api/settings/storage/volumes` → `[{path, fs, total_bytes, free_bytes, writable}]` for the allowed roots and disks mounted below them
 - `GET /api/settings/storage/directories?path` → `[{name, path, writable}]`; `POST` `{path}` creates one. Outside the allowed roots, symlinks resolved: 403 `outside_roots`
 
@@ -69,7 +70,12 @@ Changes need recent authentication (403 `reauth_required`) and are audited with 
 - `GET /api/timeline/thumb.jpg?t=`: nearest preview (320 px wide, one per 10 s), 404 when none within 30 s; previews exist only for recorded time
 
 ## Recordings
-- `GET /api/recordings?from&to` → `[{id, started_at, ended_at, bytes, had_motion}]` oldest first, max 24 h
+- `GET /api/recordings?from&to` → `[Recording]` oldest first, max 24 h. `Recording` = `{id, started_at, ended_at, bytes, had_motion, hashes:{xxh3, sha256}|null, timestamps:[Stamp]}`, hex digests, `hashes` null while being computed. `Stamp` = `{service_id, name, kind:"rfc3161"|"opentimestamps", status:"queued"|"pending"|"confirmed"|"failed", time|null, bitcoin_block|null, error|null}`; `pending` is an OpenTimestamps proof not yet in a Bitcoin block (takes hours), `time` is the time the service attests
+- `GET /api/recordings/{id}` → `Recording`
+- `POST /api/recordings/{id}/verify` → `{xxh3_ok, sha256_ok, timestamps:[Stamp + {valid, reason|null}]}`, rereads the file
+- `POST /api/recordings/{id}/timestamp`: queue again for services without a proof
+- `GET /api/recordings/{id}/proof.zip`: digests, `.tsr`, `.ots`, certificates and instructions for checking with `openssl` and `ots`
+- `GET /api/verify?sha256=` → `Recording`-like record without `id` playback, also for expired footage, or 404; for checking an exported file hashed in the browser
 - `GET /api/recordings/{id}.mp4`: supports Range; `?download=1`
 - `GET /api/recordings/at?t=` → `{id, offset_s}` or 404
 

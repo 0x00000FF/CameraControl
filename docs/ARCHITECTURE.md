@@ -27,6 +27,7 @@ Recording is by motion unless `recording.mode = "continuous"`. The encoder alway
 | `cctv-core` | Types and config. The contract; change only by agreement. |
 | `cctv-capture` | `start(&Config, mpsc::Sender<SegmentClosed>, CancellationToken) -> Result<CaptureHandle>`; handle has `frames: watch::Receiver<Option<Arc<Frame>>>`, `motion: watch::Receiver<MotionState>`, `live: LiveFeed`, `stats: watch::Receiver<CaptureStats>`, `async fn join(self)`. Also `list_cameras() -> Vec<CameraInfo>` (device by-id path, name, formats with sizes and rates), `controls(&Path) -> Result<Vec<CameraControl>>` and `set_controls(&Path, &BTreeMap<String,i64>)`, usable while capturing, and `probe_encoders(&BootConfig) -> Vec<EncoderInfo>` (kind, codec, available, reason), serialisable as in docs/API.md |
 | `cctv-vision` | `Engine::new(&Config) -> Result<Engine>`; `engine.analyze_image(&[u8]) -> Result<Vec<FaceSample>>` for enrolment; `start(Arc<Engine>, &Config, frames, motion, Gallery, mpsc::Sender<VisionEvent>, CancellationToken) -> JoinHandle<()>` |
+| `cctv-attest` | `hash_file(&Path) -> Result<Hashes>` (`xxh3`: XXH3-128, `sha256`; one read, blocking); `presets() -> Vec<TimestampService>`; `Client::stamp(&TimestampService, sha256) -> Result<Proof>`; `Client::upgrade(&TimestampService, &Proof) -> Result<Option<Proof>>`; `verify(&Proof, sha256, &TimestampService) -> Verdict`; `bundle(...)` for the proof ZIP |
 | `cctv-store` | `Store::open(&Config)`: PostgreSQL, embedding encryption, segment index, retention, gallery |
 | `cctv-server` | Binary `cctv-server`: HTTP/WS API (docs/API.md), auth, wiring. API only |
 
@@ -43,4 +44,6 @@ Rules
 - The burned-in timestamp is evidence: on every recorded frame, from the capture clock, never missing. If it cannot be drawn, that is an error, not a silent skip.
 - A passage without a usable face is still logged.
 - Unregistered faces are grouped as temporary people ("미등록 #n") and their embeddings erased after `unknown_face_ttl_hours`. Registering one requires recording consent.
+- Every recording is hashed as soon as its file is final: XXH3-128 to detect corruption quickly, SHA-256 as the evidence hash. XXH3 is not cryptographic, so someone could forge a file to match it; outside services therefore always stamp the SHA-256 of the file itself, which `openssl ts` and `ots` can check without this software.
+- Timestamping is optional and off by default. It runs from a persistent queue with retry and backoff, spaced out per service, and never delays recording. Only the digest leaves the host. Hashes and proofs are kept after the footage expires, for exported copies.
 - Recording survives a database outage: segments are indexed afterwards from disk, passages are queued and retried.
