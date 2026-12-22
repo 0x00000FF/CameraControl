@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# Install or upgrade the CCTV service. Run scripts/build.sh first.
+set -euo pipefail
+export PATH=$PATH:/usr/sbin:/sbin
+usage() { cat <<'U'
+Usage: sudo deploy/systemd/install.sh --data-dir DIR [options]
+       sudo deploy/systemd/install.sh --uninstall
+
+  --data-dir DIR   where recordings, snapshots and the database go (required on first install)
+  --camera DEV     camera device; found automatically when exactly one is attached
+  --listen ADDR    address:port (default 127.0.0.1:8080)
+  --prefix DIR     program location (default /usr/local)
+  --config FILE    configuration file (default /etc/cctv/config.toml)
+  --models DIR     directory with the ONNX models (default <repo>/models)
+  --no-start       install without starting
+  --uninstall      remove the service and program; footage, config and key stay
+
+An existing configuration file is kept; its data_dir then applies.
+U
+}
+die() { echo "error: $*" >&2; exit 1; }
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+data_dir= camera= listen=127.0.0.1:8080 prefix=/usr/local config=/etc/cctv/config.toml
+models=$root/models start=1 uninstall=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --data-dir|--camera|--listen|--prefix|--config|--models)
+      [ $# -ge 2 ] || die "$1 needs a value"
+      v=${1#--}; printf -v "${v//-/_}" %s "$2"; shift 2 ;;
+    --no-start) start=0; shift ;;
+    --uninstall) uninstall=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; die "unknown option $1" ;;
+  esac
+done
+[ "$EUID" -eq 0 ] || die "run with sudo"
+command -v systemctl >/dev/null || die "systemd is required"
+unit=/etc/systemd/system/cctv.service
+
+if [ "$uninstall" = 1 ]; then
+  systemctl disable --now cctv.service 2>/dev/null || true
+  rm -f "$unit" "$prefix/bin/cctv-server"
+  rm -rf "$prefix/share/cctv"
+  systemctl daemon-reload
+  echo "Removed. Left in place: $config, /var/lib/cctv (encryption key), and the footage directory."
+  exit 0
+fi
+
+# These end up in TOML, sed and a unit file, so keep them plain.
+plain() { [[ $2 =~ ^/[A-Za-z0-9._/:+@-]+$ && $2 != *..* ]] || die "$1 must be an absolute path without spaces or special characters: $2"; }
+bin=$root/target/release/cctv-server
+[ -x "$bin" ] || die "$bin not found; run scripts/build.sh first"
+[ -f "$root/web/out/index.html" ] || die "web/out not found; run scripts/build.sh first"
+ls "$models"/*.onnx >/dev/null 2>&1 || die "no models in $models; run scripts/build.sh first"
+command -v ffmpeg >/dev/null || die "ffmpeg is not installed (apt install ffmpeg mesa-va-drivers)"
+plain --prefix "$prefix"; plain --config "$config"
+
+if [ -e "$config" ]; then
+  existing=$(sed -nE 's/^[[:space:]]*data_dir[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$config" | head -1)
+  [ -n "$existing" ] || die "cannot read data_dir from $config"
+  [ -z "$data_dir" ] || [ "$data_dir" = "$existing" ] || die "$config already uses $existing; edit it to move the footage"
+  data_dir=$existing
+fi
+[ -n "$data_dir" ] || { usage >&2; die "--data-dir is required"; }
+plain --data-dir "$data_dir"
+data_dir=$(realpath -m "$data_dir")
+case $data_dir in
+  /|/bin|/boot|/dev|/etc|/home|/lib|/media|/mnt|/opt|/proc|/root|/run|/sbin|/srv|/sys|/tmp|/usr|/var|/etc/*|/usr/*|/proc/*|/sys/*|/dev/*|/boot/*|/run/*)
+    die "refusing to use $data_dir for footage; choose a dedicated directory" ;;
+esac
+
+getent group cctv >/dev/null || groupadd --system cctv
+id cctv >/dev/null 2>&1 || useradd --system --gid cctv --no-create-home --home-dir /var/lib/cctv --shell /usr/sbin/nologin cctv
+for g in video render; do getent group "$g" >/dev/null || groupadd --system "$g"; done
+
+# Only the directory itself changes owner, never what is already in it.
+install -d -o cctv -g cctv -m 0750 "$data_dir"
+runuser -u cctv -- test -w "$data_dir" || die "user cctv cannot reach $data_dir; check the parent directories' permissions"
+install -d -o cctv -g cctv -m 0700 /var/lib/cctv
+
+if [ ! -e "$config" ]; then
+  if [ -z "$camera" ]; then
+    shopt -s nullglob
+    cams=(/dev/v4l/by-id/*-video-index0)
+    [ ${#cams[@]} -eq 1 ] || { printf '  %s\n' "${cams[@]}" >&2; die "found ${#cams[@]} cameras; pick one with --camera"; }
+    camera=${cams[0]}
+  fi
+  plain --camera "$camera"
+  [ -c "$camera" ] || die "$camera is not a camera device"
+  [[ $listen =~ ^[][0-9a-fA-F.:]+:[0-9]+$ ]] || die "--listen must be address:port"
+  install -d -m 0755 "$(dirname "$config")"
+  tmp=$(mktemp)
+  sed -E \
+    -e "s|^data_dir = .*|data_dir = \"$data_dir\"|" \
+    -e "s|^key_file = .*|key_file = \"/var/lib/cctv/face.key\"|" \
+    -e "s|^dir = .*|dir = \"$prefix/share/cctv/models\"|" \
+    -e "s|^listen = .*|listen = \"$listen\"|" \
+    -e "s|^# web_dir = .*|web_dir = \"$prefix/share/cctv/web\"|" \
+    -e "s|^device = .*|device = \"$camera\"|" \
+    "$root/deploy/config.example.toml" > "$tmp"
+  install -o root -g cctv -m 0640 "$tmp" "$config"; rm -f "$tmp"
+fi
+
+systemctl stop cctv.service 2>/dev/null || true
+install -D -m 0755 "$bin" "$prefix/bin/cctv-server"
+rm -rf "$prefix/share/cctv/web"
+install -d "$prefix/share/cctv/web" "$prefix/share/cctv/models"
+cp -r "$root/web/out/." "$prefix/share/cctv/web/"
+install -m 0644 "$models"/*.onnx "$prefix/share/cctv/models/"
+chmod -R u=rwX,go=rX "$prefix/share/cctv"
+
+protect_home=yes
+case $data_dir in /home/*|/root/*) protect_home=no ;; esac
+sed -e "s|@DATA_DIR@|$data_dir|g" -e "s|@PREFIX@|$prefix|g" -e "s|@CONFIG@|$config|g" \
+    -e "s|@PROTECT_HOME@|$protect_home|g" "$root/deploy/systemd/cctv.service.in" > "$unit"
+chmod 0644 "$unit"
+systemctl daemon-reload
+runuser -u cctv -- "$prefix/bin/cctv-server" --config "$config" --check-config
+
+if [ "$start" = 1 ]; then
+  systemctl enable cctv.service
+  systemctl restart cctv.service
+  systemctl --no-pager --lines=0 status cctv.service || true
+fi
+cat <<M
+
+Installed.
+  config   $config
+  footage  $data_dir
+  key      /var/lib/cctv/face.key   (back it up; without it registered faces are unreadable)
+  logs     journalctl -u cctv -f    (the first-run setup token is printed here)
+M
