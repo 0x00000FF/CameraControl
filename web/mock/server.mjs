@@ -175,7 +175,7 @@ const settings = {
     recording: { mode: CONTINUOUS ? 'continuous' : 'motion', pre_roll_seconds: 5, post_roll_seconds: 10 },
     motion: { threshold: 0.004, hold_ms: 3000 },
     timestamping: { enabled: true, services: [{ id: 'freetsa', name: 'freeTSA.org', kind: 'rfc3161', url: 'https://freetsa.org/tsr', enabled: true, ca_pem: null }, { id: 'ots-alice', name: 'OpenTimestamps Alice', kind: 'opentimestamps', url: 'https://alice.btc.calendar.opentimestamps.org', enabled: true, ca_pem: null }] },
-    vision: { enabled: true, fps: 10, threads: 4, match_threshold: 0.4, min_face_px: 48, track_timeout_ms: 2000 },
+    vision: { enabled: true, fps: 10, threads: 4, match_threshold: 0.4, min_face_px: 48, track_timeout_ms: 2000, ignore: [{ x: 0.74, y: 0.08, w: 0.2, h: 0.46 }] },
   },
 };
 if (process.env.MOCK_UNSET) { settings.value.camera.device = settings.value.storage.data_dir = null; settings.value.camera.door = null; state.online = false; }
@@ -224,6 +224,10 @@ async function settingsApi(m, parts, q, req, json, done, user) {
     const b = await readJson(req), v = b.settings, fields = {};
     if (b.version !== settings.version) throw new Fail(409, 'version_conflict', 'version conflict');
     if (v.video.bitrate_kbps < 200) fields['video.bitrate_kbps'] = { code: 'out_of_range', params: { min: 200, max: 50000 }, message: 'must be within 200..50000' };
+    const outside = (r) => !(r && [r.x, r.y, r.w, r.h].every((n) => n >= 0 && n <= 1) && r.w > 0 && r.h > 0 && r.x + r.w <= 1.001 && r.y + r.h <= 1.001);
+    if (v.camera.door && outside(v.camera.door)) fields['camera.door'] = { code: 'out_of_range', params: { min: 0, max: 1 }, message: 'must be between 0 and 1' };
+    if (v.vision.ignore.length > 16) fields['vision.ignore'] = { code: 'out_of_range', params: { min: 0, max: 16 }, message: 'must be between 0 and 16' };
+    v.vision.ignore.forEach((r, i) => { if (outside(r)) fields[`vision.ignore.${i}`] = { code: 'out_of_range', params: { min: 0, max: 1 }, message: 'must be between 0 and 1' }; });
     if (!v.camera.name.trim()) fields['camera.name'] = { code: 'required', params: {}, message: 'required' };
     if (Object.keys(fields).length) throw Object.assign(new Fail(422, 'invalid_settings', 'invalid settings'), { fields });
     if (v.camera.fps === 60 && settings.value.camera.fps !== 60 && !q.has('force')) { await sleep(2500); throw new Fail(422, 'camera_failed', 'no frames'); }

@@ -109,7 +109,7 @@ export interface Settings {
   video: { codec: Codec; encoder: EncoderKind; vaapi_device: string; bitrate_kbps: number; segment_seconds: number };
   recording: { mode: 'motion' | 'continuous'; pre_roll_seconds: number; post_roll_seconds: number };
   motion: { threshold: number; hold_ms: number };
-  vision: { enabled: boolean; fps: number; threads: number; match_threshold: number; min_face_px: number; track_timeout_ms: number };
+  vision: { enabled: boolean; fps: number; threads: number; match_threshold: number; min_face_px: number; track_timeout_ms: number; ignore: NormRect[] };
   timestamping: { enabled: boolean; services: TimestampService[] };
 }
 export type TimestampKind = 'rfc3161' | 'opentimestamps';

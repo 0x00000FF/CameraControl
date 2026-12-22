@@ -13,7 +13,7 @@ import { fBytes, getZone, iso, ms, now } from '@/lib/time';
 import type { CameraControl, CameraInfo, Codec, EncoderInfo, EncoderKind, Recording, Settings as Values, SettingsDoc, Volume } from '@/lib/types';
 import { DirectoryPicker, volumeOf } from '../directory-picker';
 import { ProofTab } from '../proof-settings';
-import { DoorEditor, DoorTools, Preview } from '../preview';
+import { DoorEditor, DoorMark, DoorTools, IgnoreEditor, IgnoreTools, Preview } from '../preview';
 import { MotionMeter } from '../shell';
 import { Button, Checkbox, cx, Field, NumberField, RadioGroup, Slider } from '../ui/controls';
 import { Modal } from '../ui/modal';
@@ -412,7 +412,9 @@ function RecordingTab() {
 }
 function VisionTab() {
   const tx = useT();
-  const { s, set, saved } = useForm(), v = s.vision, px = v.min_face_px;
+  const { s, set, saved, errors } = useForm(), v = s.vision, px = v.min_face_px;
+  const [picked, pick] = useState<number | null>(null), selected = picked !== null && picked < v.ignore.length ? picked : null;
+  const ignore = { value: v.ignore, onChange: (r: typeof v.ignore) => set('vision.ignore', r), selected, onSelect: pick };
   return <>
     <div className="form-col">
       <Row path="vision.enabled" label={tx('face_recognition')} hint={v.enabled ? undefined : tx('vision_hint')}><Checkbox checked={v.enabled} onChange={(x) => set('vision.enabled', x)}>{tx('enabled')}</Checkbox></Row>
@@ -420,8 +422,9 @@ function VisionTab() {
       <Row path="vision.min_face_px" label={tx('min_face')} hint={tx('min_face_hint')}><NumberField label={tx('min_face')} value={px} min={16} max={400} step={4} unit="px" onChange={(x) => set('vision.min_face_px', Math.round(x))} /></Row>
       <Row path="vision.fps" label={tx('analysis_rate')} hint={tx('analysis_hint')}><NumberField label={tx('analysis_rate')} value={v.fps} min={1} max={30} unit="fps" onChange={(x) => set('vision.fps', Math.round(x))} /></Row>
       <Row path="vision.threads" label={tx('cpu_threads')}><NumberField label={tx('cpu_threads')} value={v.threads} min={1} max={64} onChange={(x) => set('vision.threads', Math.round(x))} /></Row>
+      <Row path="vision.ignore" label={tx('ignore_areas')} hint={tx('ignore_hint')}><IgnoreTools {...ignore} /></Row>
       <Row path="vision.track_timeout_ms" label={tx('track_timeout')} hint={tx('track_timeout_hint')}><NumberField label={tx('track_timeout')} value={v.track_timeout_ms / 1000} min={0.2} max={60} step={0.5} unit={tx('seconds_unit')} onChange={(x) => set('vision.track_timeout_ms', Math.round(x * 1000))} /></Row>
     </div>
-    <div className="side-col">{saved.camera.device && <Preview width={s.camera.width} height={s.camera.height}><div className="min-face" style={{ width: `${(px / s.camera.width) * 100}%`, height: `${(px / s.camera.height) * 100}%` }}><span className="num">{px}px</span></div></Preview>}</div>
+    <div className="side-col">{saved.camera.device && <Preview width={s.camera.width} height={s.camera.height}><DoorMark value={s.camera.door} /><IgnoreEditor {...ignore} wrong={(i) => !!errors[`vision.ignore.${i}`]} /><div className="min-face" style={{ width: `${(px / s.camera.width) * 100}%`, height: `${(px / s.camera.height) * 100}%` }}><span className="num">{px}px</span></div></Preview>}</div>
   </>;
 }
