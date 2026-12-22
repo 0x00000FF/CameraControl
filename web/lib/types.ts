@@ -1,0 +1,110 @@
+// Mirrors docs/API.md.
+export type Ms = number;
+export interface NormRect { x: number; y: number; w: number; h: number }
+export type Direction = 'in' | 'out' | 'unknown';
+export type Kind = 'registered' | 'unregistered' | 'noface';
+
+export const LABEL_COLORS = ['red', 'amber', 'green', 'teal', 'blue', 'violet', 'pink', 'gray'] as const;
+export type LabelColor = (typeof LABEL_COLORS)[number];
+export interface Label { id: number; name: string; color: LabelColor }
+export interface LabelCount extends Label { people_count: number }
+
+export interface Session {
+  authenticated: boolean;
+  setup_required: boolean;
+  username: string | null;
+  timezone: string;
+  camera_name: string;
+}
+export type SignInResult = { status: 'ok' } | { status: 'second_factor'; methods: ('totp' | 'recovery')[] };
+
+export interface Motion { active: boolean; score: number; regions: NormRect[] }
+export interface Status {
+  capture: { online: boolean; recording: boolean; fps: number; frames: number; dropped: number; encoder: string; restarts: number };
+  recording: { mode: 'motion' | 'continuous'; pre_roll_seconds: number; post_roll_seconds: number };
+  motion: Motion;
+  vision: { enabled: boolean; ok: boolean; avg_ms: number };
+  storage: { total_bytes: number; free_bytes: number; recordings_bytes: number; oldest_at: string | null; retention_days: number };
+  uptime_s: number;
+  today: { in: number; out: number; unknown_direction: number; unregistered: number };
+  camera: { name: string; width: number; height: number; fps: number; door: NormRect | null };
+}
+
+export interface Track {
+  track_id: number;
+  body: NormRect | null;
+  face: NormRect | null;
+  person_id: number | null;
+  similarity: number | null;
+  label: string | null;
+}
+export interface PassagePerson { id: number; name: string; registered: boolean; labels: Label[] }
+export interface Passage {
+  id: number;
+  started_at: string;
+  ended_at: string;
+  direction: Direction;
+  person: PassagePerson | null;
+  similarity: number | null;
+  face_quality: number | null;
+  face_url: string | null;
+  snapshot_url: string;
+  note: string | null;
+}
+export type LiveEvent =
+  | { type: 'tracks'; captured_at: string; tracks: Track[] }
+  | ({ type: 'motion' } & Motion)
+  | { type: 'passage'; passage: Passage }
+  | ({ type: 'status' } & Status);
+
+export interface Person {
+  id: number;
+  name: string;
+  registered: boolean;
+  labels: Label[];
+  note: string | null;
+  consent_at: string | null;
+  created_at: string;
+  last_seen_at: string | null;
+  face_count: number;
+  passage_count: number;
+  face_url: string | null;
+  expires_at: string | null;
+}
+export interface Face { id: number; quality: number; created_at: string; url: string }
+export interface FaceMatch { person: Person; similarity: number }
+
+export interface Recording { id: number; started_at: string; ended_at: string; bytes: number; had_motion: boolean }
+export interface TimelineData {
+  mode: 'motion' | 'continuous';
+  offline: { started_at: string; ended_at: string }[];
+  recordings: { id: number; started_at: string; ended_at: string }[];
+  motion: { started_at: string; ended_at: string; peak: number }[];
+  passages: {
+    id: number; started_at: string; ended_at: string; direction: Direction;
+    person_id: number | null; name: string | null; registered: boolean; color: LabelColor | null;
+  }[];
+}
+export interface RecordedTrack {
+  track_id: string;
+  passage_id: number | null;
+  person: { id: number; name: string; registered: boolean; color: LabelColor | null } | null;
+  similarity: number | null;
+  /** `t` is in ms after the requested `from`. */
+  points: { t: number; body: NormRect | null; face: NormRect | null }[];
+}
+export interface AuditItem { id: number; at: string; username: string | null; action: string; detail: string | null; ip: string | null }
+export interface Page<T> { items: T[]; next_cursor: string | null }
+
+export interface Passkey { id: number | string; name: string; created_at: string; last_used_at: string | null }
+export interface Security {
+  totp_enabled: boolean;
+  recovery_codes_left: number;
+  passkeys: Passkey[];
+  passkeys_available: boolean;
+  passkeys_unavailable_reason: string | null;
+}
+
+export const kindOf = (p: { registered: boolean } | null): Kind => (p ? (p.registered ? 'registered' : 'unregistered') : 'noface');
+export const KIND_TEXT: Record<Kind, string> = { registered: '등록', unregistered: '미등록', noface: '얼굴 없음' };
+export const DIRECTION_TEXT: Record<Direction, string> = { in: '입장', out: '퇴장', unknown: '미상' };
