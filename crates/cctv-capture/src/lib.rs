@@ -5,6 +5,7 @@
 //! for its output) and recorder (files). Capture hands frames over with
 //! `try_send` and never waits for anybody.
 mod clock;
+mod device;
 mod encoder;
 mod jpeg;
 mod mkv;
@@ -14,7 +15,10 @@ mod overlay;
 mod recorder;
 mod v4l2;
 
-use anyhow::{Context, Result, anyhow};
+pub use device::{CameraControl, CameraFormat, CameraInfo, ControlKind, MenuItem, controls, list_cameras, set_controls};
+pub use encoder::{EncoderInfo, probe_encoders};
+
+use anyhow::{Context, Result, anyhow, ensure};
 use cctv_core::{CaptureStats, Config, Frame, LiveFeed, MotionState, SegmentClosed};
 use encoder::{Encoder, Input, Shared};
 use recorder::Recorder;
@@ -69,12 +73,16 @@ impl CaptureHandle {
 }
 
 /// Starts capture. A missing camera or a failing encoder is not an error here:
-/// both are retried and reported in `stats`.
+/// both are retried and reported in `stats`. A size or rate that the camera
+/// does not have, or an unusable storage directory, is.
 pub fn start(cfg: &Config, segments: mpsc::Sender<SegmentClosed>, cancel: CancellationToken) -> Result<CaptureHandle> {
     let root = cfg.storage.recordings_dir();
+    // Not created: if it is missing, its disk is probably not mounted.
+    ensure!(cfg.storage.data_dir.is_dir(), "storage directory {} does not exist", cfg.storage.data_dir.display());
     std::fs::create_dir_all(&root).with_context(|| format!("creating {}", root.display()))?;
     // Checked here so that a name that cannot be drawn is reported at once.
     let (width, height) = (cfg.camera.width, cfg.camera.height);
+    device::check_mode(&cfg.camera)?;
     let overlay = overlay::Overlay::new(&cfg.camera.name, cfg.camera.timezone, width, height)?;
 
     let shared = Arc::new(Shared::default());
@@ -192,9 +200,9 @@ impl Capture {
     fn stream(&mut self) -> Result<()> {
         let c = &self.cfg.camera;
         let mut cam = v4l2::Camera::open(&c.device, c.width, c.height, c.fps)?;
-        info!(card = %cam.card, width = cam.width, height = cam.height, fps = cam.fps, "camera opened");
-        if (cam.width, cam.height) != (c.width, c.height) {
-            warn!("camera does not offer {}x{}, recording {}x{}", c.width, c.height, cam.width, cam.height);
+        info!(card = %cam.card, width = cam.width, height = cam.height, fps = c.fps, "camera opened");
+        for problem in device::apply(&v4l2::open_node(&c.device)?, &c.controls) {
+            warn!("camera control not applied: {problem}");
         }
         let mut expected: Option<u32> = None;
         let mut last_seen = Instant::now();

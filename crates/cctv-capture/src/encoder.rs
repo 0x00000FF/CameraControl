@@ -2,7 +2,10 @@
 use crate::{clock, mkv, mp4, recorder::Message};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use bytes::{Bytes, BytesMut};
-use cctv_core::{Config, Frame, LiveChunk, config::EncoderKind};
+use cctv_core::{
+    Config, Frame, LiveChunk,
+    config::{BootConfig, EncoderKind, VideoCodec},
+};
 use chrono::{DateTime, Utc};
 use std::{
     collections::VecDeque,
@@ -69,17 +72,14 @@ struct Meta {
     motion: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Codec {
-    Vaapi,
-    X264,
-}
-impl Codec {
-    fn name(self) -> &'static str {
-        match self {
-            Codec::Vaapi => "h264_vaapi",
-            Codec::X264 => "libx264",
-        }
+fn encoder_name(vaapi: bool, codec: VideoCodec) -> &'static str {
+    match (vaapi, codec) {
+        (true, VideoCodec::H264) => "h264_vaapi",
+        (true, VideoCodec::Hevc) => "hevc_vaapi",
+        (true, VideoCodec::Av1) => "av1_vaapi",
+        (false, VideoCodec::H264) => "libx264",
+        (false, VideoCodec::Hevc) => "libx265",
+        (false, VideoCodec::Av1) => "libsvtav1",
     }
 }
 
@@ -137,14 +137,14 @@ impl Encoder {
 
     /// Runs until the capture side drops its sender, then drains the queue.
     pub fn run(self, rx: Receiver<Input>, cancel: CancellationToken) {
-        let mut codec = match self.cfg.kind {
-            EncoderKind::X264 => Codec::X264,
-            EncoderKind::Vaapi => Codec::Vaapi,
-            EncoderKind::Auto => match self.probe_vaapi() {
-                Ok(()) => Codec::Vaapi,
+        let mut vaapi = match self.cfg.kind {
+            EncoderKind::Software => false,
+            EncoderKind::Vaapi => true,
+            EncoderKind::Auto => match probe(&self.cfg, true) {
+                Ok(()) => true,
                 Err(e) => {
-                    warn!("VAAPI encoding is not available, using x264: {e:#}");
-                    Codec::X264
+                    warn!("VAAPI encoding is not available, encoding in software: {e:#}");
+                    false
                 }
             },
         };
@@ -159,7 +159,7 @@ impl Encoder {
                 },
             };
             let began = Instant::now();
-            let result = self.session(codec, first, &rx, &mut next);
+            let result = self.session(vaapi, first, &rx, &mut next);
             self.shared.set_encoder("");
             self.init.send_replace(None);
             if self.recorder.send(Message::End).is_err() {
@@ -174,10 +174,10 @@ impl Encoder {
             }
             failures += 1;
             self.shared.restarts.fetch_add(1, Relaxed);
-            error!(encoder = codec.name(), failures, "encoder failed: {e:#}");
-            if self.cfg.kind == EncoderKind::Auto && codec == Codec::Vaapi && failures >= 3 {
-                warn!("VAAPI keeps failing, switching to x264");
-                (codec, failures) = (Codec::X264, 0);
+            error!(encoder = encoder_name(vaapi, self.cfg.codec), failures, "encoder failed: {e:#}");
+            if self.cfg.kind == EncoderKind::Auto && vaapi && failures >= 3 {
+                warn!("VAAPI keeps failing, encoding in software from now on");
+                (vaapi, failures) = (false, 0);
             }
             // The first retry is immediate: queued frames bridge the gap.
             if failures > 1 {
@@ -195,17 +195,18 @@ impl Encoder {
 
     /// Feeds one ffmpeg. `Ok` means a clean end: input over, camera paused or
     /// picture size changed; a frame for the next session is left in `next`.
-    fn session(&self, codec: Codec, first: Input, rx: &Receiver<Input>, next: &mut Option<Input>) -> Result<()> {
+    fn session(&self, vaapi: bool, first: Input, rx: &Receiver<Input>, next: &mut Option<Input>) -> Result<()> {
         let (width, height) = (first.frame.width, first.frame.height);
         let mut timeline = Timeline::default();
         let mut at = timeline.stream_us(first.mono_us, first.frame.captured_at.timestamp_micros());
-        let mut cmd = self.command(codec, ticks(at));
+        let name = encoder_name(vaapi, self.cfg.codec);
+        let mut cmd = command(&self.cfg, vaapi, self.fps, Some(ticks(at)));
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = spawn(&mut cmd, &self.cfg.ffmpeg)?;
         let stdin = child.0.stdin.take().context("no stdin")?;
         let stdout = child.0.stdout.take().context("no stdout")?;
         let stderr = child.0.stderr.take().context("no stderr")?;
-        info!(encoder = codec.name(), pid = child.0.id(), width, height, "encoder started");
+        info!(encoder = name, pid = child.0.id(), width, height, "encoder started");
         for fd in [stdin.as_raw_fd(), stdout.as_raw_fd()] {
             // SAFETY: plain fcntl on fds owned here. Only an optimisation.
             unsafe { libc::fcntl(fd, libc::F_SETPIPE_SZ, PIPE_SIZE) };
@@ -231,7 +232,7 @@ impl Encoder {
             });
             let encoded = &encoded;
             scope.spawn(move || {
-                let r = self.read_output(codec, stdout, &meta_rx, encoded);
+                let r = self.read_output(name, stdout, &meta_rx, encoded);
                 let _ = done_tx.send(r);
             });
 
@@ -281,10 +282,11 @@ impl Encoder {
         })
     }
 
-    fn read_output(&self, codec: Codec, mut out: impl Read, metas: &Receiver<Meta>, encoded: &AtomicU64) -> Result<()> {
+    fn read_output(&self, name: &str, mut out: impl Read, metas: &Receiver<Meta>, encoded: &AtomicU64) -> Result<()> {
         let mut split = mp4::Splitter::default();
         let mut buf = vec![0; 256 << 10];
         let mut ftyp = None;
+        let mut moov = None;
         let mut init: Option<Arc<mp4::Init>> = None;
         let mut moof: Option<Bytes> = None;
         let mut origin: Option<(i64, i64)> = None;
@@ -299,15 +301,19 @@ impl Encoder {
             while let Some((kind, data)) = split.next_box()? {
                 match &kind {
                     b"ftyp" => ftyp = Some(data),
-                    b"moov" => {
-                        let track = mp4::parse_moov(&data)?;
-                        let new = mp4::Init { ftyp: ftyp.take().context("stream without ftyp")?, moov: data, track };
-                        self.init.send_replace(Some([&new.ftyp[..], &new.moov].concat().into()));
-                        self.shared.set_encoder(codec.name());
-                        init = Some(Arc::new(new));
-                    }
+                    b"moov" => moov = Some(data),
                     b"moof" => moof = Some(data),
                     b"mdat" => {
+                        if let Some(moov) = moov.take() {
+                            // Published only now: the header has to match the
+                            // parameter sets in the first frame.
+                            let moov: Bytes = mp4::adopt_parameter_sets(&moov, &data[8..])?.into();
+                            let track = mp4::parse_moov(&moov)?;
+                            let new = mp4::Init { ftyp: ftyp.take().context("stream without ftyp")?, moov, track };
+                            self.init.send_replace(Some([&new.ftyp[..], &new.moov].concat().into()));
+                            self.shared.set_encoder(name);
+                            init = Some(Arc::new(new));
+                        }
                         let init = init.as_ref().context("fragment before header")?;
                         let moof = moof.take().context("mdat without moof")?;
                         let parsed = mp4::parse_moof(&moof, &init.track)?;
@@ -348,66 +354,151 @@ impl Encoder {
         }
         Ok(())
     }
+}
 
-    /// `start` is the first frame's stream time, in Matroska ticks.
-    fn command(&self, codec: Codec, start: i64) -> Command {
-        let mut c = Command::new(&self.cfg.ffmpeg);
-        c.args(["-hide_banner", "-nostdin", "-loglevel", "warning"]);
-        self.device_args(&mut c, codec);
+const PROBE_FRAMES: usize = 8;
+
+/// The whole ffmpeg command line. `start` is the first frame's stream time in
+/// Matroska ticks; without it a test picture is encoded instead of stdin.
+fn command(cfg: &cctv_core::config::Encoder, vaapi: bool, fps: f32, start: Option<i64>) -> Command {
+    let mut c = Command::new(&cfg.ffmpeg);
+    c.args(["-hide_banner", "-nostdin", "-loglevel", "warning"]);
+    if vaapi {
+        c.arg("-init_hw_device").arg(format!("vaapi=va:{}", cfg.vaapi_device.display()));
+        c.args(["-filter_hw_device", "va"]);
+    }
+    if start.is_some() {
+        // Never add `-fflags nobuffer`: it drops the first frame, which would
+        // put every burned-in time one frame off its position in the file.
         c.args(["-probesize", "32", "-analyzeduration", "0", "-copyts", "-f", "matroska", "-i", "pipe:0"]);
-        self.codec_args(&mut c, codec);
-        c.args(["-fps_mode", "passthrough", "-enc_time_base", "demux"]);
-        // In the expression, t counts from the first frame.
-        let start = start as f64 / mkv::TICKS_PER_SECOND as f64;
-        let keyframes = format!("expr:isnan(prev_forced_t)+gt(floor(t+{start:.4}+0.00001),floor(prev_forced_t+{start:.4}+0.00001))");
-        c.args(["-force_key_frames", &keyframes]);
-        c.args(["-video_track_timescale", "90000", "-movflags", "+empty_moov+default_base_moof+frag_every_frame"]);
-        c.args(["-flush_packets", "1", "-f", "mp4", "pipe:1"]);
-        c
+    } else {
+        c.args(["-f", "lavfi", "-i", "testsrc=s=1280x720:r=30", "-frames:v", &PROBE_FRAMES.to_string()]);
     }
 
-    fn device_args(&self, c: &mut Command, codec: Codec) {
-        if codec == Codec::Vaapi {
-            c.arg("-init_hw_device").arg(format!("vaapi=va:{}", self.cfg.vaapi_device.display()));
-            c.args(["-filter_hw_device", "va"]);
-        }
-    }
+    // JPEG is BT.601 with sRGB-like primaries; players assume BT.709 for HD
+    // unless told.
+    let color = "setparams=range=tv:colorspace=smpte170m:color_primaries=bt709:color_trc=bt709";
+    let format = if vaapi { format!("format=nv12,{color},hwupload") } else { format!("{color},format=yuv420p") };
+    c.args(["-vf", &format, "-c:v", encoder_name(vaapi, cfg.codec), "-g", &(fps * 2.0).ceil().to_string()]);
 
-    fn codec_args(&self, c: &mut Command, codec: Codec) {
-        // JPEG is BT.601 with sRGB-like primaries; players assume BT.709 for
-        // HD unless told.
-        let color = "setparams=range=tv:colorspace=smpte170m:color_primaries=bt709:color_trc=bt709";
-        let gop = (self.fps * 2.0).ceil().to_string();
-        let rate = self.cfg.bitrate_kbps;
-        match codec {
-            Codec::Vaapi => {
-                c.args(["-vf", &format!("format=nv12,{color},hwupload"), "-c:v", "h264_vaapi", "-rc_mode", "VBR", "-async_depth", "1"]);
+    let rate = cfg.bitrate_kbps;
+    c.args(["-b:v", &format!("{rate}k")]);
+    let capped = [format!("{}k", rate * 3 / 2), format!("{}k", rate * 2)];
+    let cap = ["-maxrate", &capped[0], "-bufsize", &capped[1]];
+    if vaapi {
+        c.args(["-rc_mode", "VBR", "-async_depth", "1", "-bf", "0"]).args(cap);
+    } else {
+        match cfg.codec {
+            VideoCodec::H264 => {
+                c.args(["-preset", "veryfast", "-tune", "zerolatency", "-forced-idr", "1", "-bf", "0"]).args(cap);
             }
-            Codec::X264 => {
-                c.args(["-vf", &format!("{color},format=yuv420p"), "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency"]);
-                c.args(["-forced-idr", "1"]);
+            VideoCodec::Hevc => {
+                c.args(["-preset", "ultrafast", "-tune", "zerolatency", "-forced-idr", "1"]).args(cap);
+                c.args(["-x265-params", "log-level=warning:open-gop=0:bframes=0"]);
+            }
+            // Low delay needs CBR in SVT-AV1.
+            VideoCodec::Av1 => {
+                c.args(["-preset", "11", "-svtav1-params", "pred-struct=1:rc=2:tune=1:scm=0"]);
             }
         }
-        c.args(["-profile:v", "high", "-bf", "0", "-g", &gop]);
-        c.args(["-b:v", &format!("{rate}k"), "-maxrate", &format!("{}k", rate * 3 / 2), "-bufsize", &format!("{}k", rate * 2)]);
+    }
+    // See `mp4::adopt_parameter_sets`, which turns this into hvc1.
+    if cfg.codec == VideoCodec::Hevc {
+        c.args(["-tag:v", "hev1"]);
     }
 
-    fn probe_vaapi(&self) -> Result<()> {
-        let mut c = Command::new(&self.cfg.ffmpeg);
-        c.args(["-hide_banner", "-nostdin", "-loglevel", "error"]);
-        self.device_args(&mut c, Codec::Vaapi);
-        c.args(["-f", "lavfi", "-i", "color=black:s=1280x720:r=30", "-frames:v", "3"]);
-        self.codec_args(&mut c, Codec::Vaapi);
-        c.args(["-f", "null", "-"]);
-        c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-        let mut child = spawn(&mut c, &self.cfg.ffmpeg)?;
-        let result = child.wait(Duration::from_secs(10));
-        let mut said = String::new();
-        if let Some(mut e) = child.0.stderr.take() {
-            let _ = e.read_to_string(&mut said);
-        }
-        result.with_context(|| said.trim().replace('\n', " | "))
+    c.args(["-fps_mode", "passthrough", "-enc_time_base", "demux"]);
+    // In the expression, t counts from the first frame.
+    let start = start.unwrap_or(0) as f64 / mkv::TICKS_PER_SECOND as f64;
+    let keyframes = format!("expr:isnan(prev_forced_t)+gt(floor(t+{start:.4}+0.00001),floor(prev_forced_t+{start:.4}+0.00001))");
+    c.args(["-force_key_frames", &keyframes]);
+    c.args(["-video_track_timescale", "90000", "-movflags", "+empty_moov+default_base_moof+frag_every_frame"]);
+    c.args(["-flush_packets", "1", "-f", "mp4", "pipe:1"]);
+    c
+}
+
+/// Encodes a few frames exactly as a session would and checks the result.
+fn probe(cfg: &cctv_core::config::Encoder, vaapi: bool) -> Result<()> {
+    if vaapi {
+        File::options().read(true).write(true).open(&cfg.vaapi_device).with_context(|| format!("opening {}", cfg.vaapi_device.display()))?;
     }
+    let out = run_to_end(&mut command(cfg, vaapi, 30.0, None), &cfg.ffmpeg, vec![])?;
+    let mut split = mp4::Splitter::default();
+    split.push(&out);
+    let (mut fixed, mut frames) = (vec![], 0);
+    let mut moov = None;
+    while let Some((kind, data)) = split.next_box()? {
+        match &kind {
+            b"moov" => moov = Some((fixed.len(), data)),
+            b"mdat" => {
+                if let Some((at, moov)) = moov.take() {
+                    fixed.splice(at..at, mp4::adopt_parameter_sets(&moov, &data[8..])?);
+                }
+                frames += 1;
+                fixed.extend_from_slice(&data);
+            }
+            _ => fixed.extend_from_slice(&data),
+        }
+    }
+    let name = encoder_name(vaapi, cfg.codec);
+    ensure!(frames == PROBE_FRAMES, "{name} returned {frames} of {PROBE_FRAMES} frames");
+    // Drivers have been seen to encode happily what nobody can decode.
+    let mut decode = Command::new(&cfg.ffmpeg);
+    decode.args(["-hide_banner", "-loglevel", "error", "-xerror", "-err_detect", "explode", "-f", "mp4", "-i", "pipe:0", "-f", "null", "-"]);
+    run_to_end(&mut decode, &cfg.ffmpeg, fixed).with_context(|| format!("{name} output cannot be decoded"))?;
+    Ok(())
+}
+
+/// Runs ffmpeg on `input` and returns its output; an error quotes its stderr.
+fn run_to_end(cmd: &mut Command, program: &std::path::Path, input: Vec<u8>) -> Result<Vec<u8>> {
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = spawn(cmd, program)?;
+    let mut stdin = child.0.stdin.take().context("no stdin")?;
+    let mut stdout = child.0.stdout.take().context("no stdout")?;
+    let mut stderr = child.0.stderr.take().context("no stderr")?;
+    let (mut out, mut said) = (vec![], vec![]);
+    let result = thread::scope(|scope| {
+        scope.spawn(move || stdin.write_all(&input));
+        scope.spawn(|| stdout.read_to_end(&mut out));
+        scope.spawn(|| stderr.read_to_end(&mut said));
+        child.wait(Duration::from_secs(10))
+    });
+    result.with_context(|| String::from_utf8_lossy(&said).trim().replace('\n', " | "))?;
+    Ok(out)
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct EncoderInfo {
+    /// Never `Auto`.
+    pub encoder: EncoderKind,
+    pub codec: VideoCodec,
+    pub available: bool,
+    /// Why not, in ffmpeg's words.
+    pub reason: Option<String>,
+}
+
+/// Tries every encoder with a few frames, all at once; takes about a second.
+/// VAAPI is tried on the default device. Blocks; not for an async thread.
+pub fn probe_encoders(boot: &BootConfig) -> Vec<EncoderInfo> {
+    use VideoCodec::{Av1, H264, Hevc};
+    thread::scope(|scope| {
+        let tries: Vec<_> = [EncoderKind::Vaapi, EncoderKind::Software]
+            .into_iter()
+            .flat_map(|kind| [H264, Hevc, Av1].map(|codec| (kind, codec)))
+            .map(|(encoder, codec)| {
+                let cfg = cctv_core::config::Encoder { ffmpeg: boot.ffmpeg.clone(), codec, ..Default::default() };
+                let run = scope.spawn(move || probe(&cfg, encoder == EncoderKind::Vaapi));
+                (encoder, codec, run)
+            })
+            .collect();
+        tries
+            .into_iter()
+            .map(|(encoder, codec, run)| {
+                let result = run.join().unwrap_or_else(|_| Err(anyhow!("probe panicked")));
+                EncoderInfo { encoder, codec, available: result.is_ok(), reason: result.err().map(|e| format!("{e:#}")) }
+            })
+            .collect()
+    })
 }
 
 /// Killed and reaped on drop, whatever happens in between.

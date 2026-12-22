@@ -183,6 +183,110 @@ pub fn set_decode_time(moof: &mut [u8], time: u64) -> Result<()> {
     Ok(())
 }
 
+/// Corrects the decoder configuration in `moov` from the first sample.
+///
+/// VAAPI drivers write their own parameter sets into the stream, and those can
+/// differ from what ffmpeg predicted and put in the header. Decoders that
+/// trust the header then show garbage (HEVC on radeonsi) or may do so. Also
+/// renames `hev1` to `hvc1`, the only HEVC tag Apple players accept; ffmpeg is
+/// asked for `hev1` because it removes the driver's sets under `hvc1`.
+pub fn adopt_parameter_sets(moov: &[u8], sample: &[u8]) -> Result<Vec<u8>> {
+    fn walk(b: &[u8], sample: &[u8]) -> Result<Vec<u8>> {
+        let mut kind: [u8; 4] = b[4..8].try_into()?;
+        let first_child = match &kind {
+            b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" => 8,
+            b"stsd" => 16,
+            b"avc1" | b"hev1" | b"hvc1" | b"av01" => 86,
+            b"avcC" => return Ok(boxed(&kind, &avc_config(&b[8..], sample)?)),
+            b"hvcC" => return Ok(boxed(&kind, &hevc_config(&b[8..], sample)?)),
+            b"av1C" => return Ok(boxed(&kind, &av1_config(&b[8..], sample)?)),
+            _ => return Ok(b.to_vec()),
+        };
+        if &kind == b"hev1" {
+            kind = *b"hvc1";
+        }
+        let mut body = b.get(8..first_child).context("short MP4 box")?.to_vec();
+        for (_, range, _) in children(b, first_child)? {
+            body.extend(walk(&b[range], sample)?);
+        }
+        Ok(boxed(&kind, &body))
+    }
+    walk(moov, sample)
+}
+
+/// NAL units of a sample with 4-byte lengths.
+fn nal_units(mut sample: &[u8]) -> Result<Vec<&[u8]>> {
+    let mut out = vec![];
+    while !sample.is_empty() {
+        let end = 4 + u32_at(sample, 0)? as usize;
+        let nal = sample.get(4..end).filter(|n| n.len() > 1).context("bad NAL unit length")?;
+        out.push(nal);
+        sample = &sample[end..];
+    }
+    Ok(out)
+}
+
+fn with_length(nal: &[u8]) -> Vec<u8> {
+    [&(nal.len() as u16).to_be_bytes(), nal].concat()
+}
+
+fn avc_config(old: &[u8], sample: &[u8]) -> Result<Vec<u8>> {
+    let nals = nal_units(sample)?;
+    let of = |kind| nals.iter().find(|n| n[0] & 31 == kind);
+    let (Some(sps), Some(pps)) = (of(7), of(8)) else { return Ok(old.to_vec()) };
+    ensure!(sps.len() > 3 && old.len() > 6 && old[5] & 31 == 1, "unexpected avcC");
+    // Whatever follows the one SPS and one PPS: chroma format, bit depth.
+    let length = |at: usize| -> Result<usize> { Ok(u16::from_be_bytes(old.get(at..at + 2).context("short avcC")?.try_into()?) as usize) };
+    let pps_at = 8 + length(6)?;
+    let tail = old.get(pps_at + 3 + length(pps_at + 1)?..).context("short avcC")?;
+    Ok([&[1, sps[1], sps[2], sps[3], old[4], 0xe1], &with_length(sps)[..], &[1], &with_length(pps), tail].concat())
+}
+
+fn hevc_config(old: &[u8], sample: &[u8]) -> Result<Vec<u8>> {
+    let nals = nal_units(sample)?;
+    let of = |kind| nals.iter().find(|n| n[0] >> 1 & 63 == kind);
+    let (Some(vps), Some(sps), Some(pps)) = (of(32), of(33), of(34)) else { return Ok(old.to_vec()) };
+    let mut out = old.get(..22).context("short hvcC")?.to_vec();
+    // Profile, tier and level: twelve bytes after the SPS's first three, here
+    // without the emulation prevention bytes.
+    let mut plain = vec![];
+    for &b in sps.iter() {
+        if !(b == 3 && plain.ends_with(&[0, 0])) {
+            plain.push(b);
+        }
+    }
+    out[1..13].copy_from_slice(plain.get(3..15).context("short SPS")?);
+    out.push(3);
+    for (kind, nal) in [(32, vps), (33, sps), (34, pps)] {
+        out.extend([0x80 | kind, 0, 1]);
+        out.extend(with_length(nal));
+    }
+    Ok(out)
+}
+
+fn av1_config(old: &[u8], sample: &[u8]) -> Result<Vec<u8>> {
+    let mut at = 0;
+    while let Some(&header) = sample.get(at) {
+        ensure!(header & 2 != 0, "AV1 unit without size");
+        let mut start = at + 1 + (header as usize >> 2 & 1);
+        let mut size = 0usize;
+        for shift in (0..35).step_by(7) {
+            let b = *sample.get(start).context("short AV1 unit")?;
+            start += 1;
+            size |= (b as usize & 127) << shift;
+            if b & 128 == 0 {
+                break;
+            }
+        }
+        let end = start.checked_add(size).filter(|&e| e <= sample.len()).context("AV1 unit overruns its sample")?;
+        if header >> 3 & 15 == 1 {
+            return Ok([old.get(..4).context("short av1C")?, &sample[at..end]].concat());
+        }
+        at = end;
+    }
+    Ok(old.to_vec())
+}
+
 // Recording layout. While open: ftyp, PLACEHOLDER, moov (init), moof, mdat, ...
 // playable as fragmented MP4 up to the last whole fragment. On close a normal
 // moov is appended and the placeholder is overwritten to become the header of
@@ -388,6 +492,38 @@ pub mod tests {
         assert_eq!(parse_moof(&moof, &track).unwrap().decode_time, 42);
         let (moof, _) = fragment(0, b"x", false);
         assert!(!parse_moof(&moof, &track).unwrap().samples[0].keyframe);
+    }
+
+    #[test]
+    fn headers_adopt_the_parameter_sets_in_the_stream() {
+        let wrap = |entry: &[u8; 4], config: Vec<u8>| {
+            let entry = boxed(entry, &[vec![0; 78], config].concat());
+            let stsd = boxed(b"stsd", &[vec![0, 0, 0, 0, 0, 0, 0, 1], entry].concat());
+            boxed(b"moov", &boxed(b"trak", &boxed(b"mdia", &boxed(b"minf", &boxed(b"stbl", &stsd)))))
+        };
+        let nal = |n: &[u8]| [&(n.len() as u32).to_be_bytes(), n].concat();
+
+        let old = wrap(b"avc1", boxed(b"avcC", &[1, 100, 0, 31, 255, 0xe1, 0, 4, 0x67, 100, 0, 31, 1, 0, 2, 0x68, 1, 0xfd, 0xf8]));
+        let (sps, pps) = ([0x67, 100, 12, 40, 9], [0x68, 7, 7]);
+        let sample = [nal(&sps), nal(&pps), nal(&[0x65, 1])].concat();
+        let new = wrap(b"avc1", boxed(b"avcC", &[&[1, 100, 12, 40, 255, 0xe1, 0, 5][..], &sps, &[1, 0, 3], &pps, &[0xfd, 0xf8]].concat()));
+        assert_eq!(adopt_parameter_sets(&old, &sample).unwrap(), new);
+        // x264 keeps them out of the stream; nothing to change then.
+        assert_eq!(adopt_parameter_sets(&old, &nal(&[0x65, 1])).unwrap(), old);
+
+        let (vps, pps) = ([0x40, 1, 5], [0x44, 1, 6]);
+        let sps = [0x42, 1, 1, 1, 0x60, 0, 0, 3, 0, 0xb0, 0, 0, 3, 0, 0, 3, 0, 120, 9];
+        let sample = [nal(&vps), nal(&sps), nal(&pps)].concat();
+        let made = adopt_parameter_sets(&wrap(b"hev1", boxed(b"hvcC", &[1; 23])), &sample).unwrap();
+        let at = made.windows(4).position(|w| w == b"hvcC").unwrap() + 4;
+        assert!(made.windows(4).any(|w| w == b"hvc1"));
+        assert_eq!(made[at + 1..at + 13], [1, 0x60, 0, 0, 0, 0xb0, 0, 0, 0, 0, 0, 120]);
+        assert_eq!(made[at + 22..at + 31], [3, 0xa0, 0, 1, 0, 3, 0x40, 1, 5]);
+
+        let old = wrap(b"av01", boxed(b"av1C", &[0x81, 8, 12, 0, 0x0a, 1, 1]));
+        let new = wrap(b"av01", boxed(b"av1C", &[0x81, 8, 12, 0, 0x0a, 2, 7, 7]));
+        assert_eq!(adopt_parameter_sets(&old, &[0x12, 0, 0x0a, 2, 7, 7, 0x32, 1, 0]).unwrap(), new);
+        assert!(adopt_parameter_sets(&old, &[0x0a, 200, 1]).is_err());
     }
 
     #[test]

@@ -9,10 +9,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-const CAPTURE: u32 = 1;
+pub const CAPTURE: u32 = 1;
 const MMAP: u32 = 1;
 const FIELD_NONE: u32 = 1;
-const MJPG: u32 = u32::from_le_bytes(*b"MJPG");
+pub const MJPG: u32 = u32::from_le_bytes(*b"MJPG");
 const CAP_VIDEO_CAPTURE: u32 = 0x1;
 const CAP_STREAMING: u32 = 0x0400_0000;
 const CAP_DEVICE_CAPS: u32 = 0x8000_0000;
@@ -99,12 +99,13 @@ const _: () = {
     assert!(size_of::<Buffer>() == 88);
 };
 
-const fn code<T>(dir: u64, nr: u64) -> u64 {
+pub const fn code<T>(dir: u64, nr: u64) -> u64 {
     dir << 30 | (size_of::<T>() as u64) << 16 | (b'V' as u64) << 8 | nr
 }
-const R: u64 = 2;
-const W: u64 = 1;
+pub const R: u64 = 2;
+pub const W: u64 = 1;
 const QUERYCAP: u64 = code::<Capability>(R, 0);
+const G_FMT: u64 = code::<Format>(R | W, 4);
 const S_FMT: u64 = code::<Format>(R | W, 5);
 const REQBUFS: u64 = code::<RequestBuffers>(R | W, 8);
 const QUERYBUF: u64 = code::<Buffer>(R | W, 9);
@@ -114,12 +115,12 @@ const STREAMON: u64 = code::<i32>(W, 18);
 const STREAMOFF: u64 = code::<i32>(W, 19);
 const S_PARM: u64 = code::<StreamParm>(R | W, 22);
 
-fn zeroed<T>() -> T {
-    // SAFETY: only used with the plain integer structs above.
+pub fn zeroed<T>() -> T {
+    // SAFETY: only used with the plain integer structs of the V4L2 API.
     unsafe { std::mem::zeroed() }
 }
 
-fn ioctl<T>(file: &File, request: u64, arg: &mut T) -> io::Result<()> {
+pub fn ioctl<T>(file: &File, request: u64, arg: &mut T) -> io::Result<()> {
     loop {
         // SAFETY: every request constant is derived from the size of the
         // struct it is called with, and `arg` is exclusively borrowed.
@@ -160,24 +161,44 @@ pub struct Camera {
     maps: Vec<Mapping>,
     pub width: u32,
     pub height: u32,
-    pub fps: f32,
     pub card: String,
 }
 
-impl Camera {
-    pub fn open(path: &Path, width: u32, height: u32, fps: u32) -> Result<Self> {
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
-            .open(path)
-            .with_context(|| format!("opening camera {}", path.display()))?;
+pub fn open_node(path: &Path) -> Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+        .with_context(|| format!("opening camera {}", path.display()))
+}
 
-        let mut cap: Capability = zeroed();
-        ioctl(&file, QUERYCAP, &mut cap).context("not a V4L2 device")?;
-        let caps = if cap.capabilities & CAP_DEVICE_CAPS != 0 { cap.device_caps } else { cap.capabilities };
-        ensure!(caps & CAP_VIDEO_CAPTURE != 0 && caps & CAP_STREAMING != 0, "device cannot stream video");
-        let card = String::from_utf8_lossy(&cap.card).trim_end_matches('\0').to_owned();
+/// Name of a device that can stream video.
+pub fn capture_name(file: &File) -> Result<String> {
+    let mut cap: Capability = zeroed();
+    ioctl(file, QUERYCAP, &mut cap).context("not a V4L2 device")?;
+    let caps = if cap.capabilities & CAP_DEVICE_CAPS != 0 { cap.device_caps } else { cap.capabilities };
+    ensure!(caps & CAP_VIDEO_CAPTURE != 0 && caps & CAP_STREAMING != 0, "device cannot stream video");
+    Ok(c_string(&cap.card))
+}
+
+/// Whether some process holds the stream. Setting the format a device already
+/// has is refused only in that case.
+pub fn is_streaming(file: &File) -> bool {
+    let mut fmt: Format = zeroed();
+    fmt.kind = CAPTURE;
+    ioctl(file, G_FMT, &mut fmt).is_ok() && ioctl(file, S_FMT, &mut fmt).is_err_and(|e| e.kind() == io::ErrorKind::ResourceBusy)
+}
+
+pub fn c_string(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes.split(|&b| b == 0).next().unwrap_or(&[])).into_owned()
+}
+
+impl Camera {
+    /// Fails if the camera would use any other size or rate than asked for.
+    pub fn open(path: &Path, width: u32, height: u32, fps: u32) -> Result<Self> {
+        let file = open_node(path)?;
+        let card = capture_name(&file)?;
 
         let mut fmt: Format = zeroed();
         fmt.kind = CAPTURE;
@@ -186,19 +207,21 @@ impl Camera {
         // SAFETY: the driver filled the pix member for a capture format.
         let pix = unsafe { fmt.body.pix };
         ensure!(pix.pixelformat == MJPG, "camera does not offer MJPEG");
+        ensure!((pix.width, pix.height) == (width, height), "camera does not offer {width}x{height}; nearest is {}x{}", pix.width, pix.height);
 
         let mut parm: StreamParm = zeroed();
         parm.kind = CAPTURE;
         (parm.numerator, parm.denominator) = (1, fps);
         ioctl(&file, S_PARM, &mut parm).context("setting frame rate")?;
-        let fps = parm.denominator as f32 / parm.numerator.max(1) as f32;
+        let actual = parm.denominator as f64 / parm.numerator.max(1) as f64;
+        ensure!(actual.round() == fps as f64, "camera does not offer {fps} fps at {width}x{height}; nearest is {actual:.1}");
 
         let mut req: RequestBuffers = zeroed();
         (req.count, req.kind, req.memory) = (BUFFERS, CAPTURE, MMAP);
         ioctl(&file, REQBUFS, &mut req).context("requesting buffers")?;
         ensure!(req.count >= 2, "driver granted {} buffers", req.count);
 
-        let mut cam = Self { file, maps: Vec::new(), width: pix.width, height: pix.height, fps, card };
+        let mut cam = Self { file, maps: Vec::new(), width: pix.width, height: pix.height, card };
         for index in 0..req.count {
             let mut buf = cam.buffer(index);
             ioctl(&cam.file, QUERYBUF, &mut buf).context("querying buffer")?;
