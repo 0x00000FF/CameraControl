@@ -6,4 +6,28 @@ license.workspace = true
 
 [dependencies]
 cctv-core.workspace = true
-anyhow.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+data-encoding = "2"
+getrandom = "0.4"
+sha1 = "0.11"
+sha2 = "0.11"
+url = "2"
+# Plain HTTP client: no system proxy, no decompression, no cookies.
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+# ASN.1 types. The release candidates are the only versions that build on the
+# current der/x509-cert, hence the exact pins.
+cms = { version = "=0.3.0-rc.2", default-features = false }
+x509-tsp = "=0.2.0-rc.0"
+x509-cert = { version = "0.3", default-features = false }
+der = { version = "0.8", features = ["alloc", "derive", "oid"] }
+# Path validation and every signature check.
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std", "aws-lc-rs"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+zip = { version = "9", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"

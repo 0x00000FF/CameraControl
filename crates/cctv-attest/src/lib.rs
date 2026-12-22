@@ -1,1 +1,13 @@
-//! Hashes of recordings and external proofs of when they existed. See docs/ARCHITECTURE.md.
+//! Hashes of recordings and external proofs of when they existed: RFC 3161
+//! timestamp authorities and OpenTimestamps. See docs/ARCHITECTURE.md.
+//!
+//! No database and no global state. Only the digest, or for OpenTimestamps a
+//! blinded form of it, leaves the host; block explorers see a block height.
+
+mod hash;
+mod reason;
+mod types;
+
+pub use hash::hash_file;
+pub use reason::{Reason, Result};
+pub use types::{Proof, StampStatus, Verdict};
