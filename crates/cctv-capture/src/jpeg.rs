@@ -17,22 +17,34 @@ impl Decoder {
         // A frame cut short on USB decodes "fine" with a grey bottom, so the
         // end marker is checked first. Some cameras pad with zeros after it.
         let end = jpeg.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
-        ensure!(jpeg[..end].starts_with(&[0xff, 0xd8]), "no JPEG start marker");
+        ensure!(
+            jpeg[..end].starts_with(&[0xff, 0xd8]),
+            "no JPEG start marker"
+        );
         ensure!(jpeg[..end].ends_with(&[0xff, 0xd9]), "truncated JPEG");
 
-        let mut dec = JpegDecoder::new_with_options(ZCursor::new(&jpeg[..end]), DecoderOptions::new_fast());
+        let mut dec =
+            JpegDecoder::new_with_options(ZCursor::new(&jpeg[..end]), DecoderOptions::new_fast());
         dec.decode_headers()?;
         let mut raw = dec.raw_output();
-        let (Some(3), Some(l)) = (raw.num_components(), raw.layout()) else { bail!("not a YCbCr JPEG") };
+        let (Some(3), Some(l)) = (raw.num_components(), raw.layout()) else {
+            bail!("not a YCbCr JPEG")
+        };
         let (w, h, cw, ch) = (l[0].width, l[0].height, l[1].width, l[1].height);
-        ensure!(w % 2 == 0 && h % 2 == 0 && cw == w / 2 && l[2].width == cw && l[2].height == ch, "unsupported chroma layout");
+        ensure!(
+            w % 2 == 0 && h % 2 == 0 && cw == w / 2 && l[2].width == cw && l[2].height == ch,
+            "unsupported chroma layout"
+        );
         ensure!(ch == h || ch == h / 2, "unsupported chroma layout");
 
         nv12.resize(w * h * 3 / 2, 0);
         self.cb.resize(cw * ch, 0);
         self.cr.resize(cw * ch, 0);
         let (luma, chroma) = nv12.split_at_mut(w * h);
-        raw.decode_into_planes_strided(&mut [&mut *luma, &mut self.cb, &mut self.cr], &[w, cw, cw])?;
+        raw.decode_into_planes_strided(
+            &mut [&mut *luma, &mut self.cb, &mut self.cr],
+            &[w, cw, cw],
+        )?;
 
         for y in luma.iter_mut() {
             *y = luma_limited(*y);

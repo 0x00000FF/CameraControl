@@ -17,7 +17,11 @@ use std::{
     io::{Read, Seek, SeekFrom},
     os::unix::fs::FileExt,
     path::{Path, PathBuf},
-    sync::{Arc, atomic::Ordering::Relaxed, mpsc::{Receiver, RecvTimeoutError}},
+    sync::{
+        Arc,
+        atomic::Ordering::Relaxed,
+        mpsc::{Receiver, RecvTimeoutError},
+    },
     time::{Duration, Instant},
 };
 use tokio::sync::mpsc::{self, error::TrySendError};
@@ -115,7 +119,10 @@ impl Recorder {
         if f.motion {
             self.motion_us = Some(f.mono_us);
         }
-        let wanted = self.set.continuous || self.motion_us.is_some_and(|m| f.mono_us - m <= self.set.post_roll_us);
+        let wanted = self.set.continuous
+            || self
+                .motion_us
+                .is_some_and(|m| f.mono_us - m <= self.set.post_roll_us);
         if self.recording && f.keyframe && !wanted {
             self.close(Some(&f));
             self.recording = false;
@@ -131,8 +138,16 @@ impl Recorder {
         if f.keyframe || !self.ring.is_empty() {
             self.ring.push_back(f);
         }
-        let Some(newest) = self.ring.back().map(|f| f.mono_us) else { return };
-        while let Some(next_gop) = self.ring.iter().skip(1).position(|f| f.keyframe).map(|i| i + 1) {
+        let Some(newest) = self.ring.back().map(|f| f.mono_us) else {
+            return;
+        };
+        while let Some(next_gop) = self
+            .ring
+            .iter()
+            .skip(1)
+            .position(|f| f.keyframe)
+            .map(|i| i + 1)
+        {
             // Older than the pre-roll even at its end: not needed any more.
             if newest - self.ring[next_gop].mono_us < self.set.pre_roll_us {
                 break;
@@ -142,7 +157,12 @@ impl Recorder {
     }
 
     fn write(&mut self, f: Fragment) {
-        if f.keyframe && self.segment.as_ref().is_some_and(|s| s.must_end_before(&f, &self.set)) {
+        if f.keyframe
+            && self
+                .segment
+                .as_ref()
+                .is_some_and(|s| s.must_end_before(&f, &self.set))
+        {
             self.close(Some(&f));
         }
         if self.segment.is_none() {
@@ -183,7 +203,9 @@ impl Recorder {
                 info!(path = %closed.path.display(), bytes = closed.bytes, "recording closed");
                 self.unsent.push_back(closed);
             }
-            Err(e) => error!(path = %part.display(), "could not finish recording, will repair it on the next start: {e:#}"),
+            Err(e) => {
+                error!(path = %part.display(), "could not finish recording, will repair it on the next start: {e:#}")
+            }
         }
     }
 
@@ -245,14 +267,29 @@ impl Segment {
         fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
         let stem = local.format(NAME).to_string();
         // The name is taken only if the clock was set back exactly this far.
-        let free = |n: u32| dir.join(if n == 0 { format!("{stem}.mp4") } else { format!("{stem}_{n}.mp4") });
-        let path = (0..1000).map(free).find(|p| !p.exists() && !p.with_added_extension(PART).exists()).context("no free file name")?;
+        let free = |n: u32| {
+            dir.join(if n == 0 {
+                format!("{stem}.mp4")
+            } else {
+                format!("{stem}_{n}.mp4")
+            })
+        };
+        let path = (0..1000)
+            .map(free)
+            .find(|p| !p.exists() && !p.with_added_extension(PART).exists())
+            .context("no free file name")?;
         let part = path.with_added_extension(PART);
-        let file = OpenOptions::new().read(true).write(true).create_new(true).open(&part).with_context(|| format!("creating {}", part.display()))?;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&part)
+            .with_context(|| format!("creating {}", part.display()))?;
         // Tells a second instance that this file is not a leftover.
         file.try_lock().context("locking new recording")?;
         let head = [&f.init.ftyp[..], &mp4::PLACEHOLDER, &f.init.moov].concat();
-        file.write_all_at(&head, 0).context("writing recording header")?;
+        file.write_all_at(&head, 0)
+            .context("writing recording header")?;
         Ok(Self {
             file,
             part,
@@ -277,7 +314,10 @@ impl Segment {
             // Keyframes come once a second; half a second absorbs jitter.
             elapsed + 500_000 > set.segment_us
         };
-        let clock_error = (f.captured_at - self.started_at).num_microseconds().unwrap_or(i64::MAX).saturating_sub(elapsed);
+        let clock_error = (f.captured_at - self.started_at)
+            .num_microseconds()
+            .unwrap_or(i64::MAX)
+            .saturating_sub(elapsed);
         full || !Arc::ptr_eq(&f.init, &self.init)
             || f.mono_us - self.last_us > MAX_GAP_US
             || clock_error.abs() > MAX_CLOCK_ERROR_US
@@ -299,7 +339,10 @@ impl Segment {
             let _ = self.file.set_len(self.len);
             return Err(e).context("writing recording");
         }
-        self.samples.push(mp4::Sample { offset: self.len + f.sample.offset, ..f.sample });
+        self.samples.push(mp4::Sample {
+            offset: self.len + f.sample.offset,
+            ..f.sample
+        });
         self.len += data.len() as u64;
         self.last_time = time;
         self.last_us = f.mono_us;
@@ -312,26 +355,56 @@ impl Segment {
     }
 
     fn finish(mut self, next: Option<&Fragment>, set: &Settings) -> Result<SegmentClosed> {
-        let shown_us = next.map(|n| n.mono_us - self.last_us).filter(|d| (1..=MAX_GAP_US).contains(d)).unwrap_or(set.frame_us);
+        let shown_us = next
+            .map(|n| n.mono_us - self.last_us)
+            .filter(|d| (1..=MAX_GAP_US).contains(d))
+            .unwrap_or(set.frame_us);
         let end = self.ticks(self.last_us + shown_us - self.start_us);
         let last = self.samples.last_mut().context("no frames in recording")?;
         last.duration = (end - self.last_time) as u32;
-        let ended_at = self.started_at + Duration::from_micros((self.last_us + shown_us - self.start_us) as u64);
+        let ended_at = self.started_at
+            + Duration::from_micros((self.last_us + shown_us - self.start_us) as u64);
         // Clock readings differ by a microsecond or so; give files that follow
         // each other the very same boundary.
-        let ended_at = next.map(|n| n.captured_at).filter(|t| (*t - ended_at).num_milliseconds() == 0).unwrap_or(ended_at);
-        let (path, bytes) = finalize(&self.file, &self.part, &self.init.moov, self.init.ftyp.len() as u64, &self.samples, self.len, self.started_at)?;
-        Ok(SegmentClosed { path, started_at: self.started_at, ended_at, bytes, had_motion: self.motion })
+        let ended_at = next
+            .map(|n| n.captured_at)
+            .filter(|t| (*t - ended_at).num_milliseconds() == 0)
+            .unwrap_or(ended_at);
+        let (path, bytes) = finalize(
+            &self.file,
+            &self.part,
+            &self.init.moov,
+            self.init.ftyp.len() as u64,
+            &self.samples,
+            self.len,
+            self.started_at,
+        )?;
+        Ok(SegmentClosed {
+            path,
+            started_at: self.started_at,
+            ended_at,
+            bytes,
+            had_motion: self.motion,
+        })
     }
 }
 
 /// Appends the index, then switches the file over to it by overwriting the
 /// placeholder. A crash at any point leaves a file `repair` understands.
-fn finalize(file: &File, part: &Path, init: &[u8], placeholder: u64, samples: &[mp4::Sample], len: u64, start: DateTime<Utc>) -> Result<(PathBuf, u64)> {
+fn finalize(
+    file: &File,
+    part: &Path,
+    init: &[u8],
+    placeholder: u64,
+    samples: &[mp4::Sample],
+    len: u64,
+    start: DateTime<Utc>,
+) -> Result<(PathBuf, u64)> {
     let moov = mp4::build_moov(init, samples, start.timestamp())?;
     file.write_all_at(&moov, len).context("writing index")?;
     file.sync_data()?;
-    file.write_all_at(&mp4::mdat_header(len - placeholder), placeholder).context("activating index")?;
+    file.write_all_at(&mp4::mdat_header(len - placeholder), placeholder)
+        .context("activating index")?;
     file.sync_all()?;
     Ok((publish(part)?, len + moov.len() as u64))
 }
@@ -357,10 +430,15 @@ fn find_parts(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn start_from_name(part: &Path) -> Result<DateTime<Utc>> {
-    let name = part.file_name().and_then(|n| n.to_str()).context("unreadable file name")?;
+    let name = part
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("unreadable file name")?;
     let stem = name.split(".mp4").next().unwrap_or(name);
     let stem = stem.split('_').next().unwrap_or(stem);
-    Ok(DateTime::parse_from_str(stem, NAME).with_context(|| format!("no start time in file name {name}"))?.to_utc())
+    Ok(DateTime::parse_from_str(stem, NAME)
+        .with_context(|| format!("no start time in file name {name}"))?
+        .to_utc())
 }
 
 fn repair(part: &Path, set: &Settings) -> Result<Option<SegmentClosed>> {
@@ -391,7 +469,9 @@ fn repair(part: &Path, set: &Settings) -> Result<Option<SegmentClosed>> {
         file.seek(SeekFrom::Start(at))?;
         let n = file.read(&mut head)?;
         // A torn write ends the usable part.
-        let Ok(Some((kind, len, _))) = mp4::box_header(&head[..n]) else { break };
+        let Ok(Some((kind, len, _))) = mp4::box_header(&head[..n]) else {
+            break;
+        };
         if len > size - at {
             break;
         }
@@ -419,16 +499,23 @@ fn repair(part: &Path, set: &Settings) -> Result<Option<SegmentClosed>> {
             }
             b"moof" => {
                 let (_, track) = init.as_ref().context("fragment before header")?;
-                let Ok(m) = mp4::parse_moof(&body()?, track) else { break };
+                let Ok(m) = mp4::parse_moof(&body()?, track) else {
+                    break;
+                };
                 pending = Some((at, m));
             }
             b"mdat" => {
-                let Some((base, m)) = pending.take() else { break };
+                let Some((base, m)) = pending.take() else {
+                    break;
+                };
                 let mut time = m.decode_time;
                 for s in m.samples {
                     times.push(time);
                     time += s.duration as u64;
-                    samples.push(mp4::Sample { offset: base + s.offset, ..s });
+                    samples.push(mp4::Sample {
+                        offset: base + s.offset,
+                        ..s
+                    });
                 }
                 end = at + len;
             }
@@ -443,7 +530,9 @@ fn repair(part: &Path, set: &Settings) -> Result<Option<SegmentClosed>> {
         fs::remove_file(part)?;
         return Ok(None);
     }
-    let (Some((moov, track)), Some(placeholder)) = (init, placeholder) else { bail!("no recording header") };
+    let (Some((moov, track)), Some(placeholder)) = (init, placeholder) else {
+        bail!("no recording header")
+    };
     // Exact times are in the decode times; durations are the encoder's guess.
     for (s, w) in samples.iter_mut().zip(times.windows(2)) {
         s.duration = w[1].saturating_sub(w[0]) as u32;
@@ -479,7 +568,8 @@ mod tests {
     }
     impl Rig {
         fn new(name: &str, continuous: bool) -> Self {
-            let dir = std::env::temp_dir().join(format!("cctv-recorder-{name}-{}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("cctv-recorder-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             let (tx, rx) = mpsc::channel(64);
@@ -504,8 +594,18 @@ mod tests {
             };
             let moov = init_moov();
             let track = mp4::parse_moov(&moov).unwrap();
-            let init = Arc::new(mp4::Init { ftyp: Bytes::from_static(&[0, 0, 0, 8, b'f', b't', b'y', b'p']), moov: moov.into(), track });
-            Self { dir, rec, rx, init, n: 0 }
+            let init = Arc::new(mp4::Init {
+                ftyp: Bytes::from_static(&[0, 0, 0, 8, b'f', b't', b'y', b'p']),
+                moov: moov.into(),
+                track,
+            });
+            Self {
+                dir,
+                rec,
+                rx,
+                init,
+                n: 0,
+            }
         }
         /// Ten frames a second, a keyframe each second, payload = frame number.
         fn feed(&mut self, frames: i64, motion: bool, clock_shift_us: i64) {
@@ -565,7 +665,10 @@ mod tests {
         assert_eq!(got.len(), 1);
         assert_eq!(frames(&got[0].path), (30..100).collect::<Vec<_>>());
         assert_eq!(got[0].started_at.timestamp_micros(), T0 + 3_000_000);
-        assert_eq!((got[0].ended_at - got[0].started_at).num_milliseconds(), 7000);
+        assert_eq!(
+            (got[0].ended_at - got[0].started_at).num_milliseconds(),
+            7000
+        );
         assert!(got[0].had_motion);
         assert_eq!(got[0].bytes, fs::metadata(&got[0].path).unwrap().len());
         // The next trigger continues where the file ended, without overlap.
@@ -583,9 +686,15 @@ mod tests {
         r.rec.report();
         let got = r.closed();
         assert_eq!(got.len(), 4);
-        assert_eq!(got.iter().flat_map(|s| frames(&s.path)).collect::<Vec<_>>(), (0..350).collect::<Vec<_>>());
+        assert_eq!(
+            got.iter().flat_map(|s| frames(&s.path)).collect::<Vec<_>>(),
+            (0..350).collect::<Vec<_>>()
+        );
         assert!(got.windows(2).all(|w| w[0].ended_at == w[1].started_at));
-        assert!(got.iter().all(|s| (s.ended_at - s.started_at).num_seconds() <= 10));
+        assert!(
+            got.iter()
+                .all(|s| (s.ended_at - s.started_at).num_seconds() <= 10)
+        );
     }
 
     #[test]
@@ -630,7 +739,10 @@ mod tests {
             assert_eq!(got.len(), 1);
             assert_eq!(frames(&got[0].path), (0..expect).collect::<Vec<_>>());
             assert_eq!(got[0].started_at.timestamp_micros(), T0);
-            assert_eq!((got[0].ended_at - got[0].started_at).num_milliseconds(), expect as i64 * 100);
+            assert_eq!(
+                (got[0].ended_at - got[0].started_at).num_milliseconds(),
+                expect as i64 * 100
+            );
             // Finished but not renamed.
             fs::rename(&got[0].path, &part).unwrap();
             r.rec.recover();

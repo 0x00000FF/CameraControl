@@ -8,7 +8,12 @@ use cctv_core::{
     Config,
     config::{BootConfig, RecordingMode},
 };
-use std::{collections::BTreeMap, io::Write, path::PathBuf, time::{Duration, Instant}};
+use std::{
+    collections::BTreeMap,
+    io::Write,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -22,7 +27,21 @@ async fn main() -> Result<()> {
     println!("{:#?}", cctv_capture::list_cameras());
     let before = cctv_capture::controls(device)?;
     for c in &before {
-        println!("{} {:?} {}..{} step {} default {} value {} inactive {} {:?}", c.name, c.kind, c.min, c.max, c.step, c.default, c.value, c.inactive, c.menu.iter().map(|m| (m.value, &m.label)).collect::<Vec<_>>());
+        println!(
+            "{} {:?} {}..{} step {} default {} value {} inactive {} {:?}",
+            c.name,
+            c.kind,
+            c.min,
+            c.max,
+            c.step,
+            c.default,
+            c.value,
+            c.inactive,
+            c.menu
+                .iter()
+                .map(|m| (m.value, &m.label))
+                .collect::<Vec<_>>()
+        );
     }
 
     let boot = BootConfig {
@@ -40,7 +59,9 @@ async fn main() -> Result<()> {
     for (fps, width) in [(30, 1234), (25, base.camera.width)] {
         let mut cfg = base.clone();
         (cfg.camera.fps, cfg.camera.width) = (fps, width);
-        let e = cctv_capture::start(&cfg, mpsc::channel(1).0, CancellationToken::new()).err().context("unsupported mode was accepted")?;
+        let e = cctv_capture::start(&cfg, mpsc::channel(1).0, CancellationToken::new())
+            .err()
+            .context("unsupported mode was accepted")?;
         println!("refused: {e:#}");
     }
 
@@ -55,7 +76,10 @@ async fn main() -> Result<()> {
         cfg.storage.data_dir = base.storage.data_dir.join(&name);
         std::fs::create_dir_all(&cfg.storage.data_dir)?;
         // Brightness is applied on open; an inactive one must be skipped.
-        cfg.camera.controls = BTreeMap::from([("brightness".into(), 5), ("white_balance_temperature".into(), 5000)]);
+        cfg.camera.controls = BTreeMap::from([
+            ("brightness".into(), 5),
+            ("white_balance_temperature".into(), 5000),
+        ]);
 
         let (tx, mut rx) = mpsc::channel(8);
         let cancel = CancellationToken::new();
@@ -77,7 +101,10 @@ async fn main() -> Result<()> {
         }
         ensure!(started, "no keyframe in the live feed");
         let stats = handle.stats.borrow().clone();
-        let applied = cctv_capture::controls(device)?.into_iter().find(|c| c.name == "brightness").map(|c| c.value);
+        let applied = cctv_capture::controls(device)?
+            .into_iter()
+            .find(|c| c.name == "brightness")
+            .map(|c| c.value);
         let in_use = cctv_capture::list_cameras().iter().any(|c| c.in_use);
         let stopping = Instant::now();
         cancel.cancel();
@@ -88,10 +115,22 @@ async fn main() -> Result<()> {
         while let Some(s) = rx.recv().await {
             files.push(s.path);
         }
-        println!("{name}: up {up:?}, down {down:?}, in use {in_use}, released {released}, brightness {applied:?}, {stats:?}\n  {files:?}");
+        println!(
+            "{name}: up {up:?}, down {down:?}, in use {in_use}, released {released}, brightness {applied:?}, {stats:?}\n  {files:?}"
+        );
     }
-    let old = before.iter().filter(|c| c.name == "brightness").map(|c| (c.name.clone(), c.value)).collect();
+    let old = before
+        .iter()
+        .filter(|c| c.name == "brightness")
+        .map(|c| (c.name.clone(), c.value))
+        .collect();
     cctv_capture::set_controls(device, &old)?;
-    println!("controls restored: {}", before.iter().zip(cctv_capture::controls(device)?).all(|(a, b)| a.inactive || a.value == b.value));
+    println!(
+        "controls restored: {}",
+        before
+            .iter()
+            .zip(cctv_capture::controls(device)?)
+            .all(|(a, b)| a.inactive || a.value == b.value)
+    );
     Ok(())
 }

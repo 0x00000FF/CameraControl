@@ -22,9 +22,22 @@ fn size(n: u64) -> [u8; 8] {
 }
 
 pub fn stream_header(width: u32, height: u32, fps: f32) -> Vec<u8> {
-    let ebml = [element(&[0x42, 0x82], b"matroska"), uint(&[0x42, 0x87], 4), uint(&[0x42, 0x85], 2)].concat();
-    let info = uint(&[0x2a, 0xd7, 0xb1], (1_000_000_000 / TICKS_PER_SECOND) as u64);
-    let video = [uint(&[0xb0], width as u64), uint(&[0xba], height as u64), element(&[0x2e, 0xb5, 0x24], b"NV12")].concat();
+    let ebml = [
+        element(&[0x42, 0x82], b"matroska"),
+        uint(&[0x42, 0x87], 4),
+        uint(&[0x42, 0x85], 2),
+    ]
+    .concat();
+    let info = uint(
+        &[0x2a, 0xd7, 0xb1],
+        (1_000_000_000 / TICKS_PER_SECOND) as u64,
+    );
+    let video = [
+        uint(&[0xb0], width as u64),
+        uint(&[0xba], height as u64),
+        element(&[0x2e, 0xb5, 0x24], b"NV12"),
+    ]
+    .concat();
     let track = [
         uint(&[0xd7], 1),
         uint(&[0x73, 0xc5], 1),
@@ -36,9 +49,14 @@ pub fn stream_header(width: u32, height: u32, fps: f32) -> Vec<u8> {
     ]
     .concat();
     let mut out = element(&[0x1a, 0x45, 0xdf, 0xa3], &ebml);
-    out.extend([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]); // Segment, unknown size
+    out.extend([
+        0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    ]); // Segment, unknown size
     out.extend(element(&[0x15, 0x49, 0xa9, 0x66], &info));
-    out.extend(element(&[0x16, 0x54, 0xae, 0x6b], &element(&[0xae], &track)));
+    out.extend(element(
+        &[0x16, 0x54, 0xae, 0x6b],
+        &element(&[0xae], &track),
+    ));
     out
 }
 

@@ -52,8 +52,21 @@ pub struct Player {
 
 /// Like [`crate::start`], with a file as the camera. `cfg.camera` gives the
 /// size and rate; the device is ignored. Ends by itself after the last frame.
-pub fn start(cfg: &Config, replay: Replay, segments: mpsc::Sender<SegmentClosed>, cancel: CancellationToken) -> Result<CaptureHandle> {
-    start_with(cfg, Source::Replay(Box::new(Player { replay, played: false })), segments, cancel)
+pub fn start(
+    cfg: &Config,
+    replay: Replay,
+    segments: mpsc::Sender<SegmentClosed>,
+    cancel: CancellationToken,
+) -> Result<CaptureHandle> {
+    start_with(
+        cfg,
+        Source::Replay(Box::new(Player {
+            replay,
+            played: false,
+        })),
+        segments,
+        cancel,
+    )
 }
 
 struct Decoder(Child);
@@ -67,19 +80,39 @@ impl Drop for Decoder {
 impl Capture {
     /// The whole clip. `Ok` at its end or when cancelled.
     pub(crate) fn stream_replay(&mut self) -> Result<()> {
-        let (width, height, fps) = (self.cfg.camera.width, self.cfg.camera.height, self.cfg.camera.fps);
+        let (width, height, fps) = (
+            self.cfg.camera.width,
+            self.cfg.camera.height,
+            self.cfg.camera.fps,
+        );
         #[allow(irrefutable_let_patterns)]
-        let Source::Replay(player) = &mut self.source else { unreachable!() };
+        let Source::Replay(player) = &mut self.source else {
+            unreachable!()
+        };
         // Playing it again after an error would log everybody twice.
-        ensure!(!std::mem::replace(&mut player.played, true), "the clip was already played");
+        ensure!(
+            !std::mem::replace(&mut player.played, true),
+            "the clip was already played"
+        );
         let r = &player.replay;
         let filter = r.filter.iter().map(|f| format!("{f},")).collect::<String>();
         // The range and matrix that the camera's JPEG decoder delivers.
-        let filter = format!("{filter}scale={width}:{height}:flags=area:out_range=tv:out_color_matrix=bt601,format=nv12");
+        let filter = format!(
+            "{filter}scale={width}:{height}:flags=area:out_range=tv:out_color_matrix=bt601,format=nv12"
+        );
         let mut child = Command::new(&self.cfg.encoder.ffmpeg)
             .args(["-hide_banner", "-nostdin", "-loglevel", "error"])
             .args(&r.input)
-            .args(["-an", "-vf", &filter, "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"])
+            .args([
+                "-an",
+                "-vf",
+                &filter,
+                "-fps_mode",
+                "passthrough",
+                "-f",
+                "rawvideo",
+                "pipe:1",
+            ])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .spawn()
@@ -100,9 +133,15 @@ impl Capture {
             }
             let at_us = (n as i128 * 1_000_000 / i128::from(fps)) as i64;
             let mut end = false;
-            let step: i64 = steps.iter().take_while(|s| s.0 * 1e6 <= at_us as f64).filter_map(|s| s.1.num_microseconds()).sum();
+            let step: i64 = steps
+                .iter()
+                .take_while(|s| s.0 * 1e6 <= at_us as f64)
+                .filter_map(|s| s.1.num_microseconds())
+                .sum();
             #[allow(irrefutable_let_patterns)]
-            let Source::Replay(player) = &mut self.source else { unreachable!() };
+            let Source::Replay(player) = &mut self.source else {
+                unreachable!()
+            };
             if player.replay.lose.as_mut().is_some_and(|f| f(n)) {
                 let mut skipped = vec![0; (width * height * 3 / 2) as usize];
                 if !fill(&mut pixels, &mut skipped)? {
@@ -113,7 +152,10 @@ impl Capture {
                 continue;
             }
             if pace == Pace::RealTime {
-                thread::sleep((began + Duration::from_micros(at_us as u64)).saturating_duration_since(Instant::now()));
+                thread::sleep(
+                    (began + Duration::from_micros(at_us as u64))
+                        .saturating_duration_since(Instant::now()),
+                );
             }
             self.seq += 1;
             let done = self.publish(mono_0 + at_us, start_us - mono_0 + step, |_, nv12| {
@@ -135,7 +177,9 @@ impl Capture {
     /// False when frames must not be dropped.
     pub(crate) fn hand_to_replay(&mut self, frame: &Arc<Frame>, motion: &MotionState) -> bool {
         #[allow(irrefutable_let_patterns)]
-        let Source::Replay(player) = &mut self.source else { return true };
+        let Source::Replay(player) = &mut self.source else {
+            return true;
+        };
         if let Some(f) = &mut player.replay.on_frame {
             f(frame, motion);
         }
@@ -168,26 +212,46 @@ pub struct TimestampReader {
 impl TimestampReader {
     pub fn new(cfg: &Config) -> Result<Self> {
         let c = &cfg.camera;
-        Ok(Self { overlay: Overlay::new(&c.name, c.timezone, c.width, c.height)?, width: c.width, height: c.height })
+        Ok(Self {
+            overlay: Overlay::new(&c.name, c.timezone, c.width, c.height)?,
+            width: c.width,
+            height: c.height,
+        })
     }
 
-    pub fn best(&mut self, luma: &[u8], candidates: &[(DateTime<Utc>, u64)]) -> Result<Option<(usize, f32)>> {
+    pub fn best(
+        &mut self,
+        luma: &[u8],
+        candidates: &[(DateTime<Utc>, u64)],
+    ) -> Result<Option<(usize, f32)>> {
         let (w, h) = (self.width as usize, self.height as usize);
         ensure!(luma.len() >= w * h, "picture has the wrong size");
         let mut best = None;
         for (i, (at, seq)) in candidates.iter().enumerate() {
             let mut drawn = vec![16u8; w * h * 3 / 2];
-            self.overlay.draw(&mut drawn, self.width, self.height, *at, *seq)?;
-            let rows = drawn[..w * h].chunks_exact(w).rposition(|r| r.iter().any(|&p| p > 40)).unwrap_or(0) + 1;
-            let cols = (0..w).rev().find(|&x| (0..rows).any(|y| drawn[y * w + x] > 40)).unwrap_or(0) + 1;
-            let (mut n, mut a, mut b, mut aa, mut bb, mut ab) = (0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
+            self.overlay
+                .draw(&mut drawn, self.width, self.height, *at, *seq)?;
+            let rows = drawn[..w * h]
+                .chunks_exact(w)
+                .rposition(|r| r.iter().any(|&p| p > 40))
+                .unwrap_or(0)
+                + 1;
+            let cols = (0..w)
+                .rev()
+                .find(|&x| (0..rows).any(|y| drawn[y * w + x] > 40))
+                .unwrap_or(0)
+                + 1;
+            let (mut n, mut a, mut b, mut aa, mut bb, mut ab) =
+                (0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
             for y in 0..rows {
                 for x in 0..cols {
                     let (p, q) = (f64::from(drawn[y * w + x]), f64::from(luma[y * w + x]));
-                    (n, a, b, aa, bb, ab) = (n + 1.0, a + p, b + q, aa + p * p, bb + q * q, ab + p * q);
+                    (n, a, b, aa, bb, ab) =
+                        (n + 1.0, a + p, b + q, aa + p * p, bb + q * q, ab + p * q);
                 }
             }
-            let r = ((n * ab - a * b) / ((n * aa - a * a) * (n * bb - b * b)).max(1e-9).sqrt()) as f32;
+            let r =
+                ((n * ab - a * b) / ((n * aa - a * a) * (n * bb - b * b)).max(1e-9).sqrt()) as f32;
             if best.is_none_or(|(_, s)| r > s) {
                 best = Some((i, r));
             }

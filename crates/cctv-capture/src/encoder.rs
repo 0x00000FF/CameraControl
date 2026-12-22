@@ -11,7 +11,10 @@ use std::{
     collections::VecDeque,
     fs::File,
     io::{self, BufRead, BufReader, Read, Write},
-    os::{fd::{AsRawFd, OwnedFd}, unix::process::CommandExt},
+    os::{
+        fd::{AsRawFd, OwnedFd},
+        unix::process::CommandExt,
+    },
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex, PoisonError,
@@ -96,11 +99,17 @@ impl Timeline {
     fn stream_us(&mut self, mono_us: i64, wall_us: i64) -> i64 {
         let offset = wall_us - mono_us;
         let shift = match self.shift {
-            Some((shift, old)) if (offset - old).abs() <= crate::recorder::MAX_CLOCK_ERROR_US => shift,
+            Some((shift, old)) if (offset - old).abs() <= crate::recorder::MAX_CLOCK_ERROR_US => {
+                shift
+            }
             // First frame, or the clock was stepped: go to the next second, so
             // that a keyframe is forced and the recorder can start a new file.
             old => {
-                let second = if old.is_some() { self.last.div_euclid(1_000_000) + 1 } else { 0 };
+                let second = if old.is_some() {
+                    self.last.div_euclid(1_000_000) + 1
+                } else {
+                    0
+                };
                 let shift = second * 1_000_000 + wall_us.rem_euclid(1_000_000) - mono_us;
                 self.shift = Some((shift, offset));
                 shift
@@ -132,7 +141,14 @@ impl Encoder {
         chunks: broadcast::Sender<LiveChunk>,
         recorder: SyncSender<Message>,
     ) -> Self {
-        Self { cfg: cfg.encoder.clone(), fps: cfg.camera.fps as f32, shared, init, chunks, recorder }
+        Self {
+            cfg: cfg.encoder.clone(),
+            fps: cfg.camera.fps as f32,
+            shared,
+            init,
+            chunks,
+            recorder,
+        }
     }
 
     /// Runs until the capture side drops its sender, then drains the queue.
@@ -174,14 +190,18 @@ impl Encoder {
             }
             failures += 1;
             self.shared.restarts.fetch_add(1, Relaxed);
-            error!(encoder = encoder_name(vaapi, self.cfg.codec), failures, "encoder failed: {e:#}");
+            error!(
+                encoder = encoder_name(vaapi, self.cfg.codec),
+                failures, "encoder failed: {e:#}"
+            );
             if self.cfg.kind == EncoderKind::Auto && vaapi && failures >= 3 {
                 warn!("VAAPI keeps failing, encoding in software from now on");
                 (vaapi, failures) = (false, 0);
             }
             // The first retry is immediate: queued frames bridge the gap.
             if failures > 1 {
-                let wait = (Duration::from_millis(125) * 2u32.pow(failures.min(8))).min(MAX_BACKOFF);
+                let wait =
+                    (Duration::from_millis(125) * 2u32.pow(failures.min(8))).min(MAX_BACKOFF);
                 let until = Instant::now() + wait;
                 while Instant::now() < until && !cancel.is_cancelled() {
                     thread::sleep(Duration::from_millis(50));
@@ -195,18 +215,32 @@ impl Encoder {
 
     /// Feeds one ffmpeg. `Ok` means a clean end: input over, camera paused or
     /// picture size changed; a frame for the next session is left in `next`.
-    fn session(&self, vaapi: bool, first: Input, rx: &Receiver<Input>, next: &mut Option<Input>) -> Result<()> {
+    fn session(
+        &self,
+        vaapi: bool,
+        first: Input,
+        rx: &Receiver<Input>,
+        next: &mut Option<Input>,
+    ) -> Result<()> {
         let (width, height) = (first.frame.width, first.frame.height);
         let mut timeline = Timeline::default();
         let mut at = timeline.stream_us(first.mono_us, first.frame.captured_at.timestamp_micros());
         let name = encoder_name(vaapi, self.cfg.codec);
         let mut cmd = command(&self.cfg, vaapi, self.fps, Some(ticks(at)));
-        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         let mut child = spawn(&mut cmd, &self.cfg.ffmpeg)?;
         let stdin = child.0.stdin.take().context("no stdin")?;
         let stdout = child.0.stdout.take().context("no stdout")?;
         let stderr = child.0.stderr.take().context("no stderr")?;
-        info!(encoder = name, pid = child.0.id(), width, height, "encoder started");
+        info!(
+            encoder = name,
+            pid = child.0.id(),
+            width,
+            height,
+            "encoder started"
+        );
         for fd in [stdin.as_raw_fd(), stdout.as_raw_fd()] {
             // SAFETY: plain fcntl on fds owned here. Only an optimisation.
             unsafe { libc::fcntl(fd, libc::F_SETPIPE_SZ, PIPE_SIZE) };
@@ -240,23 +274,34 @@ impl Encoder {
                 stdin.write(&mkv::stream_header(width, height, self.fps))?;
                 let mut input = first;
                 loop {
-                    let _ = meta_tx.send(Meta { ticks: ticks(at), captured_at: input.frame.captured_at, mono_us: input.mono_us, motion: input.motion });
+                    let _ = meta_tx.send(Meta {
+                        ticks: ticks(at),
+                        captured_at: input.frame.captured_at,
+                        mono_us: input.mono_us,
+                        motion: input.motion,
+                    });
                     sent += 1;
                     stdin.write(&mkv::frame_header(ticks(at), input.frame.nv12.len()))?;
                     stdin.write(&input.frame.nv12)?;
                     let behind = sent - encoded.load(Relaxed);
-                    ensure!((behind as f32) < self.fps * STALL.as_secs_f32(), "ffmpeg accepts frames but returns none");
+                    ensure!(
+                        (behind as f32) < self.fps * STALL.as_secs_f32(),
+                        "ffmpeg accepts frames but returns none"
+                    );
                     let last_us = input.mono_us;
                     input = match rx.recv_timeout(IDLE) {
                         Ok(i) => i,
-                        Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return Ok(()),
+                        Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
+                            return Ok(());
+                        }
                     };
                     let paused = input.mono_us - last_us > IDLE.as_micros() as i64;
                     if paused || (input.frame.width, input.frame.height) != (width, height) {
                         *next = Some(input);
                         return Ok(());
                     }
-                    at = timeline.stream_us(input.mono_us, input.frame.captured_at.timestamp_micros());
+                    at = timeline
+                        .stream_us(input.mono_us, input.frame.captured_at.timestamp_micros());
                 }
             };
             let fed = feed();
@@ -266,23 +311,42 @@ impl Encoder {
             if fed.is_err() {
                 child.kill();
             }
-            let read = done_rx.recv_timeout(STALL).unwrap_or_else(|_| Err(anyhow!("ffmpeg did not finish in time")));
+            let read = done_rx
+                .recv_timeout(STALL)
+                .unwrap_or_else(|_| Err(anyhow!("ffmpeg did not finish in time")));
             let exited = child.wait(Duration::from_secs(2));
             // The threads end now that the pipes are closed.
             fed.and(read).and(exited).and_then(|()| {
                 let encoded = encoded.load(Relaxed);
-                ensure!(sent == encoded, "ffmpeg took {sent} frames but returned {encoded}");
+                ensure!(
+                    sent == encoded,
+                    "ffmpeg took {sent} frames but returned {encoded}"
+                );
                 Ok(())
             })
         });
-        self.shared.dropped.fetch_add(sent - encoded.load(Relaxed), Relaxed);
+        self.shared
+            .dropped
+            .fetch_add(sent - encoded.load(Relaxed), Relaxed);
         result.map_err(|e| {
-            let words = last_words.into_inner().unwrap_or_else(PoisonError::into_inner);
-            if words.is_empty() { e } else { e.context(format!("ffmpeg said: {}", Vec::from(words).join(" | "))) }
+            let words = last_words
+                .into_inner()
+                .unwrap_or_else(PoisonError::into_inner);
+            if words.is_empty() {
+                e
+            } else {
+                e.context(format!("ffmpeg said: {}", Vec::from(words).join(" | ")))
+            }
         })
     }
 
-    fn read_output(&self, name: &str, mut out: impl Read, metas: &Receiver<Meta>, encoded: &AtomicU64) -> Result<()> {
+    fn read_output(
+        &self,
+        name: &str,
+        mut out: impl Read,
+        metas: &Receiver<Meta>,
+        encoded: &AtomicU64,
+    ) -> Result<()> {
         let mut split = mp4::Splitter::default();
         let mut buf = vec![0; 256 << 10];
         let mut ftyp = None;
@@ -309,31 +373,51 @@ impl Encoder {
                             // parameter sets in the first frame.
                             let moov: Bytes = mp4::adopt_parameter_sets(&moov, &data[8..])?.into();
                             let track = mp4::parse_moov(&moov)?;
-                            let new = mp4::Init { ftyp: ftyp.take().context("stream without ftyp")?, moov, track };
-                            self.init.send_replace(Some([&new.ftyp[..], &new.moov].concat().into()));
+                            let new = mp4::Init {
+                                ftyp: ftyp.take().context("stream without ftyp")?,
+                                moov,
+                                track,
+                            };
+                            self.init
+                                .send_replace(Some([&new.ftyp[..], &new.moov].concat().into()));
                             self.shared.set_encoder(name);
                             init = Some(Arc::new(new));
                         }
                         let init = init.as_ref().context("fragment before header")?;
                         let moof = moof.take().context("mdat without moof")?;
                         let parsed = mp4::parse_moof(&moof, &init.track)?;
-                        let [sample] = parsed.samples[..] else { bail!("expected one frame per fragment, got {}", parsed.samples.len()) };
+                        let [sample] = parsed.samples[..] else {
+                            bail!(
+                                "expected one frame per fragment, got {}",
+                                parsed.samples.len()
+                            )
+                        };
                         // One frame out per frame in, in order: no B-frames,
                         // no rate conversion.
-                        let meta = metas.try_recv().context("ffmpeg returned more frames than it was given")?;
+                        let meta = metas
+                            .try_recv()
+                            .context("ffmpeg returned more frames than it was given")?;
                         // The burned-in time must belong to this very frame, so
                         // a frame lost or repeated inside ffmpeg is an error.
-                        let out_us = (parsed.decode_time as i128 * 1_000_000 / init.track.timescale as i128) as i64;
+                        let out_us = (parsed.decode_time as i128 * 1_000_000
+                            / init.track.timescale as i128)
+                            as i64;
                         let in_us = meta.ticks * (1_000_000 / mkv::TICKS_PER_SECOND);
                         let (out_0, in_0) = *origin.get_or_insert((out_us, in_us));
-                        ensure!(((out_us - out_0) - (in_us - in_0)).abs() < 500, "ffmpeg output does not line up with its input");
+                        ensure!(
+                            ((out_us - out_0) - (in_us - in_0)).abs() < 500,
+                            "ffmpeg output does not line up with its input"
+                        );
                         let mut joined = BytesMut::with_capacity(moof.len() + data.len());
                         joined.extend_from_slice(&moof);
                         joined.extend_from_slice(&data);
                         let joined = joined.freeze();
                         encoded.fetch_add(1, Relaxed);
                         // Fails only when nobody is watching.
-                        let _ = self.chunks.send(LiveChunk { keyframe: sample.keyframe, data: joined.clone() });
+                        let _ = self.chunks.send(LiveChunk {
+                            keyframe: sample.keyframe,
+                            data: joined.clone(),
+                        });
                         let fragment = Fragment {
                             init: init.clone(),
                             data: joined,
@@ -346,7 +430,10 @@ impl Encoder {
                         };
                         // Waits if the disk is slow: pressure ends up in the
                         // frame queue, where capture drops instead of waiting.
-                        self.recorder.send(Message::Fragment(fragment)).ok().context("recorder thread is gone")?;
+                        self.recorder
+                            .send(Message::Fragment(fragment))
+                            .ok()
+                            .context("recorder thread is gone")?;
                     }
                     _ => {}
                 }
@@ -364,41 +451,94 @@ fn command(cfg: &cctv_core::config::Encoder, vaapi: bool, fps: f32, start: Optio
     let mut c = Command::new(&cfg.ffmpeg);
     c.args(["-hide_banner", "-nostdin", "-loglevel", "warning"]);
     if vaapi {
-        c.arg("-init_hw_device").arg(format!("vaapi=va:{}", cfg.vaapi_device.display()));
+        c.arg("-init_hw_device")
+            .arg(format!("vaapi=va:{}", cfg.vaapi_device.display()));
         c.args(["-filter_hw_device", "va"]);
     }
     if start.is_some() {
         // Never add `-fflags nobuffer`: it drops the first frame, which would
         // put every burned-in time one frame off its position in the file.
-        c.args(["-probesize", "32", "-analyzeduration", "0", "-copyts", "-f", "matroska", "-i", "pipe:0"]);
+        c.args([
+            "-probesize",
+            "32",
+            "-analyzeduration",
+            "0",
+            "-copyts",
+            "-f",
+            "matroska",
+            "-i",
+            "pipe:0",
+        ]);
     } else {
-        c.args(["-f", "lavfi", "-i", "testsrc=s=1280x720:r=30", "-frames:v", &PROBE_FRAMES.to_string()]);
+        c.args([
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=s=1280x720:r=30",
+            "-frames:v",
+            &PROBE_FRAMES.to_string(),
+        ]);
     }
 
     // JPEG is BT.601 with sRGB-like primaries; players assume BT.709 for HD
     // unless told.
     let color = "setparams=range=tv:colorspace=smpte170m:color_primaries=bt709:color_trc=bt709";
-    let format = if vaapi { format!("format=nv12,{color},hwupload") } else { format!("{color},format=yuv420p") };
-    c.args(["-vf", &format, "-c:v", encoder_name(vaapi, cfg.codec), "-g", &(fps * 2.0).ceil().to_string()]);
+    let format = if vaapi {
+        format!("format=nv12,{color},hwupload")
+    } else {
+        format!("{color},format=yuv420p")
+    };
+    c.args([
+        "-vf",
+        &format,
+        "-c:v",
+        encoder_name(vaapi, cfg.codec),
+        "-g",
+        &(fps * 2.0).ceil().to_string(),
+    ]);
 
     let rate = cfg.bitrate_kbps;
     c.args(["-b:v", &format!("{rate}k")]);
     let capped = [format!("{}k", rate * 3 / 2), format!("{}k", rate * 2)];
     let cap = ["-maxrate", &capped[0], "-bufsize", &capped[1]];
     if vaapi {
-        c.args(["-rc_mode", "VBR", "-async_depth", "1", "-bf", "0"]).args(cap);
+        c.args(["-rc_mode", "VBR", "-async_depth", "1", "-bf", "0"])
+            .args(cap);
     } else {
         match cfg.codec {
             VideoCodec::H264 => {
-                c.args(["-preset", "veryfast", "-tune", "zerolatency", "-forced-idr", "1", "-bf", "0"]).args(cap);
+                c.args([
+                    "-preset",
+                    "veryfast",
+                    "-tune",
+                    "zerolatency",
+                    "-forced-idr",
+                    "1",
+                    "-bf",
+                    "0",
+                ])
+                .args(cap);
             }
             VideoCodec::Hevc => {
-                c.args(["-preset", "ultrafast", "-tune", "zerolatency", "-forced-idr", "1"]).args(cap);
+                c.args([
+                    "-preset",
+                    "ultrafast",
+                    "-tune",
+                    "zerolatency",
+                    "-forced-idr",
+                    "1",
+                ])
+                .args(cap);
                 c.args(["-x265-params", "log-level=warning:open-gop=0:bframes=0"]);
             }
             // Low delay needs CBR in SVT-AV1.
             VideoCodec::Av1 => {
-                c.args(["-preset", "11", "-svtav1-params", "pred-struct=1:rc=2:tune=1:scm=0"]);
+                c.args([
+                    "-preset",
+                    "11",
+                    "-svtav1-params",
+                    "pred-struct=1:rc=2:tune=1:scm=0",
+                ]);
             }
         }
     }
@@ -410,9 +550,16 @@ fn command(cfg: &cctv_core::config::Encoder, vaapi: bool, fps: f32, start: Optio
     c.args(["-fps_mode", "passthrough", "-enc_time_base", "demux"]);
     // In the expression, t counts from the first frame.
     let start = start.unwrap_or(0) as f64 / mkv::TICKS_PER_SECOND as f64;
-    let keyframes = format!("expr:isnan(prev_forced_t)+gt(floor(t+{start:.4}+0.00001),floor(prev_forced_t+{start:.4}+0.00001))");
+    let keyframes = format!(
+        "expr:isnan(prev_forced_t)+gt(floor(t+{start:.4}+0.00001),floor(prev_forced_t+{start:.4}+0.00001))"
+    );
     c.args(["-force_key_frames", &keyframes]);
-    c.args(["-video_track_timescale", "90000", "-movflags", "+empty_moov+default_base_moof+frag_every_frame"]);
+    c.args([
+        "-video_track_timescale",
+        "90000",
+        "-movflags",
+        "+empty_moov+default_base_moof+frag_every_frame",
+    ]);
     c.args(["-flush_packets", "1", "-f", "mp4", "pipe:1"]);
     c
 }
@@ -420,7 +567,11 @@ fn command(cfg: &cctv_core::config::Encoder, vaapi: bool, fps: f32, start: Optio
 /// Encodes a few frames exactly as a session would and checks the result.
 fn probe(cfg: &cctv_core::config::Encoder, vaapi: bool) -> Result<()> {
     if vaapi {
-        File::options().read(true).write(true).open(&cfg.vaapi_device).with_context(|| format!("opening {}", cfg.vaapi_device.display()))?;
+        File::options()
+            .read(true)
+            .write(true)
+            .open(&cfg.vaapi_device)
+            .with_context(|| format!("opening {}", cfg.vaapi_device.display()))?;
     }
     let out = run_to_end(&mut command(cfg, vaapi, 30.0, None), &cfg.ffmpeg, vec![])?;
     let mut split = mp4::Splitter::default();
@@ -441,17 +592,37 @@ fn probe(cfg: &cctv_core::config::Encoder, vaapi: bool) -> Result<()> {
         }
     }
     let name = encoder_name(vaapi, cfg.codec);
-    ensure!(frames == PROBE_FRAMES, "{name} returned {frames} of {PROBE_FRAMES} frames");
+    ensure!(
+        frames == PROBE_FRAMES,
+        "{name} returned {frames} of {PROBE_FRAMES} frames"
+    );
     // Drivers have been seen to encode happily what nobody can decode.
     let mut decode = Command::new(&cfg.ffmpeg);
-    decode.args(["-hide_banner", "-loglevel", "error", "-xerror", "-err_detect", "explode", "-f", "mp4", "-i", "pipe:0", "-f", "null", "-"]);
-    run_to_end(&mut decode, &cfg.ffmpeg, fixed).with_context(|| format!("{name} output cannot be decoded"))?;
+    decode.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-xerror",
+        "-err_detect",
+        "explode",
+        "-f",
+        "mp4",
+        "-i",
+        "pipe:0",
+        "-f",
+        "null",
+        "-",
+    ]);
+    run_to_end(&mut decode, &cfg.ffmpeg, fixed)
+        .with_context(|| format!("{name} output cannot be decoded"))?;
     Ok(())
 }
 
 /// Runs ffmpeg on `input` and returns its output; an error quotes its stderr.
 fn run_to_end(cmd: &mut Command, program: &std::path::Path, input: Vec<u8>) -> Result<Vec<u8>> {
-    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut child = spawn(cmd, program)?;
     let mut stdin = child.0.stdin.take().context("no stdin")?;
     let mut stdout = child.0.stdout.take().context("no stdout")?;
@@ -486,7 +657,11 @@ pub fn probe_encoders(boot: &BootConfig) -> Vec<EncoderInfo> {
             .into_iter()
             .flat_map(|kind| [H264, Hevc, Av1].map(|codec| (kind, codec)))
             .map(|(encoder, codec)| {
-                let cfg = cctv_core::config::Encoder { ffmpeg: boot.ffmpeg.clone(), codec, ..Default::default() };
+                let cfg = cctv_core::config::Encoder {
+                    ffmpeg: boot.ffmpeg.clone(),
+                    codec,
+                    ..Default::default()
+                };
                 let run = scope.spawn(move || probe(&cfg, encoder == EncoderKind::Vaapi));
                 (encoder, codec, run)
             })
@@ -494,8 +669,15 @@ pub fn probe_encoders(boot: &BootConfig) -> Vec<EncoderInfo> {
         tries
             .into_iter()
             .map(|(encoder, codec, run)| {
-                let result = run.join().unwrap_or_else(|_| Err(anyhow!("probe panicked")));
-                EncoderInfo { encoder, codec, available: result.is_ok(), reason: result.err().map(|e| format!("{e:#}")) }
+                let result = run
+                    .join()
+                    .unwrap_or_else(|_| Err(anyhow!("probe panicked")));
+                EncoderInfo {
+                    encoder,
+                    codec,
+                    available: result.is_ok(),
+                    reason: result.err().map(|e| format!("{e:#}")),
+                }
             })
             .collect()
     })
@@ -511,12 +693,16 @@ fn spawn(cmd: &mut Command, program: &std::path::Path) -> Result<Ffmpeg> {
     // SAFETY: prctl is async-signal-safe. The child dies with the encoder
     // thread, even if this process is killed outright.
     unsafe {
-        cmd.pre_exec(|| match libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) {
-            0 => Ok(()),
-            _ => Err(io::Error::last_os_error()),
-        })
+        cmd.pre_exec(
+            || match libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) {
+                0 => Ok(()),
+                _ => Err(io::Error::last_os_error()),
+            },
+        )
     };
-    Ok(Ffmpeg(cmd.spawn().with_context(|| format!("starting {}", program.display()))?))
+    Ok(Ffmpeg(cmd.spawn().with_context(|| {
+        format!("starting {}", program.display())
+    })?))
 }
 
 impl Ffmpeg {
@@ -550,8 +736,18 @@ struct TimedPipe(File);
 impl TimedPipe {
     fn new(fd: OwnedFd) -> Result<Self> {
         // SAFETY: fcntl on an fd owned here; this end is not shared.
-        let ok = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, libc::O_WRONLY | libc::O_NONBLOCK) };
-        ensure!(ok == 0, "making pipe non-blocking: {}", io::Error::last_os_error());
+        let ok = unsafe {
+            libc::fcntl(
+                fd.as_raw_fd(),
+                libc::F_SETFL,
+                libc::O_WRONLY | libc::O_NONBLOCK,
+            )
+        };
+        ensure!(
+            ok == 0,
+            "making pipe non-blocking: {}",
+            io::Error::last_os_error()
+        );
         Ok(Self(fd.into()))
     }
     fn write(&mut self, mut data: &[u8]) -> Result<()> {
@@ -563,7 +759,11 @@ impl TimedPipe {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                     let left = deadline - clock::monotonic_us();
                     ensure!(left > 0, "ffmpeg stopped reading");
-                    let mut p = libc::pollfd { fd: self.0.as_raw_fd(), events: libc::POLLOUT, revents: 0 };
+                    let mut p = libc::pollfd {
+                        fd: self.0.as_raw_fd(),
+                        events: libc::POLLOUT,
+                        revents: 0,
+                    };
                     // SAFETY: one valid pollfd.
                     unsafe { libc::poll(&mut p, 1, (left / 1000) as i32 + 1) };
                 }

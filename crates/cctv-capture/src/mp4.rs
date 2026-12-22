@@ -39,7 +39,10 @@ fn children(b: &[u8], mut at: usize) -> Result<Vec<Child>> {
     let mut out = vec![];
     while at < b.len() {
         let (kind, size, header) = box_header(&b[at..])?.context("short MP4 box")?;
-        let end = at.checked_add(size as usize).filter(|&e| e <= b.len()).context("MP4 box overruns its parent")?;
+        let end = at
+            .checked_add(size as usize)
+            .filter(|&e| e <= b.len())
+            .context("MP4 box overruns its parent")?;
         out.push((kind, at..end, at + header));
         at = end;
     }
@@ -48,7 +51,9 @@ fn children(b: &[u8], mut at: usize) -> Result<Vec<Child>> {
 
 /// First box at `path` below the box `b`, header included.
 fn find<'a>(b: &'a [u8], path: &[&[u8; 4]]) -> Result<&'a [u8]> {
-    let Some((first, rest)) = path.split_first() else { return Ok(b) };
+    let Some((first, rest)) = path.split_first() else {
+        return Ok(b);
+    };
     let range = children(b, 8)?
         .into_iter()
         .find(|(kind, ..)| kind == *first)
@@ -67,8 +72,13 @@ impl Splitter {
         self.buf.extend_from_slice(data);
     }
     pub fn next_box(&mut self) -> Result<Option<([u8; 4], Bytes)>> {
-        let Some((kind, size, _)) = box_header(&self.buf)? else { return Ok(None) };
-        ensure!(size as usize <= MAX_BOX, "implausible MP4 box of {size} bytes");
+        let Some((kind, size, _)) = box_header(&self.buf)? else {
+            return Ok(None);
+        };
+        ensure!(
+            size as usize <= MAX_BOX,
+            "implausible MP4 box of {size} bytes"
+        );
         if self.buf.len() < size as usize {
             return Ok(None);
         }
@@ -133,7 +143,11 @@ pub fn parse_moof(moof: &[u8], track: &Track) -> Result<Moof> {
             b"tfhd" => {
                 ensure!(flags & 1 == 0, "fragment uses absolute offsets");
                 let mut at = body + 8 + if flags & 2 != 0 { 4 } else { 0 };
-                for (bit, field) in [(8, &mut t.default_duration), (0x10, &mut t.default_size), (0x20, &mut t.default_flags)] {
+                for (bit, field) in [
+                    (8, &mut t.default_duration),
+                    (0x10, &mut t.default_size),
+                    (0x20, &mut t.default_flags),
+                ] {
                     if flags & bit != 0 {
                         *field = u32_at(b, at)?;
                         at += 4;
@@ -141,7 +155,11 @@ pub fn parse_moof(moof: &[u8], track: &Track) -> Result<Moof> {
                 }
             }
             b"tfdt" => {
-                decode_time = Some(if b[body] == 1 { u64_at(b, body + 4)? } else { u32_at(b, body + 4)? as u64 });
+                decode_time = Some(if b[body] == 1 {
+                    u64_at(b, body + 4)?
+                } else {
+                    u32_at(b, body + 4)? as u64
+                });
             }
             b"trun" => {
                 let count = u32_at(b, body + 4)?;
@@ -159,22 +177,40 @@ pub fn parse_moof(moof: &[u8], track: &Track) -> Result<Moof> {
                 for i in 0..count {
                     let duration = take(flags & 0x100 != 0, t.default_duration)?;
                     let size = take(flags & 0x200 != 0, t.default_size)?;
-                    let sample_flags = take(flags & 0x400 != 0, if i == 0 { first_flags } else { t.default_flags })?;
+                    let sample_flags = take(
+                        flags & 0x400 != 0,
+                        if i == 0 { first_flags } else { t.default_flags },
+                    )?;
                     take(flags & 0x800 != 0, 0)?;
-                    samples.push(Sample { offset, size, duration, keyframe: sample_flags & 0x1_0000 == 0 });
+                    samples.push(Sample {
+                        offset,
+                        size,
+                        duration,
+                        keyframe: sample_flags & 0x1_0000 == 0,
+                    });
                     offset += size as u64;
                 }
             }
             _ => {}
         }
     }
-    Ok(Moof { decode_time: decode_time.context("fragment without tfdt")?, samples })
+    Ok(Moof {
+        decode_time: decode_time.context("fragment without tfdt")?,
+        samples,
+    })
 }
 
 /// Moves a fragment's decode time, so that a recording starts at zero.
 pub fn set_decode_time(moof: &mut [u8], time: u64) -> Result<()> {
-    let traf = children(moof, 8)?.into_iter().find(|(k, ..)| k == b"traf").context("no traf box")?.1;
-    let (_, _, body) = children(&moof[..traf.end], traf.start + 8)?.into_iter().find(|(k, ..)| k == b"tfdt").context("no tfdt box")?;
+    let traf = children(moof, 8)?
+        .into_iter()
+        .find(|(k, ..)| k == b"traf")
+        .context("no traf box")?
+        .1;
+    let (_, _, body) = children(&moof[..traf.end], traf.start + 8)?
+        .into_iter()
+        .find(|(k, ..)| k == b"tfdt")
+        .context("no tfdt box")?;
     if moof[body] == 1 {
         moof[body + 4..body + 12].copy_from_slice(&time.to_be_bytes());
     } else {
@@ -219,7 +255,10 @@ fn nal_units(mut sample: &[u8]) -> Result<Vec<&[u8]>> {
     let mut out = vec![];
     while !sample.is_empty() {
         let end = 4 + u32_at(sample, 0)? as usize;
-        let nal = sample.get(4..end).filter(|n| n.len() > 1).context("bad NAL unit length")?;
+        let nal = sample
+            .get(4..end)
+            .filter(|n| n.len() > 1)
+            .context("bad NAL unit length")?;
         out.push(nal);
         sample = &sample[end..];
     }
@@ -233,19 +272,37 @@ fn with_length(nal: &[u8]) -> Vec<u8> {
 fn avc_config(old: &[u8], sample: &[u8]) -> Result<Vec<u8>> {
     let nals = nal_units(sample)?;
     let of = |kind| nals.iter().find(|n| n[0] & 31 == kind);
-    let (Some(sps), Some(pps)) = (of(7), of(8)) else { return Ok(old.to_vec()) };
-    ensure!(sps.len() > 3 && old.len() > 6 && old[5] & 31 == 1, "unexpected avcC");
+    let (Some(sps), Some(pps)) = (of(7), of(8)) else {
+        return Ok(old.to_vec());
+    };
+    ensure!(
+        sps.len() > 3 && old.len() > 6 && old[5] & 31 == 1,
+        "unexpected avcC"
+    );
     // Whatever follows the one SPS and one PPS: chroma format, bit depth.
-    let length = |at: usize| -> Result<usize> { Ok(u16::from_be_bytes(old.get(at..at + 2).context("short avcC")?.try_into()?) as usize) };
+    let length = |at: usize| -> Result<usize> {
+        Ok(u16::from_be_bytes(old.get(at..at + 2).context("short avcC")?.try_into()?) as usize)
+    };
     let pps_at = 8 + length(6)?;
-    let tail = old.get(pps_at + 3 + length(pps_at + 1)?..).context("short avcC")?;
-    Ok([&[1, sps[1], sps[2], sps[3], old[4], 0xe1], &with_length(sps)[..], &[1], &with_length(pps), tail].concat())
+    let tail = old
+        .get(pps_at + 3 + length(pps_at + 1)?..)
+        .context("short avcC")?;
+    Ok([
+        &[1, sps[1], sps[2], sps[3], old[4], 0xe1],
+        &with_length(sps)[..],
+        &[1],
+        &with_length(pps),
+        tail,
+    ]
+    .concat())
 }
 
 fn hevc_config(old: &[u8], sample: &[u8]) -> Result<Vec<u8>> {
     let nals = nal_units(sample)?;
     let of = |kind| nals.iter().find(|n| n[0] >> 1 & 63 == kind);
-    let (Some(vps), Some(sps), Some(pps)) = (of(32), of(33), of(34)) else { return Ok(old.to_vec()) };
+    let (Some(vps), Some(sps), Some(pps)) = (of(32), of(33), of(34)) else {
+        return Ok(old.to_vec());
+    };
     let mut out = old.get(..22).context("short hvcC")?.to_vec();
     // Profile, tier and level: twelve bytes after the SPS's first three, here
     // without the emulation prevention bytes.
@@ -278,7 +335,10 @@ fn av1_config(old: &[u8], sample: &[u8]) -> Result<Vec<u8>> {
                 break;
             }
         }
-        let end = start.checked_add(size).filter(|&e| e <= sample.len()).context("AV1 unit overruns its sample")?;
+        let end = start
+            .checked_add(size)
+            .filter(|&e| e <= sample.len())
+            .context("AV1 unit overruns its sample")?;
         if header >> 3 & 15 == 1 {
             return Ok([old.get(..4).context("short av1C")?, &sample[at..end]].concat());
         }
@@ -326,8 +386,15 @@ pub fn build_moov(init: &[u8], samples: &[Sample], created: i64) -> Result<Vec<u
     let media = total_duration(samples);
     let mvhd = find(init, &[b"mvhd"])?;
     let movie_scale = u32_at(mvhd, if mvhd.get(8) == Some(&1) { 28 } else { 20 })? as u64;
-    let times = Times { created: (created + 2_082_844_800).max(0) as u64, movie: media * movie_scale / track.timescale as u64, media };
-    let stbl = sample_table(find(init, &[b"trak", b"mdia", b"minf", b"stbl", b"stsd"])?, samples);
+    let times = Times {
+        created: (created + 2_082_844_800).max(0) as u64,
+        movie: media * movie_scale / track.timescale as u64,
+        media,
+    };
+    let stbl = sample_table(
+        find(init, &[b"trak", b"mdia", b"minf", b"stbl", b"stsd"])?,
+        samples,
+    );
     rebuild(init, &times, &stbl)
 }
 
@@ -346,7 +413,16 @@ fn rebuild(b: &[u8], times: &Times, stbl: &[u8]) -> Result<Vec<u8>> {
             b"mvex" | b"edts" => {}
             b"trak" | b"mdia" | b"minf" => body.extend(rebuild(child, times, stbl)?),
             b"stbl" => body.extend(stbl),
-            b"mvhd" | b"mdhd" => body.extend(with_times(child, times.created, if &kind == b"mvhd" { times.movie } else { times.media }, 4)?),
+            b"mvhd" | b"mdhd" => body.extend(with_times(
+                child,
+                times.created,
+                if &kind == b"mvhd" {
+                    times.movie
+                } else {
+                    times.media
+                },
+                4,
+            )?),
             b"tkhd" => body.extend(with_times(child, times.created, times.movie, 8)?),
             _ => body.extend(child),
         }
@@ -360,7 +436,11 @@ fn with_times(b: &[u8], created: u64, duration: u64, gap: usize) -> Result<Vec<u
     let mut b = b.to_vec();
     let wide = b.get(8) == Some(&1);
     let width = if wide { 8 } else { 4 };
-    for (at, value) in [(12, created), (12 + width, created), (12 + 2 * width + gap, duration)] {
+    for (at, value) in [
+        (12, created),
+        (12 + width, created),
+        (12 + 2 * width + gap, duration),
+    ] {
         let slot = b.get_mut(at..at + width).context("short header box")?;
         if wide {
             slot.copy_from_slice(&value.to_be_bytes());
@@ -393,11 +473,21 @@ fn sample_table(stsd: &[u8], samples: &[Sample]) -> Vec<u8> {
             stsc.extend([i as u32 + 1, n, 1]);
         }
     }
-    let keys: Vec<u32> = samples.iter().zip(1..).filter(|(s, _)| s.keyframe).map(|(_, n)| n).collect();
-    let co64: Vec<u32> = chunks.iter().flat_map(|&(o, _)| [(o >> 32) as u32, o as u32]).collect();
+    let keys: Vec<u32> = samples
+        .iter()
+        .zip(1..)
+        .filter(|(s, _)| s.keyframe)
+        .map(|(_, n)| n)
+        .collect();
+    let co64: Vec<u32> = chunks
+        .iter()
+        .flat_map(|&(o, _)| [(o >> 32) as u32, o as u32])
+        .collect();
     let mut stsz = vec![0; 8];
     stsz.extend((samples.len() as u32).to_be_bytes());
-    samples.iter().for_each(|s| stsz.extend(s.size.to_be_bytes()));
+    samples
+        .iter()
+        .for_each(|s| stsz.extend(s.size.to_be_bytes()));
     boxed(
         b"stbl",
         &[
@@ -435,21 +525,53 @@ pub mod tests {
     }
 
     pub fn init_moov() -> Vec<u8> {
-        let stbl = boxed(b"stbl", &[full(b"stsd", 0, &[0]), full(b"stts", 0, &[0])].concat());
+        let stbl = boxed(
+            b"stbl",
+            &[full(b"stsd", 0, &[0]), full(b"stts", 0, &[0])].concat(),
+        );
         let minf = boxed(b"minf", &stbl);
-        let mdia = boxed(b"mdia", &[full(b"mdhd", 0, &[0, 0, 90_000, 0, 0]), minf].concat());
-        let trak = boxed(b"trak", &[full(b"tkhd", 3, &[0, 0, 1, 0, 0, 0]), boxed(b"edts", &[]), mdia].concat());
+        let mdia = boxed(
+            b"mdia",
+            &[full(b"mdhd", 0, &[0, 0, 90_000, 0, 0]), minf].concat(),
+        );
+        let trak = boxed(
+            b"trak",
+            &[
+                full(b"tkhd", 3, &[0, 0, 1, 0, 0, 0]),
+                boxed(b"edts", &[]),
+                mdia,
+            ]
+            .concat(),
+        );
         let mvex = boxed(b"mvex", &full(b"trex", 0, &[1, 1, 3000, 0, 0x1_0000]));
-        boxed(b"moov", &[full(b"mvhd", 0, &[0, 0, 1000, 0]), trak, mvex].concat())
+        boxed(
+            b"moov",
+            &[full(b"mvhd", 0, &[0, 0, 1000, 0]), trak, mvex].concat(),
+        )
     }
 
     /// One-sample fragment as ffmpeg writes it, `moof` then `mdat`.
     pub fn fragment(time: u64, payload: &[u8], keyframe: bool) -> (Vec<u8>, Vec<u8>) {
-        let tfhd = full(b"tfhd", 0x2_0038, &[1, 3000, payload.len() as u32, 0x101_0000]);
+        let tfhd = full(
+            b"tfhd",
+            0x2_0038,
+            &[1, 3000, payload.len() as u32, 0x101_0000],
+        );
         let tfdt = full(b"tfdt", 0x100_0000, &[(time >> 32) as u32, time as u32]);
         let build = |offset| {
-            let trun = full(b"trun", 0x5, &[1, offset, if keyframe { 0x200_0000 } else { 0x101_0000 }]);
-            boxed(b"moof", &[full(b"mfhd", 0, &[1]), boxed(b"traf", &[tfhd.clone(), tfdt.clone(), trun].concat())].concat())
+            let trun = full(
+                b"trun",
+                0x5,
+                &[1, offset, if keyframe { 0x200_0000 } else { 0x101_0000 }],
+            );
+            boxed(
+                b"moof",
+                &[
+                    full(b"mfhd", 0, &[1]),
+                    boxed(b"traf", &[tfhd.clone(), tfdt.clone(), trun].concat()),
+                ]
+                .concat(),
+            )
         };
         let moof = build(build(0).len() as u32 + 8);
         (moof, boxed(b"mdat", payload))
@@ -467,7 +589,10 @@ pub mod tests {
                 got.push((kind, data));
             }
         }
-        assert_eq!(got.iter().map(|g| &g.0).collect::<Vec<_>>(), [b"moov", b"moof", b"mdat"]);
+        assert_eq!(
+            got.iter().map(|g| &g.0).collect::<Vec<_>>(),
+            [b"moov", b"moof", b"mdat"]
+        );
         assert_eq!(got[1].1, moof);
         assert_eq!(&got[2].1[8..], b"hello");
     }
@@ -477,7 +602,13 @@ pub mod tests {
         let mut s = Splitter::default();
         s.push(&[0, 0, 0, 2, 1, 2, 3, 4]);
         assert!(s.next_box().is_err());
-        assert!(parse_moof(&boxed(b"moof", &[0, 0, 0, 99, 1, 2, 3, 4]), &parse_moov(&init_moov()).unwrap()).is_err());
+        assert!(
+            parse_moof(
+                &boxed(b"moof", &[0, 0, 0, 99, 1, 2, 3, 4]),
+                &parse_moov(&init_moov()).unwrap()
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -487,7 +618,15 @@ pub mod tests {
         let (mut moof, _) = fragment(1 << 33, b"hello", true);
         let m = parse_moof(&moof, &track).unwrap();
         assert_eq!(m.decode_time, 1 << 33);
-        assert_eq!(m.samples, [Sample { offset: moof.len() as u64 + 8, size: 5, duration: 3000, keyframe: true }]);
+        assert_eq!(
+            m.samples,
+            [Sample {
+                offset: moof.len() as u64 + 8,
+                size: 5,
+                duration: 3000,
+                keyframe: true
+            }]
+        );
         set_decode_time(&mut moof, 42).unwrap();
         assert_eq!(parse_moof(&moof, &track).unwrap().decode_time, 42);
         let (moof, _) = fragment(0, b"x", false);
@@ -499,45 +638,98 @@ pub mod tests {
         let wrap = |entry: &[u8; 4], config: Vec<u8>| {
             let entry = boxed(entry, &[vec![0; 78], config].concat());
             let stsd = boxed(b"stsd", &[vec![0, 0, 0, 0, 0, 0, 0, 1], entry].concat());
-            boxed(b"moov", &boxed(b"trak", &boxed(b"mdia", &boxed(b"minf", &boxed(b"stbl", &stsd)))))
+            boxed(
+                b"moov",
+                &boxed(
+                    b"trak",
+                    &boxed(b"mdia", &boxed(b"minf", &boxed(b"stbl", &stsd))),
+                ),
+            )
         };
         let nal = |n: &[u8]| [&(n.len() as u32).to_be_bytes(), n].concat();
 
-        let old = wrap(b"avc1", boxed(b"avcC", &[1, 100, 0, 31, 255, 0xe1, 0, 4, 0x67, 100, 0, 31, 1, 0, 2, 0x68, 1, 0xfd, 0xf8]));
+        let old = wrap(
+            b"avc1",
+            boxed(
+                b"avcC",
+                &[
+                    1, 100, 0, 31, 255, 0xe1, 0, 4, 0x67, 100, 0, 31, 1, 0, 2, 0x68, 1, 0xfd, 0xf8,
+                ],
+            ),
+        );
         let (sps, pps) = ([0x67, 100, 12, 40, 9], [0x68, 7, 7]);
         let sample = [nal(&sps), nal(&pps), nal(&[0x65, 1])].concat();
-        let new = wrap(b"avc1", boxed(b"avcC", &[&[1, 100, 12, 40, 255, 0xe1, 0, 5][..], &sps, &[1, 0, 3], &pps, &[0xfd, 0xf8]].concat()));
+        let new = wrap(
+            b"avc1",
+            boxed(
+                b"avcC",
+                &[
+                    &[1, 100, 12, 40, 255, 0xe1, 0, 5][..],
+                    &sps,
+                    &[1, 0, 3],
+                    &pps,
+                    &[0xfd, 0xf8],
+                ]
+                .concat(),
+            ),
+        );
         assert_eq!(adopt_parameter_sets(&old, &sample).unwrap(), new);
         // x264 keeps them out of the stream; nothing to change then.
         assert_eq!(adopt_parameter_sets(&old, &nal(&[0x65, 1])).unwrap(), old);
 
         let (vps, pps) = ([0x40, 1, 5], [0x44, 1, 6]);
-        let sps = [0x42, 1, 1, 1, 0x60, 0, 0, 3, 0, 0xb0, 0, 0, 3, 0, 0, 3, 0, 120, 9];
+        let sps = [
+            0x42, 1, 1, 1, 0x60, 0, 0, 3, 0, 0xb0, 0, 0, 3, 0, 0, 3, 0, 120, 9,
+        ];
         let sample = [nal(&vps), nal(&sps), nal(&pps)].concat();
         let made = adopt_parameter_sets(&wrap(b"hev1", boxed(b"hvcC", &[1; 23])), &sample).unwrap();
         let at = made.windows(4).position(|w| w == b"hvcC").unwrap() + 4;
         assert!(made.windows(4).any(|w| w == b"hvc1"));
-        assert_eq!(made[at + 1..at + 13], [1, 0x60, 0, 0, 0, 0xb0, 0, 0, 0, 0, 0, 120]);
+        assert_eq!(
+            made[at + 1..at + 13],
+            [1, 0x60, 0, 0, 0, 0xb0, 0, 0, 0, 0, 0, 120]
+        );
         assert_eq!(made[at + 22..at + 31], [3, 0xa0, 0, 1, 0, 3, 0x40, 1, 5]);
 
         let old = wrap(b"av01", boxed(b"av1C", &[0x81, 8, 12, 0, 0x0a, 1, 1]));
         let new = wrap(b"av01", boxed(b"av1C", &[0x81, 8, 12, 0, 0x0a, 2, 7, 7]));
-        assert_eq!(adopt_parameter_sets(&old, &[0x12, 0, 0x0a, 2, 7, 7, 0x32, 1, 0]).unwrap(), new);
+        assert_eq!(
+            adopt_parameter_sets(&old, &[0x12, 0, 0x0a, 2, 7, 7, 0x32, 1, 0]).unwrap(),
+            new
+        );
         assert!(adopt_parameter_sets(&old, &[0x0a, 200, 1]).is_err());
     }
 
     #[test]
     fn builds_a_normal_moov() {
-        let s = |offset, duration, keyframe| Sample { offset, size: 10, duration, keyframe };
-        let samples = [s(100, 3000, true), s(110, 3000, false), s(200, 6000, false), s(300, 3000, true)];
+        let s = |offset, duration, keyframe| Sample {
+            offset,
+            size: 10,
+            duration,
+            keyframe,
+        };
+        let samples = [
+            s(100, 3000, true),
+            s(110, 3000, false),
+            s(200, 6000, false),
+            s(300, 3000, true),
+        ];
         let moov = build_moov(&init_moov(), &samples, 0).unwrap();
         assert!(find(&moov, &[b"mvex"]).is_err());
         assert!(find(&moov, &[b"trak", b"edts"]).is_err());
         assert!((moov_duration(&moov).unwrap() - 15_000.0 / 90_000.0).abs() < 1e-9);
         assert_eq!(u32_at(find(&moov, &[b"mvhd"]).unwrap(), 24).unwrap(), 166);
-        assert_eq!(u32_at(find(&moov, &[b"trak", b"tkhd"]).unwrap(), 28).unwrap(), 166);
+        assert_eq!(
+            u32_at(find(&moov, &[b"trak", b"tkhd"]).unwrap(), 28).unwrap(),
+            166
+        );
         let stbl = find(&moov, &[b"trak", b"mdia", b"minf", b"stbl"]).unwrap();
-        let words = |k| find(stbl, &[k]).unwrap()[12..].chunks(4).map(|c| u32::from_be_bytes(c.try_into().unwrap())).collect::<Vec<_>>();
+        let words = |k| {
+            find(stbl, &[k]).unwrap()[12..]
+                .chunks(4)
+                .map(|c| u32::from_be_bytes(c.try_into().unwrap()))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(words(b"stts"), [3, 2, 3000, 1, 6000, 1, 3000]);
         assert_eq!(words(b"stss"), [2, 1, 4]);
         assert_eq!(words(b"stsc"), [2, 1, 2, 1, 2, 1, 1]);

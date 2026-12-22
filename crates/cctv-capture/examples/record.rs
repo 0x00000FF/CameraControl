@@ -19,7 +19,9 @@ use tokio_util::sync::CancellationToken;
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
         .init();
     let (mut config, mut seconds, mut live, mut faults) = (None, 30.0, None, vec![]);
     let mut args = std::env::args().skip(1);
@@ -29,7 +31,9 @@ async fn main() -> Result<()> {
             "--config" => config = Some(PathBuf::from(v)),
             "--seconds" => seconds = v.parse()?,
             "--live" => live = Some(PathBuf::from(v)),
-            "--kill-ffmpeg-at" | "--stop-ffmpeg-at" | "--halt-camera-at" | "--break-camera-at" => faults.push((v.parse::<f64>()?, a)),
+            "--kill-ffmpeg-at" | "--stop-ffmpeg-at" | "--halt-camera-at" | "--break-camera-at" => {
+                faults.push((v.parse::<f64>()?, a))
+            }
             _ => bail!("unknown option {a}"),
         }
     }
@@ -126,7 +130,11 @@ async fn main() -> Result<()> {
     let stopping = Instant::now();
     handle.join().await;
     segments.await?;
-    println!("stopped in {:?}, ffmpeg children left: {}", stopping.elapsed(), children()?.len());
+    println!(
+        "stopped in {:?}, ffmpeg children left: {}",
+        stopping.elapsed(),
+        children()?.len()
+    );
     Ok(())
 }
 
@@ -154,7 +162,11 @@ async fn watch_live(feed: cctv_core::LiveFeed, path: &Path) -> Result<()> {
 
 fn fault(what: &str, device: &Path) -> Result<()> {
     if let "--kill-ffmpeg-at" | "--stop-ffmpeg-at" = what {
-        let signal = if what.starts_with("--kill") { libc::SIGKILL } else { libc::SIGSTOP };
+        let signal = if what.starts_with("--kill") {
+            libc::SIGKILL
+        } else {
+            libc::SIGSTOP
+        };
         for pid in children()? {
             // SAFETY: plain kill on our own child.
             unsafe { libc::kill(pid as i32, signal) };
@@ -184,7 +196,9 @@ fn children() -> Result<Vec<u32>> {
     let me = std::process::id().to_string();
     let mut out = vec![];
     for e in std::fs::read_dir("/proc")?.flatten() {
-        let Ok(pid) = e.file_name().to_string_lossy().parse() else { continue };
+        let Ok(pid) = e.file_name().to_string_lossy().parse() else {
+            continue;
+        };
         let stat = std::fs::read_to_string(e.path().join("stat")).unwrap_or_default();
         let after = stat.rsplit(") ").next().unwrap_or("");
         if after.split(' ').nth(1) == Some(&me) {

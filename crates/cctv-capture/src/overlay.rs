@@ -1,10 +1,10 @@
 //! Timestamp and camera name burned into NV12. The timestamp is evidence, so
 //! anything that cannot be drawn in full is an error.
 use anyhow::{Context, Result, anyhow, ensure};
-use tracing::warn;
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use std::{collections::HashMap, fmt::Write};
+use tracing::warn;
 
 /// Noto Sans Mono CJK KR Bold, SIL OFL 1.1 (assets/NotoSansMonoCJK-OFL.txt),
 /// cut down to Latin, all Hangul syllables, kana and the common kanji.
@@ -35,7 +35,8 @@ impl Overlay {
     /// Fails only if the picture is too small for a timestamp. A name that is
     /// too long is shortened; characters without a glyph become boxes.
     pub fn new(name: &str, tz: Tz, width: u32, height: u32) -> Result<Self> {
-        let font = fontdue::Font::from_bytes(FONT, fontdue::FontSettings::default()).map_err(|e| anyhow!("overlay font: {e}"))?;
+        let font = fontdue::Font::from_bytes(FONT, fontdue::FontSettings::default())
+            .map_err(|e| anyhow!("overlay font: {e}"))?;
         for c in name.chars().filter(|&c| font.lookup_glyph_index(c) == 0) {
             warn!("the overlay font has no glyph for {c:?} in the camera name, showing a box");
         }
@@ -51,7 +52,10 @@ impl Overlay {
                 px = (px - 1.0).max(MIN_PX);
                 continue;
             }
-            ensure!(name.pop().is_some(), "a {width}x{height} picture is too small for the timestamp");
+            ensure!(
+                name.pop().is_some(),
+                "a {width}x{height} picture is too small for the timestamp"
+            );
             if name.pop().is_some() {
                 name.push('…');
             }
@@ -71,7 +75,11 @@ impl Overlay {
                     return (c, replacement_box(cell, px));
                 }
                 let (m, coverage) = font.rasterize(c, px);
-                let advance = if m.advance_width > px * 0.75 { 2 * cell } else { cell };
+                let advance = if m.advance_width > px * 0.75 {
+                    2 * cell
+                } else {
+                    cell
+                };
                 let glyph = Glyph {
                     width: m.width,
                     height: m.height,
@@ -84,13 +92,24 @@ impl Overlay {
             })
             .collect();
         let line_height = (px * 1.15).ceil() as usize;
-        Self { glyphs, tz, name: name.to_owned(), text: String::new(), line_height, pad: (px * 0.25) as usize }
+        Self {
+            glyphs,
+            tz,
+            name: name.to_owned(),
+            text: String::new(),
+            line_height,
+            pad: (px * 0.25) as usize,
+        }
     }
 
     fn box_width(&self, text: &str) -> Result<usize> {
         let mut width = 2 * self.pad;
         for c in text.chars() {
-            width += self.glyphs.get(&c).with_context(|| format!("no overlay glyph for {c:?}"))?.advance;
+            width += self
+                .glyphs
+                .get(&c)
+                .with_context(|| format!("no overlay glyph for {c:?}"))?
+                .advance;
         }
         Ok(width.next_multiple_of(2))
     }
@@ -100,14 +119,29 @@ impl Overlay {
     }
 
     /// Draws into the top-left corner; touches only the text box.
-    pub fn draw(&mut self, nv12: &mut [u8], width: u32, height: u32, at: DateTime<Utc>, seq: u64) -> Result<()> {
+    pub fn draw(
+        &mut self,
+        nv12: &mut [u8],
+        width: u32,
+        height: u32,
+        at: DateTime<Utc>,
+        seq: u64,
+    ) -> Result<()> {
         self.text.clear();
         let local = at.with_timezone(&self.tz);
-        write!(self.text, "{}  {}  #{seq}", local.format("%Y-%m-%d %H:%M:%S%.3f %Z"), self.name)?;
+        write!(
+            self.text,
+            "{}  {}  #{seq}",
+            local.format("%Y-%m-%d %H:%M:%S%.3f %Z"),
+            self.name
+        )?;
 
         let (w, h) = (width as usize, height as usize);
         let (box_w, box_h) = (self.box_width(&self.text)?, self.box_height());
-        ensure!(box_w <= w && box_h <= h && nv12.len() == w * h * 3 / 2, "timestamp does not fit a {w}x{h} frame");
+        ensure!(
+            box_w <= w && box_h <= h && nv12.len() == w * h * 3 / 2,
+            "timestamp does not fit a {w}x{h} frame"
+        );
         let (luma, chroma) = nv12.split_at_mut(w * h);
 
         // A darkened, desaturated plate keeps white text readable anywhere.
@@ -124,7 +158,12 @@ impl Overlay {
 
         let mut pen = self.pad as i32;
         for glyph in self.text.chars().filter_map(|c| self.glyphs.get(&c)) {
-            for (gy, line) in glyph.coverage.chunks_exact(glyph.width.max(1)).take(glyph.height).enumerate() {
+            for (gy, line) in glyph
+                .coverage
+                .chunks_exact(glyph.width.max(1))
+                .take(glyph.height)
+                .enumerate()
+            {
                 let y = self.pad as i32 + glyph.top + gy as i32;
                 if !(0..box_h as i32).contains(&y) {
                     continue;
@@ -149,8 +188,23 @@ fn replacement_box(cell: usize, px: f32) -> Glyph {
     let side = 2 * cell - 4;
     let edge = (px / 12.0).ceil() as usize;
     let inside = edge..side - edge;
-    let coverage = (0..side * side).map(|i| if inside.contains(&(i % side)) && inside.contains(&(i / side)) { 0 } else { 255 }).collect();
-    Glyph { width: side, height: side, left: 2, top: (px * 0.95) as i32 - side as i32, advance: 2 * cell, coverage }
+    let coverage = (0..side * side)
+        .map(|i| {
+            if inside.contains(&(i % side)) && inside.contains(&(i / side)) {
+                0
+            } else {
+                255
+            }
+        })
+        .collect();
+    Glyph {
+        width: side,
+        height: side,
+        left: 2,
+        top: (px * 0.95) as i32 - side as i32,
+        advance: 2 * cell,
+        coverage,
+    }
 }
 
 #[cfg(test)]
@@ -177,7 +231,12 @@ mod tests {
     fn covers_korean_and_japanese() {
         let font = fontdue::Font::from_bytes(FONT, fontdue::FontSettings::default()).unwrap();
         let samples = "뷁정문현관玄関入口出口駐車場カメラひらがなー々・（１）";
-        for c in ('가'..='힣').chain('ぁ'..='ん').chain('ァ'..='ヶ').chain(' '..='~').chain(samples.chars()) {
+        for c in ('가'..='힣')
+            .chain('ぁ'..='ん')
+            .chain('ァ'..='ヶ')
+            .chain(' '..='~')
+            .chain(samples.chars())
+        {
             assert_ne!(font.lookup_glyph_index(c), 0, "{c}");
         }
     }
@@ -188,7 +247,8 @@ mod tests {
         let door = &o.glyphs[&'\u{1F6AA}'];
         assert_eq!(door.advance, 2 * o.glyphs[&'0'].advance);
         assert!(door.coverage.contains(&255) && door.coverage.contains(&0));
-        o.draw(&mut vec![0; 1280 * 720 * 3 / 2], 1280, 720, Utc::now(), 1).unwrap();
+        o.draw(&mut vec![0; 1280 * 720 * 3 / 2], 1280, 720, Utc::now(), 1)
+            .unwrap();
     }
 
     #[test]
@@ -196,7 +256,14 @@ mod tests {
         for name in ["정문 카메라 ".repeat(5), "玄関".repeat(100)] {
             let mut o = Overlay::new(&name, chrono_tz::UTC, 1280, 720).unwrap();
             assert!(o.name == name || o.name.ends_with('…'));
-            o.draw(&mut vec![0; 1280 * 720 * 3 / 2], 1280, 720, Utc::now(), 4_000_000_000).unwrap();
+            o.draw(
+                &mut vec![0; 1280 * 720 * 3 / 2],
+                1280,
+                720,
+                Utc::now(),
+                4_000_000_000,
+            )
+            .unwrap();
         }
     }
 
@@ -204,6 +271,9 @@ mod tests {
     fn refuses_a_picture_without_room() {
         assert!(Overlay::new("CAM", chrono_tz::UTC, 64, 48).is_err());
         let mut o = Overlay::new("CAM", chrono_tz::UTC, 1280, 720).unwrap();
-        assert!(o.draw(&mut vec![0; 320 * 240 * 3 / 2], 320, 240, Utc::now(), 1).is_err());
+        assert!(
+            o.draw(&mut vec![0; 320 * 240 * 3 / 2], 320, 240, Utc::now(), 1)
+                .is_err()
+        );
     }
 }

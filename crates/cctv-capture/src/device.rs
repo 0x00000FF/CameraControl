@@ -138,8 +138,18 @@ pub struct CameraControl {
 
 /// Every camera that can stream video, whether or not it can be used.
 pub fn list_cameras() -> Vec<CameraInfo> {
-    let read = |dir: &str| -> BTreeSet<PathBuf> { fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect() };
-    let nodes = read("/dev").into_iter().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("video")));
+    let read = |dir: &str| -> BTreeSet<PathBuf> {
+        fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .collect()
+    };
+    let nodes = read("/dev").into_iter().filter(|p| {
+        p.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("video"))
+    });
     let mut seen = BTreeSet::new();
     read("/dev/v4l/by-id")
         .into_iter()
@@ -148,7 +158,12 @@ pub fn list_cameras() -> Vec<CameraInfo> {
         .filter_map(|device| {
             let file = v4l2::open_node(&device).ok()?;
             let name = v4l2::capture_name(&file).ok()?;
-            Some(CameraInfo { name, in_use: v4l2::is_streaming(&file), formats: formats(&file), device })
+            Some(CameraInfo {
+                name,
+                in_use: v4l2::is_streaming(&file),
+                formats: formats(&file),
+                device,
+            })
         })
         .collect()
 }
@@ -162,36 +177,70 @@ fn enumerate<T>(file: &File, request: u64, make: impl Fn(u32) -> T) -> impl Iter
 }
 
 fn formats(file: &File) -> Vec<CameraFormat> {
-    let has_mjpeg = enumerate(file, ENUM_FMT, |index| FmtDesc { index, kind: CAPTURE, ..zeroed() }).any(|f| f.pixelformat == MJPG);
+    let has_mjpeg = enumerate(file, ENUM_FMT, |index| FmtDesc {
+        index,
+        kind: CAPTURE,
+        ..zeroed()
+    })
+    .any(|f| f.pixelformat == MJPG);
     if !has_mjpeg {
         return vec![];
     }
     let mut sizes = BTreeSet::new();
-    for s in enumerate(file, ENUM_FRAMESIZES, |index| FrameSize { index, pixelformat: MJPG, ..zeroed() }) {
+    for s in enumerate(file, ENUM_FRAMESIZES, |index| FrameSize {
+        index,
+        pixelformat: MJPG,
+        ..zeroed()
+    }) {
         if s.kind == DISCRETE {
             sizes.insert((s.size[0], s.size[1]));
             continue;
         }
         let [w0, w1, _, h0, h1, _] = s.size;
-        let common = [(3840, 2160), (2560, 1440), (1920, 1080), (1280, 720), (640, 480)];
-        sizes.extend(common.into_iter().filter(|(w, h)| (w0..=w1).contains(w) && (h0..=h1).contains(h)));
+        let common = [
+            (3840, 2160),
+            (2560, 1440),
+            (1920, 1080),
+            (1280, 720),
+            (640, 480),
+        ];
+        sizes.extend(
+            common
+                .into_iter()
+                .filter(|(w, h)| (w0..=w1).contains(w) && (h0..=h1).contains(h)),
+        );
         break;
     }
     sizes
         .into_iter()
         .rev()
-        .map(|(width, height)| CameraFormat { format: "MJPG".into(), width, height, fps: rates(file, width, height) })
+        .map(|(width, height)| CameraFormat {
+            format: "MJPG".into(),
+            width,
+            height,
+            fps: rates(file, width, height),
+        })
         .collect()
 }
 
 fn rates(file: &File, width: u32, height: u32) -> Vec<u32> {
     let mut out = BTreeSet::new();
-    for i in enumerate(file, ENUM_FRAMEINTERVALS, |index| FrameInterval { index, pixelformat: MJPG, width, height, ..zeroed() }) {
+    for i in enumerate(file, ENUM_FRAMEINTERVALS, |index| FrameInterval {
+        index,
+        pixelformat: MJPG,
+        width,
+        height,
+        ..zeroed()
+    }) {
         let fps = |at: usize| i.interval[at + 1] as f64 / i.interval[at].max(1) as f64;
         if i.kind == DISCRETE {
             out.insert(fps(0).round() as u32);
         } else {
-            out.extend([60u32, 50, 30, 25, 20, 15, 10, 5].into_iter().filter(|&f| (fps(2)..=fps(0)).contains(&(f as f64))));
+            out.extend(
+                [60u32, 50, 30, 25, 20, 15, 10, 5]
+                    .into_iter()
+                    .filter(|&f| (fps(2)..=fps(0)).contains(&(f as f64))),
+            );
             break;
         }
     }
@@ -201,13 +250,25 @@ fn rates(file: &File, width: u32, height: u32) -> Vec<u32> {
 /// An error if the camera is there and cannot do what is configured. One that
 /// is missing or unreadable right now is left to the retry loop.
 pub fn check_mode(c: &Camera) -> Result<()> {
-    let Ok(file) = v4l2::open_node(&c.device) else { return Ok(()) };
+    let Ok(file) = v4l2::open_node(&c.device) else {
+        return Ok(());
+    };
     v4l2::capture_name(&file)?;
     let all = formats(&file);
-    ensure!(!all.is_empty(), "camera {} does not offer MJPEG", c.device.display());
-    let offered = || all.iter().map(|f| format!("{}x{} at {:?} fps", f.width, f.height, f.fps)).collect::<Vec<_>>().join(", ");
     ensure!(
-        all.iter().any(|f| (f.width, f.height) == (c.width, c.height) && f.fps.contains(&c.fps)),
+        !all.is_empty(),
+        "camera {} does not offer MJPEG",
+        c.device.display()
+    );
+    let offered = || {
+        all.iter()
+            .map(|f| format!("{}x{} at {:?} fps", f.width, f.height, f.fps))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    ensure!(
+        all.iter()
+            .any(|f| (f.width, f.height) == (c.width, c.height) && f.fps.contains(&c.fps)),
         "camera does not offer {}x{} at {} fps; it offers {}",
         c.width,
         c.height,
@@ -260,7 +321,11 @@ fn read_controls(file: &File) -> Vec<CameraControl> {
                 default: q.default.into(),
                 value: current.value.into(),
                 inactive: q.flags & INACTIVE != 0,
-                menu: if kind == ControlKind::Menu { menu(file, &q) } else { vec![] },
+                menu: if kind == ControlKind::Menu {
+                    menu(file, &q)
+                } else {
+                    vec![]
+                },
                 id,
             });
         }
@@ -274,14 +339,22 @@ fn menu(file: &File, q: &QueryCtrl) -> Vec<MenuItem> {
     // Items may be missing in between.
     (q.minimum.max(0)..=q.maximum.min(255))
         .filter_map(|index| {
-            let mut m = QueryMenu { id: q.id, index: index as u32, name: [0; 32], reserved: 0 };
+            let mut m = QueryMenu {
+                id: q.id,
+                index: index as u32,
+                name: [0; 32],
+                reserved: 0,
+            };
             ioctl(file, QUERYMENU, &mut m).ok()?;
             let label = if q.kind == 9 {
                 i64::from_ne_bytes(*m.name.first_chunk()?).to_string()
             } else {
                 c_string(&m.name)
             };
-            Some(MenuItem { value: index.into(), label })
+            Some(MenuItem {
+                value: index.into(),
+                label,
+            })
         })
         .collect()
 }
@@ -289,7 +362,12 @@ fn menu(file: &File, q: &QueryCtrl) -> Vec<MenuItem> {
 /// v4l2-ctl's spelling: lower case, one underscore for each run of anything
 /// but letters and digits, none at the ends.
 fn variable_name(label: &str) -> String {
-    label.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("_").to_ascii_lowercase()
+    label
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join("_")
+        .to_ascii_lowercase()
 }
 
 /// Returns what could not be applied.
@@ -298,20 +376,35 @@ pub fn apply(file: &File, values: &BTreeMap<String, i64>) -> Vec<String> {
         return vec![];
     }
     let known = read_controls(file);
-    let mut problems: Vec<String> =
-        values.keys().filter(|n| !known.iter().any(|c| c.name == **n)).map(|n| format!("this camera has no control {n}")).collect();
+    let mut problems: Vec<String> = values
+        .keys()
+        .filter(|n| !known.iter().any(|c| c.name == **n))
+        .map(|n| format!("this camera has no control {n}"))
+        .collect();
     // Switches first: they decide which of the numbers are active.
     for numbers in [false, true] {
         for c in read_controls(file) {
-            let Some(&value) = values.get(&c.name) else { continue };
+            let Some(&value) = values.get(&c.name) else {
+                continue;
+            };
             if (c.kind == ControlKind::Int) != numbers || c.inactive || c.value == value {
                 continue;
             }
             if !(c.min..=c.max).contains(&value) {
-                problems.push(format!("{} must be between {} and {}, not {value}", c.name, c.min, c.max));
+                problems.push(format!(
+                    "{} must be between {} and {}, not {value}",
+                    c.name, c.min, c.max
+                ));
                 continue;
             }
-            if let Err(e) = ioctl(file, S_CTRL, &mut Control { id: c.id, value: value as i32 }) {
+            if let Err(e) = ioctl(
+                file,
+                S_CTRL,
+                &mut Control {
+                    id: c.id,
+                    value: value as i32,
+                },
+            ) {
                 problems.push(format!("{} = {value}: {e}", c.name));
             }
         }

@@ -98,10 +98,24 @@ impl Motion {
             (self.cols, self.rows) = (w.div_ceil(BLOCK), h.div_ceil(BLOCK));
         }
         // The first frame has no predecessor to measure from.
-        let dt = if fresh { 1.0 } else { elapsed_ms.clamp(1.0, 500.0) };
+        let dt = if fresh {
+            1.0
+        } else {
+            elapsed_ms.clamp(1.0, 500.0)
+        };
         block_means(luma, w, self.cols, &mut self.current);
         if fresh {
-            self.blocks = self.current.iter().map(|&c| Block { background: c, noise: 1.0, recent: c, previous: c, still_ms: 0.0 }).collect();
+            self.blocks = self
+                .current
+                .iter()
+                .map(|&c| Block {
+                    background: c,
+                    noise: 1.0,
+                    recent: c,
+                    previous: c,
+                    still_ms: 0.0,
+                })
+                .collect();
             self.changed = vec![false; self.current.len()];
         }
 
@@ -116,7 +130,12 @@ impl Motion {
         let exposing = self.drift.abs() > EXPOSURE_DRIFT || self.age_ms < WARMUP_MS;
 
         let mut raw = std::mem::take(&mut self.changed);
-        for ((b, &cur), changed) in self.blocks.iter_mut().zip(&self.current).zip(raw.iter_mut()) {
+        for ((b, &cur), changed) in self
+            .blocks
+            .iter_mut()
+            .zip(&self.current)
+            .zip(raw.iter_mut())
+        {
             // What a clipped block hides cannot be predicted, so look again.
             b.background = if exposing && b.background > CLIPPED && cur > CLIPPED * 0.5 {
                 cur
@@ -136,7 +155,11 @@ impl Motion {
 
         for ((b, &cur), &changed) in self.blocks.iter_mut().zip(&self.current).zip(&raw) {
             let still = (cur - b.recent).abs() < (3.0 * b.noise).clamp(2.0, 8.0);
-            b.still_ms = if changed && still { b.still_ms + dt } else { 0.0 };
+            b.still_ms = if changed && still {
+                b.still_ms + dt
+            } else {
+                0.0
+            };
             b.recent += (cur - b.recent) * rate(dt, 300.0);
             let diff = cur - b.background;
             if b.still_ms > SETTLE_MS {
@@ -172,8 +195,16 @@ impl Motion {
             self.quiet_ms += dt;
             self.active &= self.quiet_ms < self.hold_ms;
         }
-        let regions = if self.active && above { self.regions(w, h) } else { vec![] };
-        Outcome { active: self.active, score, regions }
+        let regions = if self.active && above {
+            self.regions(w, h)
+        } else {
+            vec![]
+        };
+        Outcome {
+            active: self.active,
+            score,
+            regions,
+        }
     }
 
     /// Robust `current = gain * background + offset`; people are outliers.
@@ -181,7 +212,12 @@ impl Motion {
         let (mut gain, mut offset) = (1.0, 0.0);
         for round in 0..4 {
             self.scratch.clear();
-            self.scratch.extend(self.blocks.iter().zip(&self.current).map(|(b, c)| c - (gain * b.background + offset)));
+            self.scratch.extend(
+                self.blocks
+                    .iter()
+                    .zip(&self.current)
+                    .map(|(b, c)| c - (gain * b.background + offset)),
+            );
             let mid = self.scratch.len() / 2;
             if round == 0 {
                 offset = *self.scratch.select_nth_unstable_by(mid, f32::total_cmp).1;
@@ -190,7 +226,8 @@ impl Motion {
             self.scratch.iter_mut().for_each(|r| *r = r.abs());
             let spread = *self.scratch.select_nth_unstable_by(mid, f32::total_cmp).1;
             let limit = (3.0 * spread).max(2.0);
-            let (mut n, mut sx, mut sy, mut sxx, mut sxy) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+            let (mut n, mut sx, mut sy, mut sxx, mut sxy) =
+                (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
             for (b, &c) in self.blocks.iter().zip(&self.current) {
                 // Clipped blocks do not follow the gain.
                 let usable = (20.0..230.0).contains(&b.background) && (20.0..230.0).contains(&c);
@@ -218,7 +255,9 @@ impl Motion {
         let (cols, rows) = (self.cols, self.rows);
         let (x, y) = (i % cols, i / cols);
         (y.saturating_sub(1)..=(y + 1).min(rows - 1))
-            .flat_map(move |ny| (x.saturating_sub(1)..=(x + 1).min(cols - 1)).map(move |nx| ny * cols + nx))
+            .flat_map(move |ny| {
+                (x.saturating_sub(1)..=(x + 1).min(cols - 1)).map(move |nx| ny * cols + nx)
+            })
             .filter(move |&n| n != i)
     }
 
@@ -234,7 +273,8 @@ impl Motion {
             let mut stack = vec![start];
             while let Some(i) = stack.pop() {
                 let (x, y) = (i % self.cols, i / self.cols);
-                (x0, y0, x1, y1, size) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1), size + 1);
+                (x0, y0, x1, y1, size) =
+                    (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1), size + 1);
                 for n in self.neighbours(i) {
                     if std::mem::take(&mut todo[n]) {
                         stack.push(n);
@@ -249,7 +289,12 @@ impl Motion {
         found
             .into_iter()
             .take(MAX_REGIONS)
-            .map(|(_, x0, y0, x1, y1)| NormRect { x: nx(x0), y: ny(y0), w: nx(x1) - nx(x0), h: ny(y1) - ny(y0) })
+            .map(|(_, x0, y0, x1, y1)| NormRect {
+                x: nx(x0),
+                y: ny(y0),
+                w: nx(x1) - nx(x0),
+                h: ny(y1) - ny(y0),
+            })
             .collect()
     }
 }
@@ -270,7 +315,11 @@ fn block_means(luma: &[u8], w: usize, cols: usize, out: &mut Vec<f32>) {
             }
         }
         let rows = band.len() / w;
-        out.extend(sums.iter().enumerate().map(|(x, &s)| s as f32 / (rows * BLOCK.min(w - x * BLOCK)) as f32));
+        out.extend(
+            sums.iter()
+                .enumerate()
+                .map(|(x, &s)| s as f32 / (rows * BLOCK.min(w - x * BLOCK)) as f32),
+        );
     }
 }
 
@@ -288,7 +337,10 @@ mod tests {
     }
     impl Scene {
         fn new() -> Self {
-            let mut s = Self { rng: 1, motion: Motion::new(0.004, 3000) };
+            let mut s = Self {
+                rng: 1,
+                motion: Motion::new(0.004, 3000),
+            };
             for _ in 0..90 {
                 s.step(|_, _, y| y);
             }
@@ -334,12 +386,21 @@ mod tests {
         let mut last = None;
         for i in 0..60 {
             let left = 100 + i * 4;
-            last = Some(s.step(|x, y, v| if (left..left + 60).contains(&x) && y > 150 { 25.0 } else { v }));
+            last = Some(s.step(|x, y, v| {
+                if (left..left + 60).contains(&x) && y > 150 {
+                    25.0
+                } else {
+                    v
+                }
+            }));
         }
         let o = last.unwrap();
         assert!(o.active && o.score > 0.02);
         let r = o.regions[0];
-        assert!(r.x < 0.53 && r.x + r.w > 0.6 && r.y > 0.3 && r.y + r.h > 0.97, "{r:?}");
+        assert!(
+            r.x < 0.53 && r.x + r.w > 0.6 && r.y > 0.3 && r.y + r.h > 0.97,
+            "{r:?}"
+        );
         // hold_ms keeps it on, then it ends.
         assert!((0..60).all(|_| s.step(|_, _, y| y).active));
         assert!(!(0..200).map(|_| s.step(|_, _, y| y)).last().unwrap().active);
@@ -350,7 +411,13 @@ mod tests {
         let mut s = Scene::new();
         let seen = (0..20).any(|i| {
             let left = 200 + i * 5;
-            let o = s.step(|x, y, v| if (left..left + 80).contains(&x) && y > 100 { 200.0 } else { v * 1.3 });
+            let o = s.step(|x, y, v| {
+                if (left..left + 80).contains(&x) && y > 100 {
+                    200.0
+                } else {
+                    v * 1.3
+                }
+            });
             o.active && o.score < 0.2
         });
         assert!(seen);
@@ -359,7 +426,13 @@ mod tests {
     #[test]
     fn moved_object_becomes_background() {
         let mut s = Scene::new();
-        let moved = |x: usize, y: usize, v: f32| if (200..280).contains(&x) && (100..200).contains(&y) { 220.0 } else { v };
+        let moved = |x: usize, y: usize, v: f32| {
+            if (200..280).contains(&x) && (100..200).contains(&y) {
+                220.0
+            } else {
+                v
+            }
+        };
         assert!((0..30).map(|_| s.step(moved)).last().unwrap().active);
         assert!(!(0..300).map(|_| s.step(moved)).last().unwrap().active);
     }
@@ -378,29 +451,60 @@ mod tests {
     #[ignore = "needs a recording"]
     fn replay() {
         let data = std::fs::read(std::env::var("CCTV_MJPEG").unwrap()).unwrap();
-        let person: Vec<f32> = std::env::var("CCTV_PERSON").unwrap_or_default().split(' ').filter_map(|v| v.parse().ok()).collect();
-        let starts: Vec<usize> = data.windows(3).enumerate().filter(|(_, w)| w == b"\xff\xd8\xff").map(|(i, _)| i).chain([data.len()]).collect();
+        let person: Vec<f32> = std::env::var("CCTV_PERSON")
+            .unwrap_or_default()
+            .split(' ')
+            .filter_map(|v| v.parse().ok())
+            .collect();
+        let starts: Vec<usize> = data
+            .windows(3)
+            .enumerate()
+            .filter(|(_, w)| w == b"\xff\xd8\xff")
+            .map(|(i, _)| i)
+            .chain([data.len()])
+            .collect();
         let mut decoder = crate::jpeg::Decoder::default();
         let mut motion = Motion::new(0.004, 3000);
         let (mut nv12, mut was, mut peak) = (vec![], false, 0f32);
         for (n, span) in starts.windows(2).enumerate() {
             let t = n as f32 * 0.03382;
-            let Ok((w, h)) = decoder.decode(&data[span[0]..span[1]], &mut nv12) else { continue };
-            if let [contrast, height] = person[..] && t > 10.0 && t % 10.0 < 3.0 {
-                let (ph, pw) = ((height * h as f32) as usize, (height * h as f32 * 0.35) as usize);
+            let Ok((w, h)) = decoder.decode(&data[span[0]..span[1]], &mut nv12) else {
+                continue;
+            };
+            if let [contrast, height] = person[..]
+                && t > 10.0
+                && t % 10.0 < 3.0
+            {
+                let (ph, pw) = (
+                    (height * h as f32) as usize,
+                    (height * h as f32 * 0.35) as usize,
+                );
                 let left = (t % 10.0 / 3.0 * (w as usize - pw) as f32) as usize;
-                for row in nv12.chunks_exact_mut(w as usize).take(h as usize * 9 / 10).skip(h as usize * 9 / 10 - ph) {
-                    row[left..left + pw].iter_mut().for_each(|p| *p = (*p as f32 + contrast).clamp(16.0, 235.0) as u8);
+                for row in nv12
+                    .chunks_exact_mut(w as usize)
+                    .take(h as usize * 9 / 10)
+                    .skip(h as usize * 9 / 10 - ph)
+                {
+                    row[left..left + pw]
+                        .iter_mut()
+                        .for_each(|p| *p = (*p as f32 + contrast).clamp(16.0, 235.0) as u8);
                 }
             }
             let o = motion.update(&nv12[..(w * h) as usize], w, h, 33.82);
             peak = peak.max(o.score);
             if o.active != was {
                 was = o.active;
-                println!("{t:7.2} active={was} score={:.4} {:.2?}", o.score, o.regions.first());
+                println!(
+                    "{t:7.2} active={was} score={:.4} {:.2?}",
+                    o.score,
+                    o.regions.first()
+                );
             }
             if n % 15 == 14 {
-                println!("{t:7.2}   peak={peak:.4} drift={:+.3} global={:.0}", motion.drift, motion.global_ms);
+                println!(
+                    "{t:7.2}   peak={peak:.4} drift={:+.3} global={:.0}",
+                    motion.drift, motion.global_ms
+                );
                 peak = 0.0;
             }
         }

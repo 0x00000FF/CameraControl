@@ -17,7 +17,10 @@ mod recorder;
 pub mod replay;
 mod v4l2;
 
-pub use device::{CameraControl, CameraFormat, CameraInfo, ControlKind, MenuItem, controls, list_cameras, set_controls};
+pub use device::{
+    CameraControl, CameraFormat, CameraInfo, ControlKind, MenuItem, controls, list_cameras,
+    set_controls,
+};
 pub use encoder::{EncoderInfo, probe_encoders};
 
 use anyhow::{Context, Result, anyhow, ensure};
@@ -77,7 +80,11 @@ impl CaptureHandle {
 /// Starts capture. A missing camera or a failing encoder is not an error here:
 /// both are retried and reported in `stats`. A size or rate that the camera
 /// does not have, or an unusable storage directory, is.
-pub fn start(cfg: &Config, segments: mpsc::Sender<SegmentClosed>, cancel: CancellationToken) -> Result<CaptureHandle> {
+pub fn start(
+    cfg: &Config,
+    segments: mpsc::Sender<SegmentClosed>,
+    cancel: CancellationToken,
+) -> Result<CaptureHandle> {
     device::check_mode(&cfg.camera)?;
     start_with(cfg, Source::Camera, segments, cancel)
 }
@@ -89,10 +96,19 @@ enum Source {
     Replay(Box<replay::Player>),
 }
 
-fn start_with(cfg: &Config, source: Source, segments: mpsc::Sender<SegmentClosed>, cancel: CancellationToken) -> Result<CaptureHandle> {
+fn start_with(
+    cfg: &Config,
+    source: Source,
+    segments: mpsc::Sender<SegmentClosed>,
+    cancel: CancellationToken,
+) -> Result<CaptureHandle> {
     let root = cfg.storage.recordings_dir();
     // Not created: if it is missing, its disk is probably not mounted.
-    ensure!(cfg.storage.data_dir.is_dir(), "storage directory {} does not exist", cfg.storage.data_dir.display());
+    ensure!(
+        cfg.storage.data_dir.is_dir(),
+        "storage directory {} does not exist",
+        cfg.storage.data_dir.display()
+    );
     std::fs::create_dir_all(&root).with_context(|| format!("creating {}", root.display()))?;
     // Checked here so that a name that cannot be drawn is reported at once.
     let (width, height) = (cfg.camera.width, cfg.camera.height);
@@ -124,7 +140,10 @@ fn start_with(cfg: &Config, source: Source, segments: mpsc::Sender<SegmentClosed
         overlay,
         overlay_size: (width, height),
         motion: motion::Motion::new(cfg.motion.threshold, cfg.motion.hold_ms),
-        pool: Pool { frames: vec![], max: queue + 4 },
+        pool: Pool {
+            frames: vec![],
+            max: queue + 4,
+        },
         stats: CaptureStats::default(),
         seq: 0,
         clock_offset: None,
@@ -133,14 +152,26 @@ fn start_with(cfg: &Config, source: Source, segments: mpsc::Sender<SegmentClosed
         last_us: 0,
     };
     let spawn = |name: &str, f: Box<dyn FnOnce() + Send>| {
-        thread::Builder::new().name(name.into()).spawn(f).with_context(|| format!("starting thread {name}"))
+        thread::Builder::new()
+            .name(name.into())
+            .spawn(f)
+            .with_context(|| format!("starting thread {name}"))
     };
     let threads = vec![
         spawn("cctv-recorder", Box::new(move || recorder.run(rec_rx)))?,
-        spawn("cctv-encoder", Box::new(move || encoder.run(enc_rx, cancel)))?,
+        spawn(
+            "cctv-encoder",
+            Box::new(move || encoder.run(enc_rx, cancel)),
+        )?,
         spawn("cctv-capture", Box::new(move || capture.run()))?,
     ];
-    Ok(CaptureHandle { frames, motion, live: LiveFeed { init, chunks }, stats, threads })
+    Ok(CaptureHandle {
+        frames,
+        motion,
+        live: LiveFeed { init, chunks },
+        stats,
+        threads,
+    })
 }
 
 /// Frame buffers are reused once every consumer has let go of them.
@@ -150,9 +181,19 @@ struct Pool {
 }
 impl Pool {
     fn take(&mut self) -> Arc<Frame> {
-        match self.frames.iter_mut().position(|f| Arc::get_mut(f).is_some()) {
+        match self
+            .frames
+            .iter_mut()
+            .position(|f| Arc::get_mut(f).is_some())
+        {
             Some(i) => self.frames.swap_remove(i),
-            None => Arc::new(Frame { seq: 0, captured_at: Default::default(), width: 0, height: 0, nv12: vec![] }),
+            None => Arc::new(Frame {
+                seq: 0,
+                captured_at: Default::default(),
+                width: 0,
+                height: 0,
+                nv12: vec![],
+            }),
         }
     }
     fn put(&mut self, f: Arc<Frame>) {
@@ -192,17 +233,26 @@ impl Capture {
         while !self.cancel.is_cancelled() {
             let before = self.stats.frames;
             // A decoder bug on damaged input must not end surveillance.
-            let result = catch_unwind(AssertUnwindSafe(|| self.stream())).unwrap_or_else(|_| Err(anyhow!("capture panicked")));
+            let result = catch_unwind(AssertUnwindSafe(|| self.stream()))
+                .unwrap_or_else(|_| Err(anyhow!("capture panicked")));
             self.stats.online = false;
             self.frames.send_replace(None);
             self.motion.reset();
             self.motion_out.send_replace(MotionState::default());
             self.publish_stats();
             let Err(e) = result else { break };
-            failures = if self.stats.frames > before + 300 { 1 } else { failures + 1 };
+            failures = if self.stats.frames > before + 300 {
+                1
+            } else {
+                failures + 1
+            };
             self.shared.restarts.fetch_add(1, Relaxed);
             let wait = (Duration::from_millis(250) * 2u32.pow(failures.min(8))).min(MAX_BACKOFF);
-            warn!(failures, retry_in_ms = wait.as_millis() as u64, "camera lost: {e:#}");
+            warn!(
+                failures,
+                retry_in_ms = wait.as_millis() as u64,
+                "camera lost: {e:#}"
+            );
             let until = Instant::now() + wait;
             while Instant::now() < until && !self.cancel.is_cancelled() {
                 self.publish_stats();
@@ -257,7 +307,9 @@ impl Capture {
                         return Err(e.context("camera delivers only unusable frames"));
                     }
                 }
-                None if last_seen.elapsed() > CAMERA_STALL => return Err(anyhow!("no frame for {CAMERA_STALL:?}")),
+                None if last_seen.elapsed() > CAMERA_STALL => {
+                    return Err(anyhow!("no frame for {CAMERA_STALL:?}"));
+                }
                 None => {}
             }
             self.stats.online = last_seen.elapsed() < Duration::from_secs(1);
@@ -268,16 +320,26 @@ impl Capture {
     fn process(&mut self, info: &v4l2::FrameInfo, jpeg: &[u8]) -> Result<()> {
         ensure!(!info.damaged, "damaged in transfer");
         let mono_us = info.monotonic_us.unwrap_or_else(clock::monotonic_us);
-        self.publish(mono_us, clock::wall_offset_us(), |decoder, nv12| decoder.decode(jpeg, nv12))
+        self.publish(mono_us, clock::wall_offset_us(), |decoder, nv12| {
+            decoder.decode(jpeg, nv12)
+        })
     }
 
     /// Everything that happens to a frame from its decoded picture on.
     /// `offset` is wall minus monotonic time.
-    fn publish(&mut self, mono_us: i64, offset: i64, decode: impl FnOnce(&mut jpeg::Decoder, &mut Vec<u8>) -> Result<(u32, u32)>) -> Result<()> {
+    fn publish(
+        &mut self,
+        mono_us: i64,
+        offset: i64,
+        decode: impl FnOnce(&mut jpeg::Decoder, &mut Vec<u8>) -> Result<(u32, u32)>,
+    ) -> Result<()> {
         if let Some(step) = self.clock_offset.map(|old| offset - old)
             && step.abs() > 1000
         {
-            warn!(step_ms = step as f64 / 1000.0, "system clock was stepped; captured_at and the burned-in time follow it from this frame on");
+            warn!(
+                step_ms = step as f64 / 1000.0,
+                "system clock was stepped; captured_at and the burned-in time follow it from this frame on"
+            );
         }
         self.clock_offset = Some(offset);
         // The one clock reading behind `Frame`, overlay and file times.
@@ -286,7 +348,8 @@ impl Capture {
         let mut shared = self.pool.take();
         let frame = Arc::get_mut(&mut shared).context("frame buffer still in use")?;
         let (width, height) = decode(&mut self.decoder, &mut frame.nv12)?;
-        (frame.seq, frame.captured_at, frame.width, frame.height) = (self.seq, captured_at, width, height);
+        (frame.seq, frame.captured_at, frame.width, frame.height) =
+            (self.seq, captured_at, width, height);
 
         // Before drawing, so the changing digits are never seen as motion.
         let elapsed_ms = (mono_us - self.last_us) as f32 / 1000.0;
@@ -295,24 +358,48 @@ impl Capture {
         let motion = self.motion.update(luma, width, height, elapsed_ms);
 
         if self.overlay_size != (width, height) {
-            self.overlay = overlay::Overlay::new(&self.cfg.camera.name, self.cfg.camera.timezone, width, height)?;
+            self.overlay = overlay::Overlay::new(
+                &self.cfg.camera.name,
+                self.cfg.camera.timezone,
+                width,
+                height,
+            )?;
             self.overlay_size = (width, height);
         }
         // A frame without its timestamp is never published or recorded.
-        self.overlay.draw(&mut frame.nv12, width, height, captured_at, self.seq).context("drawing timestamp")?;
+        self.overlay
+            .draw(&mut frame.nv12, width, height, captured_at, self.seq)
+            .context("drawing timestamp")?;
 
         let active = motion.active;
-        let state = MotionState { active, score: motion.score, regions: motion.regions };
+        let state = MotionState {
+            active,
+            score: motion.score,
+            regions: motion.regions,
+        };
         #[cfg(feature = "replay")]
         let paced = self.hand_to_replay(&shared, &state);
         // Every frame while something moves, twice a second otherwise.
-        if active || self.motion_out.borrow().active || self.idle_motion_at.elapsed() > Duration::from_millis(500) {
+        if active
+            || self.motion_out.borrow().active
+            || self.idle_motion_at.elapsed() > Duration::from_millis(500)
+        {
             self.idle_motion_at = Instant::now();
             self.motion_out.send_replace(state);
         }
-        let input = Input { frame: shared.clone(), mono_us, motion: active };
+        let input = Input {
+            frame: shared.clone(),
+            mono_us,
+            motion: active,
+        };
         #[cfg(feature = "replay")]
-        let sent = if paced { self.encoder.try_send(input) } else { self.encoder.send(input).map_err(|e| TrySendError::Disconnected(e.0)) };
+        let sent = if paced {
+            self.encoder.try_send(input)
+        } else {
+            self.encoder
+                .send(input)
+                .map_err(|e| TrySendError::Disconnected(e.0))
+        };
         #[cfg(not(feature = "replay"))]
         let sent = self.encoder.try_send(input);
         match sent {
@@ -320,7 +407,9 @@ impl Capture {
             Err(TrySendError::Full(_)) => {
                 self.shared.dropped.fetch_add(1, Relaxed);
             }
-            Err(TrySendError::Disconnected(_)) => error!("encoder thread is gone, nothing is recorded"),
+            Err(TrySendError::Disconnected(_)) => {
+                error!("encoder thread is gone, nothing is recorded")
+            }
         }
         self.frames.send_replace(Some(shared.clone()));
         self.pool.put(shared);
@@ -345,7 +434,12 @@ impl Capture {
         drop(shown);
         self.stats.dropped = self.shared.dropped.load(Relaxed);
         self.stats.restarts = self.shared.restarts.load(Relaxed);
-        self.stats.encoder = self.shared.encoder.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        self.stats.encoder = self
+            .shared
+            .encoder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
         self.stats_out.send_replace(self.stats.clone());
     }
 }
@@ -370,7 +464,9 @@ mod tests {
             let a = t.elapsed();
             motion.update(&nv12[..(w * h) as usize], w, h, 33.3);
             let b = t.elapsed();
-            overlay.draw(&mut nv12, w, h, clock::to_wall(n as i64 * 33_333, 0), n).unwrap();
+            overlay
+                .draw(&mut nv12, w, h, clock::to_wall(n as i64 * 33_333, 0), n)
+                .unwrap();
             let c = t.elapsed();
             for (s, v) in spent.iter_mut().zip([a, b - a, c - b]) {
                 s.push(v.as_secs_f64() * 1e3);
