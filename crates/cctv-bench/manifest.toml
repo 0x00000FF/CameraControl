@@ -8,7 +8,8 @@ truth = "meva"
 notes = "meva/2018-03-07.16-50-00.16-55-00.school.G419"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs"]
 
 [[clip]]
@@ -19,7 +20,8 @@ truth = "meva"
 notes = "meva/2018-03-09.10-10-00.10-15-00.school.G419"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs"]
 
 [[clip]]
@@ -30,7 +32,8 @@ truth = "meva"
 notes = "meva/2018-03-09.10-15-00.10-20-00.school.G419"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs"]
 
 [[clip]]
@@ -41,7 +44,8 @@ truth = "meva"
 notes = "meva/2018-03-09.10-40-00.10-45-00.school.G419"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs"]
 
 [[clip]]
@@ -108,6 +112,7 @@ notes = "meva/2018-03-07.11-05-01.11-10-01.admin.G329"
 size = [1920, 1072]
 fps = 30
 door = [0.58, 0.18, 0.135, 0.365]
+hidden = [[0.62, 0.7, 0.38, 0.3]]
 tags = ["stairwell", "backlight"]
 
 [[clip]]
@@ -119,6 +124,7 @@ notes = "meva/2018-03-07.16-55-00.17-00-00.admin.G329"
 size = [1920, 1072]
 fps = 30
 door = [0.58, 0.18, 0.135, 0.365]
+hidden = [[0.62, 0.7, 0.38, 0.3]]
 tags = ["stairwell", "backlight"]
 
 [[clip]]
@@ -130,6 +136,7 @@ notes = "meva/2018-03-07.17-30-00.17-35-00.admin.G329"
 size = [1920, 1072]
 fps = 30
 door = [0.58, 0.18, 0.135, 0.365]
+hidden = [[0.62, 0.7, 0.38, 0.3]]
 tags = ["stairwell", "backlight"]
 
 [[clip]]
@@ -184,7 +191,8 @@ truth = "meva"
 notes = "meva/2018-03-11.11-20-00.11-25-00.school.G419"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs"]
 
 [[clip]]
@@ -195,7 +203,8 @@ truth = "meva"
 notes = "meva/2018-03-11.11-25-00.11-30-00.school.G419"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs"]
 
 [[clip]]
@@ -206,7 +215,8 @@ truth = "meva"
 notes = "meva/2018-03-11.11-50-00.11-55-00.school.G419"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs"]
 
 [[clip]]
@@ -217,7 +227,8 @@ truth = "meva"
 notes = "meva/2018-03-11.16-35-01.16-40-01.school.G419"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs"]
 
 [[clip]]
@@ -228,7 +239,8 @@ truth = "meva"
 notes = "meva/2018-03-11.17-10-01.17-15-01.school.G419"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs"]
 
 [[clip]]
@@ -239,7 +251,8 @@ truth = "meva"
 notes = "meva/2018-03-12.10-40-01.10-45-01.school.G419"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs"]
 
 [[clip]]
@@ -250,7 +263,8 @@ truth = "meva"
 notes = "meva/2018-03-13.16-20-01.16-25-01.school.G419"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs"]
 
 [[clip]]
@@ -261,7 +275,8 @@ truth = "meva"
 notes = "meva/2018-03-13.16-25-01.16-30-01.school.G419"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs"]
 
 [[clip]]
@@ -272,7 +287,8 @@ truth = "meva"
 notes = "meva/2018-03-15.15-55-01.16-00-01.school.G419"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs"]
 
 [[clip]]
@@ -283,7 +299,8 @@ truth = "meva"
 notes = "meva/2018-03-15.15-40-01.15-45-01.school.G419"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs"]
 
 [[clip]]
@@ -471,6 +488,7 @@ notes = "meva/2018-03-11.11-25-00.11-30-00.admin.G329"
 size = [1920, 1072]
 fps = 30
 door = [0.58, 0.18, 0.135, 0.365]
+hidden = [[0.62, 0.7, 0.38, 0.3]]
 tags = ["stairwell", "backlight"]
 
 [[clip]]
@@ -482,6 +500,7 @@ notes = "meva/2018-03-11.11-55-00.12-00-01.admin.G329"
 size = [1920, 1072]
 fps = 30
 door = [0.58, 0.18, 0.135, 0.365]
+hidden = [[0.62, 0.7, 0.38, 0.3]]
 tags = ["stairwell", "backlight"]
 
 [[clip]]
@@ -493,6 +512,7 @@ notes = "meva/2018-03-11.16-20-01.16-25-01.admin.G329"
 size = [1920, 1072]
 fps = 30
 door = [0.58, 0.18, 0.135, 0.365]
+hidden = [[0.62, 0.7, 0.38, 0.3]]
 tags = ["stairwell", "backlight"]
 
 [[clip]]
@@ -504,6 +524,7 @@ notes = "meva/2018-03-12.10-30-01.10-35-01.admin.G329"
 size = [1920, 1072]
 fps = 30
 door = [0.58, 0.18, 0.135, 0.365]
+hidden = [[0.62, 0.7, 0.38, 0.3]]
 tags = ["stairwell", "backlight"]
 
 [[clip]]
@@ -515,6 +536,7 @@ notes = "meva/2018-03-12.10-40-01.10-45-01.admin.G329"
 size = [1920, 1072]
 fps = 30
 door = [0.58, 0.18, 0.135, 0.365]
+hidden = [[0.62, 0.7, 0.38, 0.3]]
 tags = ["stairwell", "backlight"]
 
 [[clip]]
@@ -526,6 +548,7 @@ notes = "meva/2018-03-15.15-05-01.15-10-01.admin.G329"
 size = [1920, 1072]
 fps = 30
 door = [0.58, 0.18, 0.135, 0.365]
+hidden = [[0.62, 0.7, 0.38, 0.3]]
 tags = ["stairwell", "backlight"]
 
 [[clip]]
@@ -537,6 +560,7 @@ notes = "meva/2018-03-15.15-10-01.15-15-01.admin.G329"
 size = [1920, 1072]
 fps = 30
 door = [0.58, 0.18, 0.135, 0.365]
+hidden = [[0.62, 0.7, 0.38, 0.3]]
 tags = ["stairwell", "backlight"]
 
 [[clip]]
@@ -548,6 +572,7 @@ notes = "meva/2018-03-15.15-50-01.15-55-01.admin.G329"
 size = [1920, 1072]
 fps = 30
 door = [0.58, 0.18, 0.135, 0.365]
+hidden = [[0.62, 0.7, 0.38, 0.3]]
 tags = ["stairwell", "backlight"]
 
 [[clip]]
@@ -686,7 +711,7 @@ tags = ["underpass, dim"]
 id = "meva/G420_03-15_15-15"
 file = "meva/2018-03-15.15-15-01.15-20-01.school.G420.avi"
 part = "held"
-truth = "none"
+truth = "empty"
 size = [1920, 1072]
 fps = 30
 door = [0.455, 0.345, 0.315, 0.42]
@@ -696,17 +721,18 @@ tags = ["entrance", "stairs", "quiet"]
 id = "meva/G329_03-15_15-15"
 file = "meva/2018-03-15.15-15-01.15-20-01.admin.G329.avi"
 part = "held"
-truth = "none"
+truth = "empty"
 size = [1920, 1072]
 fps = 30
 door = [0.58, 0.18, 0.135, 0.365]
+hidden = [[0.62, 0.7, 0.38, 0.3]]
 tags = ["stairwell", "backlight", "quiet"]
 
 [[clip]]
 id = "meva/G326_03-15_15-15"
 file = "meva/2018-03-15.15-15-01.15-20-01.admin.G326.avi"
 part = "held"
-truth = "none"
+truth = "empty"
 size = [1920, 1072]
 fps = 30
 door = [0.24, 0.09, 0.29, 0.8]
@@ -716,27 +742,29 @@ tags = ["close door", "quiet"]
 id = "meva/G419_03-15_15-15"
 file = "meva/2018-03-15.15-15-00.15-20-01.school.G419.avi"
 part = "held"
-truth = "none"
+truth = "empty"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs", "quiet"]
 
 [[clip]]
 id = "meva/G329_03-15_15-00"
 file = "meva/2018-03-15.15-00-01.15-05-01.admin.G329.avi"
 part = "held"
-truth = "none"
+truth = "empty"
 size = [1920, 1072]
 fps = 30
 door = [0.58, 0.18, 0.135, 0.365]
+hidden = [[0.62, 0.7, 0.38, 0.3]]
 tags = ["stairwell", "backlight", "quiet"]
 
 [[clip]]
 id = "meva/G326_03-15_15-00"
 file = "meva/2018-03-15.15-00-01.15-05-01.admin.G326.avi"
 part = "held"
-truth = "none"
+truth = "empty"
 size = [1920, 1072]
 fps = 30
 door = [0.24, 0.09, 0.29, 0.8]
@@ -746,7 +774,7 @@ tags = ["close door", "quiet"]
 id = "meva/G508_03-13_17-40"
 file = "meva/2018-03-13.17-40-00.17-45-00.bus.G508.avi"
 part = "held"
-truth = "none"
+truth = "empty"
 size = [1920, 1072]
 fps = 30
 door = [0.04, 0.16, 0.14, 0.32]
@@ -756,7 +784,7 @@ tags = ["underpass, dim", "quiet"]
 id = "meva/G331_03-13_17-40"
 file = "meva/2018-03-13.17-40-00.17-45-00.bus.G331.avi"
 part = "held"
-truth = "none"
+truth = "empty"
 size = [1920, 1072]
 fps = 30
 door = [0.25, 0.05, 0.12, 0.26]
@@ -766,7 +794,7 @@ tags = ["waiting room", "backlight", "quiet"]
 id = "meva/G508_03-13_17-35"
 file = "meva/2018-03-13.17-35-00.17-40-00.bus.G508.avi"
 part = "held"
-truth = "none"
+truth = "empty"
 size = [1920, 1072]
 fps = 30
 door = [0.04, 0.16, 0.14, 0.32]
@@ -776,7 +804,7 @@ tags = ["underpass, dim", "quiet"]
 id = "meva/G331_03-13_17-35"
 file = "meva/2018-03-13.17-35-00.17-40-00.bus.G331.avi"
 part = "held"
-truth = "none"
+truth = "empty"
 size = [1920, 1072]
 fps = 30
 door = [0.25, 0.05, 0.12, 0.26]
@@ -786,17 +814,18 @@ tags = ["waiting room", "backlight", "quiet"]
 id = "meva/G419_03-13_17-30"
 file = "meva/2018-03-13.17-30-01.17-35-01.school.G419.avi"
 part = "held"
-truth = "none"
+truth = "empty"
 size = [1920, 1072]
 fps = 30
-door = [0.405, 0.3, 0.38, 0.5]
+door = [0.42, 0.33, 0.155, 0.41]
+hidden = [[0.6, 0.4, 0.2, 0.35]]
 tags = ["entrance", "stairs", "quiet"]
 
 [[clip]]
 id = "meva/G420_03-13_17-30"
 file = "meva/2018-03-13.17-30-00.17-35-00.school.G420.avi"
 part = "held"
-truth = "none"
+truth = "empty"
 size = [1920, 1072]
 fps = 30
 door = [0.455, 0.345, 0.315, 0.42]

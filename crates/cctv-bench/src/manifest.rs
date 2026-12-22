@@ -48,6 +48,9 @@ pub struct Clip {
     /// Door area as x, y, width, height in 0..1.
     #[serde(default)]
     pub door: Option<[f32; 4]>,
+    /// Where people are out of the camera's sight, though annotated.
+    #[serde(default)]
+    pub hidden: Vec<[f32; 4]>,
     /// What makes it hard; results are also given for each of these.
     #[serde(default)]
     pub tags: Vec<String>,

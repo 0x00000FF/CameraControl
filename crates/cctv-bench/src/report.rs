@@ -14,12 +14,12 @@ pub fn print(all: &[Outcome], failures: bool) -> Result<()> {
         }
     }
     println!(
-        "| Footage | Clips | Min | Passages | Motion seen | Recorded | With pre-roll | Found | Split | Merged | Switches |"
+        "| Footage | Clips | Min | Passages | Motion seen | Recorded | With pre-roll | Found | Hidden ones too | Split | Merged | Switches |"
     );
     println!("|---|---|---|---|---|---|---|---|---|---|---|---|");
     for (n, s) in groups.iter().filter(|(_, s)| s.passages > 0) {
         println!(
-            "| {} | {} | {:.0} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {:.0} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             &n[2..],
             s.clips,
             s.minutes,
@@ -28,24 +28,26 @@ pub fn print(all: &[Outcome], failures: bool) -> Result<()> {
             s.recorded,
             s.recorded_pre_roll,
             s.found,
+            s.found_hidden_too,
             s.split,
             s.merged,
             s.switches
         );
     }
     println!(
-        "\n| Footage | Direction right | Direction wrong | Logged, nobody there |\n|---|---|---|---|"
+        "\n| Footage | Direction right | Direction wrong | Logged, nobody there | Logged, not annotated |\n|---|---|---|---|---|"
     );
     for (n, s) in groups
         .iter()
         .filter(|(_, s)| s.direction_right.of + s.extra.of > 0)
     {
         println!(
-            "| {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} |",
             &n[2..],
             s.direction_right,
             s.direction_wrong,
-            s.extra
+            s.extra,
+            s.unknown
         );
     }
     println!(
@@ -78,7 +80,7 @@ pub fn print(all: &[Outcome], failures: bool) -> Result<()> {
         println!(
             "| Threshold | Store looks too | Named right | Wrong name | Stranger named | Wrong, track of one person | No face | Visitor keeps number | Number shared |\n|---|---|---|---|---|---|---|---|---|"
         );
-        for store in [false, true] {
+        for store in [false] {
             for t in [0.30f32, 0.363, 0.40, 0.45, 0.50] {
                 let r = identity::evaluate(&samples, t, store);
                 println!(
@@ -125,6 +127,33 @@ pub fn print(all: &[Outcome], failures: bool) -> Result<()> {
         median(&|o| o.load.rest_ms[0]),
         median(&|o| o.load.rest_ms[1]),
     );
+    let mut live: BTreeMap<u32, Vec<f32>> = BTreeMap::new();
+    for (ms, people) in all.iter().flat_map(|o| &o.load.boxes) {
+        live.entry((*people).min(4)).or_default().push(*ms);
+        live.entry(0).or_default().push(*ms);
+    }
+    let named: Vec<f32> = all.iter().flat_map(|o| o.load.names.clone()).collect();
+    if !live.is_empty() {
+        println!("\n| From frame arrival, ms | Count | p50 | p95 | p99 |\n|---|---|---|---|---|");
+    }
+    let row = |what: &str, mut v: Vec<f32>| {
+        v.sort_by(f32::total_cmp);
+        let at = |q: usize| v[(v.len() * q / 100).min(v.len() - 1)];
+        println!(
+            "| {what} | {} | {:.0} | {:.0} | {:.0} |",
+            v.len(),
+            at(50),
+            at(95),
+            at(99)
+        );
+    };
+    for (n, v) in live {
+        let people = ["any number", "one", "two", "three", "four or more"][n as usize];
+        row(&format!("boxes, {people} in view"), v);
+    }
+    if !named.is_empty() {
+        row("first face to name", named);
+    }
     for o in all.iter().filter(|o| o.load.cores.is_some()) {
         println!(
             "{}: {:.2} cores, peak {} MB, {} dropped, {} steps in {:.0} s, {}",

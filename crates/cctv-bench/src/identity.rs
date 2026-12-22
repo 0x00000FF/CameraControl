@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::{
     run::{Face, Outcome},
-    score::{Rate, best_tracks, matches},
+    score::{Personal, Rate, best_tracks, matches},
 };
 
 /// The faces of one passage of a known person.
@@ -77,17 +77,17 @@ pub fn samples(outcomes: &[Outcome]) -> Vec<Sample> {
 pub struct Identity {
     pub people: usize,
     /// Of passages of enrolled people.
-    pub named_right: Rate,
-    pub named_wrong: Rate,
+    pub named_right: Personal,
+    pub named_wrong: Personal,
     /// Of passages of people who are not enrolled.
-    pub stranger_named: Rate,
+    pub stranger_named: Personal,
     /// Wrong names, either kind, in tracks that hold one person only: the
     /// face model's own mistakes.
-    pub mistaken_alone: Rate,
+    pub mistaken_alone: Personal,
     /// Passages in which no usable face was seen.
-    pub no_face: Rate,
+    pub no_face: Personal,
     /// Visitors who got one number over all their passages.
-    pub visitors_one_number: Rate,
+    pub visitors_one_number: Personal,
     /// Visitor numbers that stand for more than one person.
     pub numbers_shared: Rate,
     pub mistakes: Vec<String>,
@@ -124,6 +124,19 @@ pub fn logged(
     }
 }
 
+/// Everybody's clean passages of the first sequences, for real-time runs.
+pub fn gallery(samples: &[Sample]) -> Vec<GalleryEntry> {
+    let clean = samples.iter().filter(|s| s.sequence == "S1" && !s.merged);
+    clean
+        .filter_map(|s| {
+            Some(GalleryEntry {
+                person_id: s.person.parse().ok()?,
+                embedding: s.faces.consensus()?.embedding,
+            })
+        })
+        .collect()
+}
+
 /// Enrols half of the people from the first sequence of each place and
 /// recognises them in the others, then swaps the halves, so that everybody is
 /// a stranger once.
@@ -139,7 +152,7 @@ pub fn evaluate(samples: &[Sample], threshold: f32, store_too: bool) -> Identity
     r.people = everybody.len();
     let number = |p: &str| everybody.iter().position(|e| *e == p).unwrap_or(0) as i64;
     for s in samples.iter().filter(|s| s.sequence != "S1") {
-        r.no_face.add(s.faces.is_empty());
+        r.no_face.add(&s.person, s.faces.is_empty());
     }
     for here in places.values() {
         for half in 0..2 {
@@ -159,7 +172,8 @@ pub fn evaluate(samples: &[Sample], threshold: f32, store_too: bool) -> Identity
                 let who = logged(&s.faces, &gallery, threshold, store_too);
                 let id = number(&s.person);
                 if !s.merged && (known.contains(&id) || !enrolled(s)) {
-                    r.mistaken_alone.add(who.is_some_and(|w| w.0 != id));
+                    r.mistaken_alone
+                        .add(&s.person, who.is_some_and(|w| w.0 != id));
                 }
                 let mut note = |what: &str| {
                     let (w, sim) = who.unwrap_or_default();
@@ -173,13 +187,13 @@ pub fn evaluate(samples: &[Sample], threshold: f32, store_too: bool) -> Identity
                     ));
                 };
                 if known.contains(&id) {
-                    r.named_right.add(who.is_some_and(|w| w.0 == id));
-                    r.named_wrong.add(who.is_some_and(|w| w.0 != id));
+                    r.named_right.add(&s.person, who.is_some_and(|w| w.0 == id));
+                    r.named_wrong.add(&s.person, who.is_some_and(|w| w.0 != id));
                     if who.is_some_and(|w| w.0 != id) {
                         note("taken for");
                     }
                 } else if !enrolled(s) {
-                    r.stranger_named.add(who.is_some());
+                    r.stranger_named.add(&s.person, who.is_some());
                     if who.is_some() {
                         note("a stranger, named");
                     }
@@ -211,7 +225,7 @@ pub fn evaluate(samples: &[Sample], threshold: f32, store_too: bool) -> Identity
                 for (p, numbers) in &given {
                     if numbers.len() > 1 {
                         r.visitors_one_number
-                            .add(numbers.iter().all(|n| *n == numbers[0]));
+                            .add(p, numbers.iter().all(|n| *n == numbers[0]));
                     }
                     numbers
                         .iter()

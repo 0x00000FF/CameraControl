@@ -36,6 +36,68 @@ impl Rate {
     }
 }
 
+/// A rate over events that belong to people. The same few people pass again and
+/// again, so the interval comes from resampling people, not passages.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Personal(BTreeMap<String, Rate>);
+
+impl Personal {
+    pub fn add(&mut self, person: &str, hit: bool) {
+        self.0.entry(person.to_owned()).or_default().add(hit);
+    }
+    fn total<'a>(rates: impl Iterator<Item = &'a Rate>) -> Rate {
+        rates.fold(Rate::default(), |t, r| Rate {
+            hits: t.hits + r.hits,
+            of: t.of + r.of,
+        })
+    }
+    fn interval(&self) -> (f64, f64) {
+        let people: Vec<&Rate> = self.0.values().collect();
+        let all = Self::total(self.0.values());
+        if all.hits == 0 || all.hits == all.of {
+            // Nothing to resample: as if each person were one trial.
+            let n = people.len() as u32;
+            let hits = if all.hits == 0 { 0 } else { n };
+            return Rate { hits, of: n }.interval();
+        }
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut draw = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            people[(seed % people.len() as u64) as usize]
+        };
+        let mut rates: Vec<f64> = (0..2000)
+            .map(|_| {
+                let t = Self::total((0..people.len()).map(|_| draw()));
+                f64::from(t.hits) / f64::from(t.of)
+            })
+            .collect();
+        rates.sort_by(f64::total_cmp);
+        (rates[50], rates[1949])
+    }
+}
+
+impl std::fmt::Display for Personal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let all = Self::total(self.0.values());
+        if all.of == 0 {
+            return f.write_str("-");
+        }
+        let (a, b) = self.interval();
+        let p = 100.0 * f64::from(all.hits) / f64::from(all.of);
+        write!(
+            f,
+            "{p:.1} % ({:.1}-{:.1}; {}/{}, {} people)",
+            100.0 * a,
+            100.0 * b,
+            all.hits,
+            all.of,
+            self.0.len()
+        )
+    }
+}
+
 impl std::fmt::Display for Rate {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.of == 0 {
@@ -65,6 +127,9 @@ pub struct Score {
     pub recorded: Rate,
     pub recorded_pre_roll: Rate,
     pub found: Rate,
+    /// The same with people who are hidden for most of the passage. They
+    /// count nowhere else.
+    pub found_hidden_too: Rate,
     /// Found passages that became more than one in the log.
     pub split: Rate,
     /// Logged passages that hold more than one person.
@@ -75,6 +140,9 @@ pub struct Score {
     pub direction_wrong: Rate,
     /// Logged although nobody was there; needs complete ground truth.
     pub extra: Rate,
+    /// Logged where nobody is annotated, although the annotation may be
+    /// incomplete: reflections, and people in the background.
+    pub unknown: Rate,
     /// Time in clips in which nobody appears, and what happened in it.
     pub empty_hours: f64,
     pub empty_triggers: u32,
@@ -127,7 +195,12 @@ pub fn matches(o: &Outcome) -> Matches {
             let Some(r) = p.at(*frame, 3) else { continue };
             for (k, (_, body)) in bodies.iter().enumerate() {
                 if let Some(v) = fits(p, r, body) {
-                    pairs.push((v, i, k));
+                    // A match holds for as long as it fits (CLEAR MOT), or
+                    // people standing close together would seem to swap.
+                    let kept = on[i]
+                        .last()
+                        .is_some_and(|l: &(u64, u64)| l.1 == bodies[k].0);
+                    pairs.push((v + f32::from(u8::from(kept)) * 2.0, i, k));
                 }
             }
         }
@@ -204,6 +277,18 @@ fn at_the_door(o: &Outcome, p: &Passed) -> bool {
     })
 }
 
+/// Annotated, but behind something for most of the time.
+fn is_hidden(o: &Outcome, p: &Passed) -> bool {
+    let inside = |r: &&NormRect| {
+        let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        o.clip
+            .hidden
+            .iter()
+            .any(|[x, y, w, h]| cx >= *x && cx <= x + w && cy >= *y && cy <= y + h)
+    };
+    p.boxes.values().filter(inside).count() * 5 >= p.boxes.len() * 3
+}
+
 impl Score {
     pub fn add(&mut self, o: &Outcome) {
         let fps = f64::from(o.clip.fps);
@@ -236,6 +321,15 @@ impl Score {
         let mut touched: Vec<u64> = vec![];
         for (p, on) in o.truth.passed.iter().zip(&m.on) {
             let (from, to) = (p.first() as f64 / fps, p.last() as f64 / fps);
+            touched.extend(on.iter().map(|x| x.1));
+            let tracks: Vec<_> = substantial(on)
+                .into_iter()
+                .filter(|t| logged.contains_key(&t.0))
+                .collect();
+            self.found_hidden_too.add(!tracks.is_empty());
+            if is_hidden(o, p) {
+                continue;
+            }
             self.passages += 1;
             let moved = o.motion.iter().any(|m| m[0] <= to && m[1] >= from);
             self.motion.add(moved);
@@ -251,11 +345,6 @@ impl Score {
             } else if !kept {
                 fail(from, "not fully recorded");
             }
-            touched.extend(on.iter().map(|x| x.1));
-            let tracks: Vec<_> = substantial(on)
-                .into_iter()
-                .filter(|t| logged.contains_key(&t.0))
-                .collect();
             self.found.add(!tracks.is_empty());
             let Some(&(main, _)) = tracks.first() else {
                 fail(from, "missed");
@@ -305,6 +394,7 @@ impl Score {
                     fail(t.start_s, "merged");
                 }
             }
+            self.unknown.add(!touched.contains(id));
             if o.truth.complete {
                 self.extra.add(!touched.contains(id));
                 if !touched.contains(id) {

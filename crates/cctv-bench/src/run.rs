@@ -2,14 +2,14 @@
 use anyhow::{Context, Result, ensure};
 use cctv_capture::replay::{self, Pace, Replay, TimestampReader};
 use cctv_core::{
-    Config, Direction, NormRect, SegmentClosed, VisionEvent,
+    Config, Direction, GalleryEntry, NormRect, SegmentClosed, TrackUpdate, VisionEvent,
     config::{BootConfig, Database, EncoderKind, Models, RecordingMode, Server, Settings},
 };
-use cctv_vision::{Engine, geom::Rect, offline::Stepper};
+use cctv_vision::{Engine, offline::Stepper};
 use chrono::{DateTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -31,10 +31,12 @@ pub struct Options {
     pub real_time: bool,
     pub threads: usize,
     pub software: bool,
+    /// Analysis rate, if not the default.
+    pub fps: Option<u32>,
     /// Keep the recordings and the face crops for a closer look.
     pub keep: bool,
-    /// Person boxes of earlier runs with the same model.
-    pub cache: Option<PathBuf>,
+    /// Known people, for real-time runs.
+    pub gallery: Vec<GalleryEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,6 +85,14 @@ pub struct Load {
     pub dropped: u64,
     pub encoder: String,
     pub peak_rss_mb: u64,
+    /// From the arrival of a decoded frame to its boxes leaving vision, in
+    /// milliseconds, with the number of people in view. Real time only.
+    #[serde(default)]
+    pub boxes: Vec<(f32, u32)>,
+    /// From the arrival of the first frame in which a person's face is large
+    /// enough for a name to that name leaving vision.
+    #[serde(default)]
+    pub names: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -130,6 +140,7 @@ pub fn config(clip: &Clip, o: &Options, data: &Path) -> Result<Config> {
     s.storage.data_dir = Some(data.to_owned());
     s.recording.mode = RecordingMode::Motion;
     s.vision.threads = o.threads;
+    s.vision.fps = o.fps.unwrap_or(s.vision.fps);
     if o.software {
         s.video.encoder = EncoderKind::Software;
     }
@@ -137,18 +148,46 @@ pub fn config(clip: &Clip, o: &Options, data: &Path) -> Result<Config> {
 }
 
 #[derive(Default)]
-struct Notes {
+pub struct Notes {
     tracks: HashMap<u64, Vec<Seen>>,
     passages: HashMap<u64, (Direction, DateTime<Utc>, DateTime<Utc>)>,
-    steps: Vec<u64>,
+    pub steps: Vec<u64>,
     spent: Vec<[f32; 4]>,
     motion: Vec<[f64; 2]>,
     active: bool,
     last_s: f64,
+    boxes: Vec<(f32, u32)>,
+    names: Vec<f32>,
+    faced: HashMap<u64, Instant>,
+    named: HashSet<u64>,
 }
 
 impl Notes {
-    fn events(&mut self, events: Vec<VisionEvent>) {
+    /// Times one event of a real-time run.
+    fn live(&mut self, u: &TrackUpdate, usable: f32, arrived: &Mutex<HashMap<u64, Instant>>) {
+        let Ok(arrived) = arrived.lock() else { return };
+        let Some(at) = arrived.get(&u.seq) else {
+            return;
+        };
+        let late = |t: &Instant| t.elapsed().as_secs_f32() * 1e3;
+        // A second event for the same frame only brings names.
+        if self.steps.last() != Some(&(u.seq - 1)) {
+            self.steps.push(u.seq - 1);
+            if !u.tracks.is_empty() {
+                self.boxes.push((late(at), u.tracks.len() as u32));
+            }
+        }
+        for t in &u.tracks {
+            let large = t.face.is_some_and(|f| f.h >= usable);
+            if large || t.person_id.is_some() {
+                self.faced.entry(t.track_id).or_insert(*at);
+            }
+            if t.person_id.is_some() && self.named.insert(t.track_id) {
+                self.names.push(late(&self.faced[&t.track_id]));
+            }
+        }
+    }
+    pub fn events(&mut self, events: Vec<VisionEvent>) {
         for e in events {
             match e {
                 VisionEvent::Tracks(u) => {
@@ -192,7 +231,10 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
     let since = move |t: DateTime<Utc>| (t - start_at).num_microseconds().unwrap_or(0) as f64 / 1e6;
 
     let gallery = cctv_core::Gallery::default();
-    let cache_file = o.cache.as_ref().map(|c| c.join(format!("{name}.json")));
+    gallery.store(Arc::new(o.gallery.clone()));
+    // Smallest face the product takes, as a part of the height.
+    let usable = cfg.vision.min_face_px as f32 / clip.size[1] as f32;
+    let arrived = Arc::new(Mutex::new(HashMap::<u64, Instant>::new()));
     let notes = Arc::new(Mutex::new(Notes::default()));
     let mut input: Vec<std::ffi::OsString> = vec![];
     if let Some(n) = clip.repeat.filter(|n| *n > 1) {
@@ -204,19 +246,13 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
         &cfg,
         gallery.clone(),
     )));
-    if let Some(f) = cache_file.as_ref().filter(|f| f.exists())
-        && let Some(p) = lock(&stepper)?.pipeline.probe.as_mut()
-    {
-        let rows: Vec<(u64, Vec<[f32; 5]>)> = serde_json::from_slice(&std::fs::read(f)?)?;
-        let rect = |v: [f32; 5]| (Rect::new(v[0], v[1], v[2], v[3]), v[4]);
-        p.persons = rows
-            .into_iter()
-            .map(|(n, v)| (n, v.into_iter().map(rect).collect()))
-            .collect();
-    }
     let on_frame: replay::OnFrame = {
         let (notes, stepper, real) = (notes.clone(), stepper.clone(), o.real_time);
+        let arrived = arrived.clone();
         Box::new(move |frame, motion| {
+            if real && let Ok(mut a) = arrived.lock() {
+                a.insert(frame.seq, Instant::now());
+            }
             let (Ok(mut n), Ok(mut s)) = (notes.lock(), stepper.lock()) else {
                 return;
             };
@@ -284,10 +320,7 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
             while let Some(e) = rx.recv().await {
                 if let Ok(mut n) = notes.lock() {
                     if let VisionEvent::Tracks(u) = &e {
-                        n.steps.push(u.seq - 1);
-                        // How old the picture is when its boxes are out.
-                        let late = n.last_s - since(u.captured_at);
-                        n.spent.push([late as f32 * 1e3, 0.0, 0.0, 0.0]);
+                        n.live(u, usable, &arrived);
                     }
                     n.events(vec![e]);
                 }
@@ -319,59 +352,15 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
     let seconds = n.last_s;
     ensure!(seconds > 0.0, "no pictures came out of {}", clip.file);
     n.motion(seconds, false);
-    let mut finished: HashMap<u64, (bool, Vec<Face>)> = HashMap::new();
-    if let Some(p) = &mut s.pipeline.probe {
-        if let Some(f) = cache_file.filter(|f| !f.exists() && !o.real_time) {
-            std::fs::create_dir_all(f.parent().context("cache")?)?;
-            let mut rows: Vec<(u64, Vec<[f32; 5]>)> = p
-                .persons
-                .iter()
-                .map(|(n, v)| {
-                    (
-                        *n,
-                        v.iter().map(|(r, s)| [r.x, r.y, r.w, r.h, *s]).collect(),
-                    )
-                })
-                .collect();
-            rows.sort_by_key(|r| r.0);
-            std::fs::write(f, serde_json::to_vec(&rows)?)?;
-        }
-        for f in p.finished.drain(..) {
-            if o.keep {
-                keep_crops(&o.out.join("crops").join(&name), f.track_id, &f.faces.items)?;
-            }
-            let faces = f
-                .faces
-                .items
-                .iter()
-                .map(|x| Face {
-                    embedding: x.embedding.to_vec(),
-                    quality: x.quality,
-                })
-                .collect();
-            finished.insert(f.track_id, (f.real, faces));
+    if o.keep
+        && let Some(p) = &s.pipeline.probe
+    {
+        for f in &p.finished {
+            keep_crops(&o.out.join("crops").join(&name), f.track_id, &f.faces.items)?;
         }
     }
-    let mut ids: Vec<u64> = n.tracks.keys().chain(n.passages.keys()).copied().collect();
-    ids.sort_unstable();
-    ids.dedup();
-    let tracks = ids
-        .into_iter()
-        .map(|id| {
-            let seen = n.tracks.remove(&id).unwrap_or_default();
-            let passage = n.passages.get(&id);
-            let ends = |f: Option<&Seen>| f.map_or(0.0, |s| s.frame as f64 / f64::from(clip.fps));
-            Track {
-                id,
-                logged: passage.is_some(),
-                direction: passage.map_or(Direction::Unknown, |p| p.0),
-                start_s: passage.map_or(ends(seen.first()), |p| since(p.1)),
-                end_s: passage.map_or(ends(seen.last()), |p| since(p.2)),
-                faces: finished.remove(&id).map(|f| f.1).unwrap_or_default(),
-                seen,
-            }
-        })
-        .collect();
+    let mut faces = faces_of(&mut s);
+    let tracks = tracks(&mut n, &mut faces, clip);
     let stamps = check_stamps(&cfg, &segments, start_at)?;
     let recorded = segments
         .iter()
@@ -390,6 +379,8 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
         }
     };
     let load = Load {
+        boxes: std::mem::take(&mut n.boxes),
+        names: std::mem::take(&mut n.names),
         step_ms: two(0),
         persons_ms: two(1),
         faces_ms: two(2),
@@ -412,6 +403,48 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
         stamps,
         load,
     })
+}
+
+/// The faces of every track that ended.
+pub fn faces_of(s: &mut Stepper) -> HashMap<u64, Vec<Face>> {
+    let finished = s
+        .pipeline
+        .probe
+        .iter_mut()
+        .flat_map(|p| p.finished.drain(..));
+    finished
+        .map(|f| {
+            let face = |x: &cctv_vision::identity::Observation| Face {
+                embedding: x.embedding.to_vec(),
+                quality: x.quality,
+            };
+            (f.track_id, f.faces.items.iter().map(face).collect())
+        })
+        .collect()
+}
+
+pub fn tracks(n: &mut Notes, faces: &mut HashMap<u64, Vec<Face>>, clip: &Clip) -> Vec<Track> {
+    let start_at = start_time();
+    let since = |t: DateTime<Utc>| (t - start_at).num_microseconds().unwrap_or(0) as f64 / 1e6;
+    let mut ids: Vec<u64> = n.tracks.keys().chain(n.passages.keys()).copied().collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids.into_iter()
+        .map(|id| {
+            let seen = n.tracks.remove(&id).unwrap_or_default();
+            let passage = n.passages.get(&id);
+            let ends = |f: Option<&Seen>| f.map_or(0.0, |s| s.frame as f64 / f64::from(clip.fps));
+            Track {
+                id,
+                logged: passage.is_some(),
+                direction: passage.map_or(Direction::Unknown, |p| p.0),
+                start_s: passage.map_or(ends(seen.first()), |p| since(p.1)),
+                end_s: passage.map_or(ends(seen.last()), |p| since(p.2)),
+                faces: faces.remove(&id).unwrap_or_default(),
+                seen,
+            }
+        })
+        .collect()
 }
 
 fn lock<T>(m: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> {

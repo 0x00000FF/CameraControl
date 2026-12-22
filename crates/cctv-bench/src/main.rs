@@ -3,11 +3,14 @@
 //!
 //!   cctv-bench run   --manifest FILE --footage DIR --models DIR --out DIR
 //!                    [--only TEXT] [--part tune|held] [--jobs N] [--threads N]
-//!                    [--cache DIR] [--real-time] [--software] [--keep] [--again]
+//!                    [--real-time [--enrol DIR]] [--software] [--keep] [--again]
+//!   cctv-bench record ... --memory DIR [--every N]     what the models see, once
+//!   cctv-bench again  ... --memory DIR --whole DIR [--fps N]    rules only, in seconds
 //!   cctv-bench score --out DIR [--part tune|held] [--only TEXT] [--failures]
 //!   cctv-bench truth --manifest FILE --footage DIR [--only TEXT]
 mod identity;
 mod manifest;
+mod recall;
 mod report;
 mod run;
 mod score;
@@ -94,18 +97,61 @@ fn result_file(out: &Path, clip: &Clip) -> PathBuf {
         .join(format!("{}.json", clip.id.replace('/', "_")))
 }
 
-fn run_clips(a: &Args) -> Result<()> {
-    let clips = a.clips()?;
-    let o = Arc::new(run::Options {
+fn options(a: &Args) -> Result<run::Options> {
+    Ok(run::Options {
         footage: a.path("footage")?,
         models: a.path("models")?,
         out: a.path("out")?,
         real_time: a.flags.contains("real-time"),
         threads: a.number("threads", Vision::default().threads)?,
+        gallery: match a.values.get("enrol") {
+            Some(dir) => identity::gallery(&identity::samples(&read_outcomes(Path::new(dir))?)),
+            None => vec![],
+        },
+        fps: a
+            .values
+            .get("fps")
+            .map(|v| v.parse())
+            .transpose()
+            .context("--fps")?,
         software: a.flags.contains("software"),
         keep: a.flags.contains("keep"),
-        cache: a.values.get("cache").map(PathBuf::from),
+    })
+}
+
+/// Runs the rules again on what `record` kept.
+fn again(a: &Args) -> Result<()> {
+    let (o, memory, whole) = (options(a)?, a.path("memory")?, a.path("whole")?);
+    std::fs::create_dir_all(o.out.join("clips"))?;
+    let clips = a.clips()?;
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..a.number("jobs", 4).unwrap_or(4) {
+            s.spawn(|| {
+                while let Some(c) = clips.get(next.fetch_add(1, Relaxed)) {
+                    let done = || {
+                        let whole =
+                            serde_json::from_slice(&std::fs::read(result_file(&whole, c))?)?;
+                        let r = recall::replay(c, &memory, &o, whole)?;
+                        anyhow::Ok(std::fs::write(
+                            result_file(&o.out, c),
+                            serde_json::to_vec(&r)?,
+                        )?)
+                    };
+                    if let Err(e) = done() {
+                        eprintln!("{} skipped: {e:#}", c.id);
+                    }
+                }
+            });
+        }
     });
+    Ok(())
+}
+
+fn run_clips(a: &Args, memory: Option<PathBuf>) -> Result<()> {
+    let clips = a.clips()?;
+    let every = a.number("every", 2)? as u64;
+    let o = Arc::new(options(a)?);
     std::fs::create_dir_all(o.out.join("clips"))?;
     let jobs = a.number("jobs", 1)?.max(1);
     if o.real_time && jobs > 1 {
@@ -114,7 +160,9 @@ fn run_clips(a: &Args) -> Result<()> {
     let clips: Arc<Vec<Clip>> = Arc::new(
         clips
             .into_iter()
-            .filter(|c| a.flags.contains("again") || !result_file(&o.out, c).exists())
+            .filter(|c| {
+                memory.is_some() || a.flags.contains("again") || !result_file(&o.out, c).exists()
+            })
             .collect(),
     );
     println!("{} clips to run", clips.len());
@@ -123,7 +171,13 @@ fn run_clips(a: &Args) -> Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
     let workers: Vec<_> = (0..jobs)
         .map(|_| {
-            let (clips, next, failed, o) = (clips.clone(), next.clone(), failed.clone(), o.clone());
+            let (clips, next, failed, o, memory) = (
+                clips.clone(),
+                next.clone(),
+                failed.clone(),
+                o.clone(),
+                memory.clone(),
+            );
             // One engine each: a session serves one caller at a time.
             let engine = Arc::new(Engine::open(
                 &o.models,
@@ -134,6 +188,16 @@ fn run_clips(a: &Args) -> Result<()> {
             )?);
             Ok(runtime.spawn(async move {
                 while let Some(c) = clips.get(next.fetch_add(1, Relaxed)) {
+                    if let Some(dir) = &memory {
+                        match recall::record(c, engine.clone(), &o, dir, every).await {
+                            Ok(n) => println!("{} {n} pictures", c.id),
+                            Err(e) => {
+                                failed.fetch_add(1, Relaxed);
+                                eprintln!("{} FAILED: {e:#}", c.id);
+                            }
+                        }
+                        continue;
+                    }
                     let done = async {
                         let r = run::clip(c, engine.clone(), &o).await?;
                         std::fs::write(result_file(&o.out, c), serde_json::to_vec(&r)?)?;
@@ -171,25 +235,42 @@ fn run_clips(a: &Args) -> Result<()> {
 }
 
 fn outcomes(a: &Args) -> Result<Vec<run::Outcome>> {
-    let dir = a.path("out")?.join("clips");
+    let mut all = read_outcomes(&a.path("out")?)?;
+    if let Some(f) = a.values.get("manifest") {
+        // Doors and tags may have been corrected since the run.
+        let clips = Manifest::load(Path::new(f))?.clip;
+        let mut now: HashMap<String, Clip> = clips.into_iter().map(|c| (c.id.clone(), c)).collect();
+        for o in &mut all {
+            if let Some(c) = now.remove(&o.clip.id) {
+                o.clip = c;
+            }
+        }
+    }
+    let mut wanted = vec![];
+    for o in all {
+        if a.wants(&o.clip)? {
+            wanted.push(o);
+        }
+    }
+    Ok(wanted)
+}
+
+fn read_outcomes(out: &Path) -> Result<Vec<run::Outcome>> {
+    let dir = out.join("clips");
     let mut files: Vec<_> = std::fs::read_dir(&dir)
         .with_context(|| format!("reading {}", dir.display()))?
         .flatten()
         .map(|e| e.path())
+        .filter(|f| f.extension().is_some_and(|e| e == "json"))
         .collect();
     files.sort();
-    let mut all = vec![];
-    for f in files
+    files
         .iter()
-        .filter(|f| f.extension().is_some_and(|e| e == "json"))
-    {
-        let o: run::Outcome = serde_json::from_slice(&std::fs::read(f)?)
-            .with_context(|| format!("reading {}", f.display()))?;
-        if a.wants(&o.clip)? {
-            all.push(o);
-        }
-    }
-    Ok(all)
+        .map(|f| {
+            serde_json::from_slice(&std::fs::read(f)?)
+                .with_context(|| format!("reading {}", f.display()))
+        })
+        .collect()
 }
 
 fn main() -> Result<()> {
@@ -203,7 +284,9 @@ fn main() -> Result<()> {
     let command = args.next().unwrap_or_default();
     let a = Args::parse(args)?;
     match command.as_str() {
-        "run" => run_clips(&a),
+        "run" => run_clips(&a, None),
+        "record" => run_clips(&a, Some(a.path("memory")?)),
+        "again" => again(&a),
         "score" => report::print(&outcomes(&a)?, a.flags.contains("failures")),
         "truth" => {
             for c in a.clips()? {
