@@ -295,6 +295,17 @@ mod tests {
     }
 
     #[test]
+    fn phone_photos_are_turned_upright() {
+        let mut jpeg = Bgr::new(32, 16).encode_jpeg(90).unwrap();
+        let mut exif = b"\xff\xe1\x00\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01".to_vec();
+        // Orientation = 6: rotate a quarter turn clockwise.
+        exif.extend(b"\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0");
+        jpeg.splice(2..2, exif);
+        let img = Bgr::decode(&jpeg).unwrap();
+        assert_eq!((img.w, img.h), (16, 32));
+    }
+
+    #[test]
     fn garbage_upload_is_an_error() {
         assert!(Bgr::decode(b"not an image").is_err());
     }
