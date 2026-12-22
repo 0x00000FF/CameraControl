@@ -238,6 +238,8 @@ struct Segment {
 
 impl Segment {
     fn create(f: &Fragment, set: &Settings) -> Result<Self> {
+        // Gone if the disk was unmounted; do not fill the one below it.
+        ensure!(set.root.is_dir(), "{} is gone", set.root.display());
         let local = f.captured_at.with_timezone(&set.tz);
         let dir = set.root.join(local.format("%Y/%m/%d").to_string());
         fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
@@ -584,6 +586,20 @@ mod tests {
         assert_eq!(got.iter().flat_map(|s| frames(&s.path)).collect::<Vec<_>>(), (0..350).collect::<Vec<_>>());
         assert!(got.windows(2).all(|w| w[0].ended_at == w[1].started_at));
         assert!(got.iter().all(|s| (s.ended_at - s.started_at).num_seconds() <= 10));
+    }
+
+    #[test]
+    fn unmounted_disk_is_not_written_below() {
+        let mut r = Rig::new("unmounted", true);
+        fs::remove_dir_all(&r.dir).unwrap();
+        r.feed(20, false, 0);
+        assert!(!r.dir.exists());
+        assert_eq!(r.rec.shared.dropped.load(Relaxed), 20);
+        // Back again: recording resumes with the next try.
+        fs::create_dir_all(&r.dir).unwrap();
+        r.rec.retry_at = None;
+        r.feed(10, false, 0);
+        assert!(r.rec.segment.is_some());
     }
 
     #[test]
