@@ -1,6 +1,6 @@
 # HTTP API
 
-Served by Rust, reached by browsers through the Next.js server on one origin. JSON, prefix `/api`. Times are RFC 3339 UTC with milliseconds. Auth is the `cctv_session` HttpOnly SameSite=Strict cookie. Everything but `GET /api/session`, `setup` and the sign-in calls needs it. Mutations and WebSockets check `Origin` against `server.public_url` and `allowed_origins`. Errors: `{"error":{"code":"snake_case","message":"한국어 문장"}}`, 401 when signed out, 429 with `Retry-After` when throttled.
+Served by Rust, reached by browsers through HAProxy, on one origin with the Next.js pages. JSON, prefix `/api`. Times are RFC 3339 UTC with milliseconds. Auth is the `cctv_session` HttpOnly SameSite=Strict cookie. Everything but `GET /api/session`, `setup` and the sign-in calls needs it. Mutations and WebSockets check `Origin` against `server.public_url` and `allowed_origins`. Errors: `{"error":{"code":"snake_case","message":"한국어 문장"}}`, 401 when signed out, 429 with `Retry-After` when throttled.
 
 ## Session
 - `GET /api/session` → `{authenticated, setup_required, username|null, timezone, camera_name}`
