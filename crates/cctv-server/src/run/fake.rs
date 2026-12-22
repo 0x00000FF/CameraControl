@@ -427,6 +427,8 @@ impl Recorder {
     async fn write(&self, o: Open) -> Result<()> {
         let local = o.started.with_timezone(&self.cfg.camera.timezone);
         let dir = self.dir.join(local.format("%Y/%m/%d").to_string());
+        // The store makes this one; without it the disk is gone.
+        ensure!(self.dir.is_dir(), "{} is missing", self.dir.display());
         tokio::fs::create_dir_all(&dir).await?;
         let path = dir.join(local.format("%Y-%m-%dT%H-%M-%S%.3f%z.mp4").to_string());
         let (raw, part) = (path.with_extension("raw.part"), path.with_extension("mp4.part"));

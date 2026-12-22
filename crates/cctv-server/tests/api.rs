@@ -1,0 +1,360 @@
+mod common;
+
+use cctv_core::{NormRect, SegmentClosed, TrackBox, TrackUpdate};
+use cctv_store::{MotionSpan, OutageKind, Span};
+use chrono::{DateTime, Duration, Utc};
+use common::*;
+use futures_util::StreamExt;
+use reqwest::Method;
+use serde_json::{Value, json};
+use tokio_tungstenite::tungstenite::Message;
+
+fn ids(v: &Value) -> Vec<i64> {
+    v["items"].as_array().unwrap().iter().map(|p| p["id"].as_i64().unwrap()).collect()
+}
+
+fn ago(minutes: i64) -> DateTime<Utc> {
+    chrono::SubsecRound::trunc_subsecs(Utc::now(), 3) - Duration::minutes(minutes)
+}
+
+#[tokio::test]
+async fn passages_people_and_labels() {
+    let (r, c) = rig().await;
+    let a = r.pass(ago(50), Some(embedding(0))).await;
+    let b = r.pass(ago(40), Some(embedding(1))).await;
+    let n = r.pass(ago(30), None).await;
+    let a2 = r.pass(ago(20), Some(embedding(0))).await;
+    let (_, all) = c.get("/api/passages").await;
+    assert_eq!(ids(&all), [a2.id, n.id, b.id, a.id]);
+    let p = &all["items"][0];
+    assert_eq!((&p["person"]["name"], &p["person"]["temp_no"]), (&Value::Null, &json!(1)));
+    assert_eq!(p["person"]["id"], all["items"][3]["person"]["id"], "the same stranger again");
+    assert_eq!((&all["items"][1]["person"], &all["items"][1]["face_url"]), (&Value::Null, &Value::Null));
+    let stranger = p["person"]["id"].as_i64().unwrap();
+    let second = b.person.unwrap().id;
+
+    // Pages.
+    let (_, one) = c.get("/api/passages?limit=3").await;
+    let (_, two) = c.get(&format!("/api/passages?limit=3&cursor={}", one["next_cursor"].as_str().unwrap())).await;
+    assert_eq!((ids(&two), &two["next_cursor"]), (vec![a.id], &Value::Null));
+
+    // Registration needs consent.
+    let path = format!("/api/people/{stranger}/register");
+    assert_eq!(code(&c.post(&path, json!({"name": "김철수", "note": ""})).await.1), "consent_required");
+    let (s, p) = c.post(&path, json!({"name": "김철수", "note": "", "consent": true})).await;
+    assert_eq!((s, &p["registered"], &p["temp_no"], &p["expires_at"]), (200, &json!(true), &Value::Null, &Value::Null));
+
+    let (_, l) = c.post("/api/labels", json!({"name": "직원", "color": "teal"})).await;
+    let label = l["id"].as_i64().unwrap();
+    assert_eq!(code(&c.post("/api/labels", json!({"name": "직원", "color": "teal"})).await.1), "label_exists");
+    assert_eq!(code(&c.post("/api/labels", json!({"name": "x", "color": "beige"})).await.1), "invalid_color");
+    c.put(&format!("/api/people/{stranger}/labels"), json!({"label_ids": [label]})).await;
+    assert_eq!(c.get("/api/labels").await.1[0]["people_count"], 1);
+
+    let find = async |q: &str| ids(&c.get(&format!("/api/passages?{q}")).await.1);
+    assert_eq!(find("kind=registered").await, [a2.id, a.id]);
+    assert_eq!(find("kind=unregistered").await, [b.id]);
+    assert_eq!(find("kind=noface").await, [n.id]);
+    assert_eq!(find(&format!("label_id={label}")).await, [a2.id, a.id]);
+    assert_eq!(find(&format!("person_id={stranger}&person_id={second}")).await, [a2.id, b.id, a.id]);
+    assert_eq!(find(&format!("person_id={second}&label_id={label}")).await, Vec::<i64>::new());
+    assert_eq!(find("q=%EC%A7%81%EC%9B%90").await, [a2.id, a.id]);
+    assert_eq!(find("q=%232").await, [b.id], "by number");
+    assert_eq!(find(&format!("from={}&to={}", time(ago(45)), time(ago(25)))).await, [n.id, b.id]);
+    assert_eq!(find("direction=out").await, Vec::<i64>::new());
+    for bad in ["kind=x", "person_id=x", "from=yesterday", "cursor=x"] {
+        assert_eq!(code(&c.get(&format!("/api/passages?{bad}")).await.1), "invalid_request", "{bad}");
+    }
+
+    // Correction.
+    let path = format!("/api/passages/{}", n.id);
+    let (_, v) = c.patch(&path, json!({"person_id": stranger, "direction": "out", "note": "=1+1"})).await;
+    assert_eq!((&v["person"]["name"], &v["direction"]), (&json!("김철수"), &json!("out")));
+    assert_eq!(code(&c.patch(&path, json!({"learn": true})).await.1), "no_face");
+    assert_eq!(c.patch(&path, json!({"person_id": null})).await.1["person"], Value::Null);
+    assert_eq!(code(&c.patch(&path, json!({"person_id": 999})).await.1), "unknown_person");
+
+    // Export.
+    let csv = c.fetch("/api/passages.csv?lang=en").await;
+    assert_eq!(csv.header("content-type"), "text/csv; charset=utf-8");
+    let text = String::from_utf8(csv.body).unwrap();
+    assert!(text.starts_with("\u{feff}\"No.\",\"Start ("), "{text}");
+    assert_eq!(text.lines().count(), 5);
+    assert!(text.contains("\"'=1+1\"") && text.contains("Unregistered #2") && text.contains("\"김철수\""), "{text}");
+    let ja = String::from_utf8(c.fetch("/api/passages.csv?lang=ja").await.body).unwrap();
+    assert!(ja.contains("未登録 #2"));
+
+    // Deletion leaves the passages and nothing of the person.
+    let image = c.fetch(&format!("/api/passages/{}/face.jpg", a.id)).await;
+    assert_eq!((image.status, image.header("content-type")), (200, "image/jpeg"));
+    assert_eq!(c.delete(&format!("/api/people/{stranger}")).await.0, 204);
+    let (_, v) = c.get(&format!("/api/passages/{}", a.id)).await;
+    assert_eq!((&v["person"], &v["face_url"]), (&Value::Null, &Value::Null));
+    assert_eq!(c.get(&format!("/api/passages/{}/face.jpg", a.id)).await.0, 404);
+    let faces = std::fs::read_dir(r.dir("a").join("snapshots/faces")).unwrap().count();
+    assert_eq!(faces, 1, "only the other visitor's sample");
+    let (_, log) = c.get("/api/audit").await;
+    let log = log.to_string();
+    assert!(log.contains("person_register") && log.contains("passage_export") && !log.contains("김철수"));
+    let names = log.matches("\"username\":\"admin\"").count();
+    assert!(names > 5);
+
+    // The other expires after a day.
+    r.app.store.maintain(Utc::now() + Duration::hours(25)).await.unwrap();
+    // So has the session.
+    let c = r.sign_in().await;
+    assert_eq!(c.get("/api/people").await.1, json!([]));
+    assert_eq!(c.get(&format!("/api/passages/{}", b.id)).await.1["face_url"], Value::Null);
+}
+
+#[tokio::test]
+async fn enrolment_and_search() {
+    let (r, c) = rig().await;
+    assert_eq!(code(&c.upload("/api/faces/search", picture(200, 200, RED)).await.1), "vision_unavailable");
+    r.film().await;
+    r.until("the models are loaded", async || r.app.supervisor.engine().is_some()).await;
+    let (_, p) = c.post("/api/people", json!({"name": "A", "note": "", "consent": true})).await;
+    let id = p["id"].as_i64().unwrap();
+    let path = format!("/api/people/{id}/faces");
+    let e = |v: (u16, Value)| code(&v.1).to_owned();
+    assert_eq!(e(c.upload(&path, picture(40, 40, RED)).await), "no_face");
+    assert_eq!(e(c.upload(&path, picture(400, 100, RED)).await), "multiple_faces");
+    assert_eq!(e(c.upload(&path, picture(200, 200, [5, 5, 5])).await), "low_quality");
+    assert_eq!(e(c.upload(&path, b"not a picture".to_vec()).await), "invalid_image");
+    let (s, v) = c.upload(&path, vec![0; 21 << 20]).await;
+    assert_eq!((s, code(&v)), (413, "too_large"));
+    let (s, f) = c.upload(&path, picture(200, 200, RED)).await;
+    assert_eq!(s, 200, "{f}");
+    let image = c.fetch(f["url"].as_str().unwrap()).await;
+    assert_eq!(image.status, 200);
+    let (_, found) = c.upload("/api/faces/search", picture(200, 200, RED)).await;
+    assert_eq!((&found[0]["person"]["id"], &found[0]["similarity"]), (&json!(id), &json!(1.0)));
+    assert_eq!(c.upload("/api/faces/search", picture(200, 200, [60, 90, 220])).await.1, json!([]));
+    assert_eq!(c.delete(&format!("{path}/{}", f["id"])).await.0, 204);
+    assert_eq!(c.fetch(f["url"].as_str().unwrap()).await.status, 404);
+}
+
+fn footage(r: &Rig, at: DateTime<Utc>, seconds: i64) -> SegmentClosed {
+    let dir = r.dir("a").join("recordings/2026/12/22");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("{}.mp4", at.format("%Y-%m-%dT%H-%M-%S%.3f%z")));
+    std::fs::write(&path, (0..100_000).map(|i| i as u8).collect::<Vec<_>>()).unwrap();
+    SegmentClosed { path, started_at: at, ended_at: at + Duration::seconds(seconds), bytes: 100_000, had_motion: true }
+}
+
+#[tokio::test]
+async fn recordings() {
+    let (r, c) = rig().await;
+    let t = ago(60);
+    r.app.store.index_segment(&footage(&r, t, 60)).await.unwrap();
+    let range = format!("from={}&to={}", time(ago(90)), time(ago(0)));
+    let (_, v) = c.get(&format!("/api/recordings?{range}")).await;
+    let id = v[0]["id"].as_i64().unwrap();
+    let url = format!("/api/recordings/{id}.mp4");
+    let get = async |range: &str| c.send(c.request(Method::GET, &url).header("range", range)).await;
+    let a = get("bytes=10-19").await;
+    assert_eq!((a.status, a.body), (206, (10..20).collect::<Vec<u8>>()));
+    let a = get("bytes=-5").await;
+    assert_eq!((a.status, a.header("content-range")), (206, "bytes 99995-99999/100000"));
+    assert_eq!(get("bytes=100000-").await.status, 416);
+    let a = c.fetch(&format!("{url}?download=1")).await;
+    assert_eq!((a.status, a.body.len(), a.header("content-type")), (200, 100_000, "video/mp4"));
+    assert!(a.header("content-disposition").starts_with("attachment; filename=\"cctv-"));
+    let (_, v) = c.get(&format!("/api/recordings/at?t={}", time(t + Duration::milliseconds(12_500)))).await;
+    assert_eq!(v, json!({"id": id, "offset_s": 12.5}));
+    assert_eq!(c.get(&format!("/api/recordings/at?t={}", time(ago(5)))).await.0, 404);
+    for p in ["..%2f..%2fface.key", "%2e%2e%2fface.key.mp4", "1%00.mp4", "0.mp4", "-1.mp4", "x.mp4"] {
+        assert_eq!(c.fetch(&format!("/api/recordings/{p}")).await.status, 404, "{p}");
+    }
+    let long = format!("from={}&to={}", time(ago(60 * 48)), time(ago(0)));
+    assert_eq!(code(&c.get(&format!("/api/recordings?{long}")).await.1), "invalid_range");
+    let (_, log) = c.get("/api/audit").await;
+    assert!(log.to_string().contains("recording_export"));
+}
+
+#[tokio::test]
+async fn timeline() {
+    let (r, c) = rig().await;
+    let s = &r.app.store;
+    let t = ago(600);
+    let at = |m: i64| t + Duration::minutes(m);
+    for m in [0, 1, 5] {
+        s.index_segment(&footage(&r, at(m), 60)).await.unwrap();
+    }
+    s.put_motion(&MotionSpan { started_at: at(1), ended_at: at(2), peak: 0.25 }).await.unwrap();
+    s.put_outage(OutageKind::Camera, &Span { started_at: at(3), ended_at: at(4) }).await.unwrap();
+    s.put_preview(at(1), b"jpeg".to_vec()).await.unwrap();
+    let p = r.pass(at(1), Some(embedding(0))).await;
+    r.pass(at(1), Some(embedding(1))).await;
+    let range = format!("from={}&to={}", time(t), time(at(10)));
+    let (_, v) = c.get(&format!("/api/timeline?{range}&person_id={}", p.person.unwrap().id)).await;
+    assert_eq!(v["mode"], "motion");
+    assert_eq!(v["recordings"].as_array().unwrap().len(), 3);
+    assert_eq!(v["offline"], json!([{"started_at": time(at(3)), "ended_at": time(at(4))}]));
+    assert_eq!(v["motion"][0]["peak"], 0.25);
+    assert_eq!(v["passages"].as_array().unwrap().len(), 1);
+    assert_eq!((&v["passages"][0]["name"], &v["passages"][0]["temp_no"]), (&Value::Null, &json!(1)));
+    let thumb = async |m: i64| c.fetch(&format!("/api/timeline/thumb.jpg?t={}", time(at(m)))).await.status;
+    assert_eq!((thumb(1).await, thumb(4).await), (200, 404));
+    let zipped = c.send(c.request(Method::GET, &format!("/api/timeline?{range}")).header("accept-encoding", "gzip")).await;
+    assert_eq!(zipped.header("content-encoding"), "gzip");
+    let long = format!("from={}&to={}", time(ago(60 * 24 * 40)), time(ago(0)));
+    assert_eq!(c.get(&format!("/api/timeline?{long}")).await.0, 400);
+}
+
+fn boxes(run_at: DateTime<Utc>, track_id: u64, person_id: Option<i64>) -> TrackUpdate {
+    let body = Some(NormRect { x: 0.1, y: 0.2, w: 0.3, h: 0.4 });
+    TrackUpdate { seq: 1, captured_at: run_at, tracks: vec![TrackBox { track_id, body, face: None, person_id, similarity: Some(0.5) }] }
+}
+
+#[tokio::test]
+async fn boxes_for_playback_show_who_it_is_now() {
+    let (r, c) = rig().await;
+    let t = ago(5);
+    let get = async || {
+        let (_, v) = c.get(&format!("/api/tracks?from={}&to={}", time(t), time(t + Duration::minutes(1)))).await;
+        v["tracks"].clone()
+    };
+    let run = next_run();
+    let known = r.pass(ago(50), Some(embedding(0))).await.person.unwrap().id;
+    // Still in the picture, half of it stored, half not.
+    r.app.tracks.add(run, &boxes(t, 1, None));
+    r.app.tracks.flush(&r.app.store).await;
+    r.app.tracks.add(run, &boxes(t + Duration::seconds(1), 1, Some(known)));
+    let v = get().await;
+    assert_eq!(v.as_array().unwrap().len(), 1);
+    assert_eq!(v[0]["points"].as_array().unwrap().iter().map(|p| p["t"].as_i64().unwrap()).collect::<Vec<_>>(), [0, 1000]);
+    assert_eq!(v[0]["points"][0]["body"], json!({"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4}));
+    assert_eq!((&v[0]["passage_id"], &v[0]["person"]["temp_no"]), (&Value::Null, &json!(1)));
+    // The passage knows better than the guess: it was somebody else.
+    let p = r.pass_track(t, Some(embedding(1)), run, 1).await;
+    r.app.tracks.passage_stored(run, 1);
+    let v = get().await;
+    assert_eq!((&v[0]["passage_id"], &v[0]["person"]["temp_no"]), (&json!(p.id), &json!(2)));
+    r.app.tracks.flush(&r.app.store).await;
+    assert_eq!(get().await[0]["points"].as_array().unwrap().len(), 2);
+    // Corrected, registered, merged, deleted.
+    c.patch(&format!("/api/passages/{}", p.id), json!({"person_id": known})).await;
+    assert_eq!(get().await[0]["person"]["id"], known);
+    c.post(&format!("/api/people/{known}/register"), json!({"name": "이영희", "note": "", "consent": true})).await;
+    assert_eq!(get().await[0]["person"]["name"], "이영희");
+    let (_, other) = c.post("/api/people", json!({"name": "박민수", "note": "", "consent": true})).await;
+    assert_eq!(c.post(&format!("/api/people/{known}/merge"), json!({"into_id": other["id"]})).await.0, 200);
+    assert_eq!(get().await[0]["person"]["name"], "박민수");
+    assert_eq!(c.delete(&format!("/api/people/{}", other["id"])).await.0, 204);
+    let v = get().await;
+    assert_eq!((&v[0]["person"], v[0]["points"].as_array().unwrap().len()), (&Value::Null, 2));
+    assert_eq!(c.get(&format!("/api/tracks?from={}&to={}", time(ago(30)), time(ago(0)))).await.0, 400);
+}
+
+/// Everything at work on the fake camera.
+#[tokio::test]
+async fn live_and_recorded() {
+    let (r, c) = rig().await;
+    let mut events = c.socket("/api/events", ORIGIN).await.unwrap();
+    r.film().await;
+    let filming = Utc::now();
+    let mut ws = c.socket("/api/live", ORIGIN).await.unwrap();
+    let hello: Value = serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+    assert!(hello["codec"].as_str().unwrap().starts_with("avc1."), "{hello}");
+    let init = ws.next().await.unwrap().unwrap().into_data();
+    assert_eq!(&init[4..8], b"ftyp");
+    for _ in 0..20 {
+        let m = ws.next().await.unwrap().unwrap();
+        if m.is_binary() {
+            assert_eq!(&m.into_data()[4..8], b"moof");
+        }
+    }
+    let viewer = tokio::spawn(async move {
+        loop {
+            match ws.next().await {
+                Some(Ok(Message::Close(f))) => return u16::from(f.unwrap().code),
+                Some(Ok(_)) => {}
+                e => panic!("{e:?}"),
+            }
+        }
+    });
+    let a = c.fetch("/api/live/snapshot.jpg").await;
+    assert_eq!((a.status, a.header("content-type")), (200, "image/jpeg"));
+
+    // Somebody walks by within twenty seconds.
+    let passage = tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        let mut kinds = std::collections::HashSet::new();
+        loop {
+            let Some(Ok(m)) = events.next().await else { panic!("events ended") };
+            let Ok(v) = serde_json::from_str::<Value>(m.to_text().unwrap_or("")) else { continue };
+            kinds.insert(v["type"].as_str().unwrap().to_owned());
+            if v["type"] == "tracks" && !v["tracks"][0].is_null() {
+                assert!(v["tracks"][0]["body"]["x"].is_number() && v["tracks"][0].get("label").is_some());
+            }
+            // One that began long enough after the camera did.
+            let began = v["passage"]["started_at"].as_str().and_then(|t| t.parse::<DateTime<Utc>>().ok());
+            if began.is_some_and(|t| t > filming + Duration::seconds(7)) {
+                assert_eq!(kinds.len(), 4, "{kinds:?}");
+                return v["passage"].clone();
+            }
+        }
+    });
+    let passage = passage.await.unwrap();
+    let started: DateTime<Utc> = passage["started_at"].as_str().unwrap().parse().unwrap();
+    // Changing the video restarts it and tells viewers so.
+    let (s, v) = c.configure("", |s| s["video"]["bitrate_kbps"] = 2000.into()).await;
+    assert_eq!((s, &v["restarted"]), (200, &json!(["capture"])), "{v}");
+    let closed = viewer.await.unwrap();
+    assert_eq!(closed, 1012);
+    // That finished the recording, which begins before the motion did.
+    let at = format!("/api/recordings/at?t={}", time(started));
+    r.until("the recording is indexed", async || c.get(&at).await.0 == 200).await;
+    let (_, v) = c.get(&at).await;
+    assert!(v["offset_s"].as_f64().unwrap() > 3.0, "no pre-roll: {v}");
+    let preview = format!("/api/timeline/thumb.jpg?t={}", time(started));
+    assert_eq!(c.fetch(&preview).await.status, 200);
+    let (_, v) = c.get(&format!("/api/tracks?from={}&to={}", time(started), time(started + Duration::seconds(8)))).await;
+    assert_eq!(v["tracks"][0]["passage_id"], passage["id"]);
+    let (_, v) = c.get("/api/status").await;
+    assert_eq!((&v["missing"], &v["vision"]["ok"], &v["today"]["unregistered"].is_number()), (&json!([]), &json!(true), &true));
+
+    let began = std::time::Instant::now();
+    let r = r.restart().await;
+    assert!(began.elapsed().as_secs() < 10);
+    let leftovers = walk(&r.dir("a")).into_iter().filter(|p| p.to_string_lossy().ends_with(".part")).count();
+    assert_eq!(leftovers, 0);
+}
+
+fn walk(d: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = vec![];
+    for e in std::fs::read_dir(d).unwrap().flatten() {
+        if e.path().is_dir() { out.extend(walk(&e.path())) } else { out.push(e.path()) }
+    }
+    out
+}
+
+#[tokio::test]
+async fn a_database_outage_stops_the_api_but_not_the_recording() {
+    let (tmp, mut boot) = boot().await;
+    let (mut proxy, through) = db::Proxy::start(&boot.database.url).await;
+    boot.database.url = through;
+    let r = Rig::start(tmp, boot).await;
+    r.set_up().await;
+    let c = r.sign_in().await;
+    r.film().await;
+    proxy.down().await;
+    let (s, v) = c.get("/api/passages").await;
+    assert_eq!((s, code(&v)), (503, "database_unavailable"));
+    let began = Utc::now();
+    r.app.passages.send((next_run(), std::sync::Arc::new(passage(began, Some(embedding(9)), 1)))).unwrap();
+    let recorded = async || walk(&r.dir("a").join("recordings")).iter().any(|p| {
+        p.to_string_lossy().ends_with(".mp4") && p.metadata().unwrap().modified().unwrap() > began.into()
+    });
+    r.until("a recording is finished meanwhile", recorded).await;
+    assert!(r.app.hub.stats.borrow().online);
+    proxy.up().await;
+    let q = format!("/api/passages?from={}", time(began - Duration::seconds(1)));
+    r.until("the passage is logged after all", async || {
+        let (s, v) = c.get(&q).await;
+        s == 200 && v["items"].as_array().unwrap().iter().any(|p| p["started_at"] == json!(time(began)))
+    })
+    .await;
+    let q = format!("/api/recordings?from={}&to={}", time(began - Duration::minutes(5)), time(Utc::now() + Duration::minutes(1)));
+    r.until("the recording is indexed after all", async || c.get(&q).await.1.as_array().is_some_and(|a| !a.is_empty())).await;
+}
