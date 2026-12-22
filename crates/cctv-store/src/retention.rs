@@ -28,10 +28,20 @@ impl Store {
         .bind(now - self.0.limits.load().unknown_ttl)
         .fetch_all(&mut *p.tx)
         .await?;
-        if ids.is_empty() {
+        erase_biometrics(&mut p.tx, &ids).await?;
+        let unnamed: Vec<FileRef> = query_as(
+            "UPDATE passages p SET face_path = NULL, face_nonce = NULL, face_embedding = NULL
+             FROM (SELECT id, face_path FROM passages
+                   WHERE person_id IS NULL AND face_path IS NOT NULL AND ended_at <= $1 FOR UPDATE) old
+             WHERE p.id = old.id RETURNING p.location_id, old.face_path",
+        )
+        .bind(now - self.0.limits.load().unknown_ttl)
+        .fetch_all(&mut *p.tx)
+        .await?;
+        if ids.is_empty() && unnamed.is_empty() {
             return Ok(0);
         }
-        erase_biometrics(&mut p.tx, &ids).await?;
+        trash(&mut p.tx, &unnamed).await?;
         p.commit().await?;
         // Remove the dead rows now; tables this small may never reach the
         // threshold of autovacuum.

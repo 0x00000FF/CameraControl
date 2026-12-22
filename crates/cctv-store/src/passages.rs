@@ -5,7 +5,7 @@ use crate::{
     labels::labels_of,
     locations::Location,
     ms,
-    people::{erase_biometrics, new_crop_path},
+    people::{Identity, erase_biometrics, new_crop_path},
     trash, untrash,
 };
 use cctv_core::{Direction, FaceSample, Passage};
@@ -124,8 +124,9 @@ pub(crate) fn push_who(q: &mut QueryBuilder<Postgres>, person_ids: &[i64], label
 }
 
 impl Store {
-    /// Logs a passage. An unmatched face joins the unregistered visitor it
-    /// resembles, or becomes a new one. `run` tells apart equal track ids of
+    /// Logs a passage. A face vision did not match joins the person it
+    /// resembles, or becomes a new unregistered visitor; if it resembles
+    /// several registered people alike, the passage names nobody. `run` tells apart equal track ids of
     /// different runs of vision; the same passage is stored only once.
     pub async fn insert_passage(&self, run: i64, p: Arc<Passage>) -> Result<PassageRow> {
         let at = self.active().await?;
@@ -204,14 +205,17 @@ impl Store {
             }
             None => None,
         };
+        let by_vision = person.is_some();
         let mut similarity = person.and(p.similarity);
         if let (None, Some(f)) = (person, &p.face) {
-            person = Some(match self.0.match_unregistered(&f.embedding) {
-                Some((id, s)) => {
+            person = match self.0.identify(&f.embedding) {
+                Identity::Person { id, registered, similarity: s } => {
                     similarity = Some(s);
-                    (id, false)
+                    Some((id, registered))
                 }
-                None => {
+                // Left for an operator to correct.
+                Identity::Ambiguous => None,
+                Identity::Stranger => {
                     let id = query_scalar(
                         "WITH n AS (SELECT nextval('unregistered_no') AS n)
                          INSERT INTO people(name, registered, created_at) SELECT '미등록 #' || n, false, $1 FROM n RETURNING id",
@@ -219,9 +223,9 @@ impl Store {
                     .bind(started)
                     .fetch_one(&mut *c)
                     .await?;
-                    (id, false)
+                    Some((id, false))
                 }
-            });
+            };
         }
 
         let id: i64 =
@@ -260,7 +264,10 @@ impl Store {
                 .bind(ended)
                 .execute(&mut *c)
                 .await?;
-            if let (Some(f), Some((_, crop))) = (&p.face, face) {
+            // A registered person learns only from what vision was sure of.
+            if let (Some(f), Some((_, crop))) = (&p.face, face)
+                && (by_vision || !registered)
+            {
                 self.learn_from_passage(c, person_id, registered, id, f, (at, crop)).await?;
             }
         }
@@ -284,7 +291,7 @@ impl Store {
         match f.kind {
             Some(PassageKind::Registered) => drop(q.push(" AND pe.registered")),
             Some(PassageKind::Unregistered) => drop(q.push(" AND NOT pe.registered")),
-            Some(PassageKind::NoFace) => drop(q.push(" AND p.person_id IS NULL")),
+            Some(PassageKind::NoFace) => drop(q.push(" AND p.person_id IS NULL AND p.face_quality IS NULL")),
             None => {}
         }
         if let Some(s) = f.q.as_deref().filter(|s| !s.is_empty()) {
@@ -312,7 +319,9 @@ impl Store {
         load(&mut c, q).await?.pop().ok_or(Error::NotFound)
     }
 
-    pub async fn update_passage(&self, id: i64, patch: PassagePatch) -> Result<PassageRow> {
+    /// Also returns unregistered visitors found to be the same person as the
+    /// one who learned the face.
+    pub async fn update_passage(&self, id: i64, patch: PassagePatch) -> Result<(PassageRow, Vec<i64>)> {
         // Needed only for `learn`, but files are announced outside the change.
         let crop = if patch.learn {
             let (at, crop) = (self.active().await?, new_crop_path()?);
@@ -357,7 +366,7 @@ impl Store {
                 .await?;
             forget_passage(c, id, old).await?;
             if new.is_none() {
-                // Without a person nothing would ever erase this face.
+                // Nobody it could belong to, so no reason to keep it.
                 query(
                     "UPDATE passages SET face_path = NULL, face_nonce = NULL, face_embedding = NULL, face_quality = NULL
                      WHERE id = $1",
@@ -368,15 +377,16 @@ impl Store {
                 trash(c, location.zip(face_path).as_slice()).await?;
             }
         }
-        if let Some(crop) = crop {
-            self.learn_confirmed(c, id, crop).await?;
-        }
+        let absorbed = match crop {
+            Some(crop) => self.learn_confirmed(c, id, crop).await?,
+            None => vec![],
+        };
         pt.commit().await?;
-        self.passage(id).await
+        Ok((self.passage(id).await?, absorbed))
     }
 
     /// Adds the passage's face to its registered person's samples.
-    async fn learn_confirmed(&self, c: &mut PgConnection, id: i64, (at, crop): (Arc<Location>, String)) -> Result<()> {
+    async fn learn_confirmed(&self, c: &mut PgConnection, id: i64, (at, crop): (Arc<Location>, String)) -> Result<Vec<i64>> {
         type Row = (Option<i64>, Option<bool>, Option<i64>, Option<String>, Option<Vec<u8>>, Option<Vec<u8>>, Option<f32>);
         let (person, registered, location, path, nonce, sealed, quality): Row = query_as(
             "SELECT p.person_id, pe.registered, p.location_id, p.face_path, p.face_nonce, p.face_embedding, p.face_quality
@@ -397,7 +407,7 @@ impl Store {
             .execute(&mut *c)
             .await?;
         if had.rows_affected() > 0 {
-            return Ok(());
+            return self.0.absorb_visitors(c, person).await;
         }
         let face = FaceSample {
             embedding: self.0.cipher()?.open_embedding(Slot::Passage(id), &nonce, &sealed)?,
@@ -405,7 +415,8 @@ impl Store {
             crop_jpeg: self.file(location.zip(Some(path))).await?,
         };
         let row = self.insert_sample(c, person, true, Some(id), &face, (&at, crop)).await?;
-        self.0.prune_samples(c, person, true, Some(row.id)).await
+        self.0.prune_samples(c, person, true, Some(row.id)).await?;
+        self.0.absorb_visitors(c, person).await
     }
 
     pub async fn delete_passage(&self, id: i64) -> Result<()> {

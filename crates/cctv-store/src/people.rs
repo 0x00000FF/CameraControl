@@ -22,6 +22,9 @@ const MAX_UNREGISTERED: usize = 5;
 const LEARN_REGISTERED: f32 = 0.60;
 const LEARN_UNREGISTERED: f32 = 0.50;
 const LEARN_MIN_QUALITY: f32 = 0.5;
+/// How far the best registered person must lead every other one before a face
+/// is given to them that vision left open.
+const CLEAR_LEAD: f32 = 0.05;
 /// Closer than this, a new sample adds nothing.
 const SAME_VIEW: f32 = 0.92;
 
@@ -178,8 +181,9 @@ impl Store {
     }
 
     /// Turns an unregistered visitor into a registered person. The caller has
-    /// obtained consent. Fails with `expired` once the face is erased.
-    pub async fn register_person(&self, id: i64, name: &str, note: &str) -> Result<PersonRow> {
+    /// obtained consent. Fails with `expired` once the face is erased. Also
+    /// returns other unregistered visitors found to be the same person.
+    pub async fn register_person(&self, id: i64, name: &str, note: &str) -> Result<(PersonRow, Vec<i64>)> {
         let mut p = self.people_tx().await?;
         let (registered, erased): (bool, bool) =
             query_as("SELECT registered, erased_at IS NOT NULL FROM people WHERE id = $1 FOR UPDATE")
@@ -201,13 +205,15 @@ impl Store {
             .await?;
         // The operator has looked at these faces.
         query("UPDATE faces SET confirmed = true WHERE person_id = $1").bind(id).execute(&mut *p.tx).await?;
+        let absorbed = self.0.absorb_visitors(&mut p.tx, id).await?;
         p.commit().await?;
-        self.person(id).await
+        Ok((self.person(id).await?, absorbed))
     }
 
     /// Moves everything of `id` to `into`. A registered person cannot be
-    /// merged into an unregistered one, whose face would then expire.
-    pub async fn merge_people(&self, id: i64, into: i64) -> Result<PersonRow> {
+    /// merged into an unregistered one, whose face would then expire. Also returns
+    /// unregistered visitors found to be the same person.
+    pub async fn merge_people(&self, id: i64, into: i64) -> Result<(PersonRow, Vec<i64>)> {
         if id == into {
             return Err(Error::Conflict("same_person"));
         }
@@ -228,25 +234,14 @@ impl Store {
         if to.3 {
             return Err(Error::Conflict("expired"));
         }
-        for q in [
-            "UPDATE passages SET person_id = $2 WHERE person_id = $1",
-            // Merging is an operator's statement that these faces are theirs.
-            "UPDATE faces SET person_id = $2, confirmed = true WHERE person_id = $1",
-            "INSERT INTO person_labels(person_id, label_id) SELECT $2, label_id FROM person_labels WHERE person_id = $1 ON CONFLICT DO NOTHING",
-            "UPDATE person_alias SET new_id = $2 WHERE new_id = $1",
-            "INSERT INTO person_alias(old_id, new_id) VALUES ($1,$2)",
-        ] {
-            query(q).bind(id).bind(into).execute(&mut *c).await?;
-        }
-        query("UPDATE people SET last_seen_at = greatest(last_seen_at, $2) WHERE id = $1")
-            .bind(into)
-            .bind(from.2)
-            .execute(&mut *c)
-            .await?;
-        query("DELETE FROM people WHERE id = $1").bind(id).execute(&mut *c).await?;
-        self.0.prune_samples(c, into, to.1, None).await?;
+        let (last_seen, registered) = (from.2, to.1);
+        // Merging is an operator's statement that these faces are theirs.
+        query("UPDATE faces SET confirmed = true WHERE person_id = $1").bind(id).execute(&mut *c).await?;
+        move_all(c, id, into, last_seen).await?;
+        self.0.prune_samples(c, into, registered, None).await?;
+        let absorbed = if registered { self.0.absorb_visitors(c, into).await? } else { vec![] };
         p.commit().await?;
-        self.person(into).await
+        Ok((self.person(into).await?, absorbed))
     }
 
     /// Erases a person: embeddings, samples, face crops and the identity of
@@ -272,8 +267,9 @@ impl Store {
             .await?)
     }
 
-    /// Enrols a face chosen by an operator. Only for registered people.
-    pub async fn add_face(&self, person_id: i64, face: FaceSample) -> Result<FaceRow> {
+    /// Enrols a face chosen by an operator. Only for registered people. Also
+    /// returns unregistered visitors found to be the same person.
+    pub async fn add_face(&self, person_id: i64, face: FaceSample) -> Result<(FaceRow, Vec<i64>)> {
         let (at, crop) = (self.active().await?, new_crop_path()?);
         self.announce_files(at.id, std::slice::from_ref(&crop)).await?;
         let mut p = self.people_tx().await?;
@@ -286,8 +282,9 @@ impl Store {
         }
         let row = self.insert_sample(&mut p.tx, person_id, true, None, &face, (&at, crop)).await?;
         self.0.prune_samples(&mut p.tx, person_id, true, Some(row.id)).await?;
+        let absorbed = self.0.absorb_visitors(&mut p.tx, person_id).await?;
         p.commit().await?;
-        Ok(row)
+        Ok((row, absorbed))
     }
 
     pub async fn delete_face(&self, person_id: i64, face_id: i64) -> Result<()> {
@@ -482,17 +479,119 @@ impl Inner {
         Ok(())
     }
 
-    /// The unregistered visitor a face belongs to, if any.
-    pub(crate) fn match_unregistered(&self, e: &Embedding) -> Option<(i64, f32)> {
+    /// Whose face this is, when vision did not say.
+    pub(crate) fn identify(&self, e: &Embedding) -> Identity {
         let people = self.directory.load();
-        self.gallery
-            .load()
-            .iter()
-            .filter(|g: &&GalleryEntry| people.get(&g.person_id).is_some_and(|p| !p.registered))
-            .map(|g| (g.person_id, similarity(e, &g.embedding)))
-            .filter(|m| m.1 >= self.limits.load().match_threshold)
-            .max_by(|a, b| a.1.total_cmp(&b.1))
+        let threshold = self.limits.load().match_threshold;
+        let mut best: HashMap<i64, f32> = HashMap::new();
+        for g in self.gallery.load().iter() {
+            let s = similarity(e, &g.embedding);
+            if s >= threshold {
+                best.entry(g.person_id).and_modify(|b| *b = b.max(s)).or_insert(s);
+            }
+        }
+        let rank = |registered: bool| {
+            let mut v: Vec<(i64, f32)> = best
+                .iter()
+                .filter(|(id, _)| people.get(id).is_some_and(|p| p.registered == registered))
+                .map(|(id, s)| (*id, *s))
+                .collect();
+            v.sort_by(|a, b| b.1.total_cmp(&a.1));
+            v
+        };
+        let registered = rank(true);
+        match registered[..] {
+            // Never a visitor beside a registered person of the same face:
+            // from then on the two would compete for every match.
+            [(id, s)] => Identity::Person { id, registered: true, similarity: s },
+            [(id, a), (_, b), ..] if a - b >= CLEAR_LEAD => Identity::Person { id, registered: true, similarity: a },
+            [_, _, ..] => Identity::Ambiguous,
+            [] => match rank(false).first() {
+                Some(&(id, similarity)) => Identity::Person { id, registered: false, similarity },
+                None => Identity::Stranger,
+            },
+        }
     }
+
+    /// Merges unregistered visitors whose face matches a registered person's
+    /// confirmed samples, and resembles no other registered person more.
+    /// Their samples are kept only as far as they could have been learned.
+    pub(crate) async fn absorb_visitors(&self, c: &mut PgConnection, person_id: i64) -> Result<Vec<i64>> {
+        let threshold = self.limits.load().match_threshold;
+        let rows: Vec<(i64, i64, bool, bool, Vec<u8>, Vec<u8>)> = query_as(
+            "SELECT f.id, f.person_id, pe.registered, f.confirmed, f.nonce, f.embedding
+             FROM faces f JOIN people pe ON pe.id = f.person_id",
+        )
+        .fetch_all(&mut *c)
+        .await?;
+        let cipher = self.cipher()?;
+        let mut mine = vec![];
+        let mut others = vec![];
+        let mut visitors: HashMap<i64, Vec<(i64, Embedding)>> = HashMap::new();
+        for (face, person, registered, confirmed, nonce, sealed) in rows {
+            let Ok(e) = cipher.open_embedding(Slot::Face(face), &nonce, &sealed) else { continue };
+            match (person == person_id, registered) {
+                (true, _) if confirmed => mine.push(e),
+                (true, _) => {}
+                (_, true) => others.push(e),
+                (_, false) => visitors.entry(person).or_default().push((face, e)),
+            }
+        }
+        let closest = |to: &[Embedding], e: &Embedding| to.iter().map(|m| similarity(m, e)).fold(f32::MIN, f32::max);
+        let mut absorbed = vec![];
+        for (visitor, samples) in visitors {
+            let best = |to: &[Embedding]| samples.iter().map(|(_, e)| closest(to, e)).fold(f32::MIN, f32::max);
+            let s = best(&mine);
+            if s < threshold || s <= best(&others) {
+                continue;
+            }
+            let unlike: Vec<i64> =
+                samples.iter().filter(|(_, e)| closest(&mine, e) < LEARN_REGISTERED).map(|(id, _)| *id).collect();
+            let gone: Vec<FileRef> = query_as("DELETE FROM faces WHERE id = ANY($1) RETURNING location_id, crop_path")
+                .bind(unlike)
+                .fetch_all(&mut *c)
+                .await?;
+            trash(c, &gone).await?;
+            let last_seen =
+                query_scalar("SELECT last_seen_at FROM people WHERE id = $1").bind(visitor).fetch_one(&mut *c).await?;
+            move_all(c, visitor, person_id, last_seen).await?;
+            absorbed.push(visitor);
+        }
+        if !absorbed.is_empty() {
+            absorbed.sort_unstable();
+            self.prune_samples(c, person_id, true, None).await?;
+        }
+        Ok(absorbed)
+    }
+
+}
+
+pub(crate) enum Identity {
+    Person { id: i64, registered: bool, similarity: f32 },
+    /// Several registered people are about equally close.
+    Ambiguous,
+    Stranger,
+}
+
+/// Gives passages, samples, labels and redirections of one person to another
+/// and removes the first.
+async fn move_all(c: &mut PgConnection, id: i64, into: i64, last_seen: Option<DateTime<Utc>>) -> Result<()> {
+    for q in [
+        "UPDATE passages SET person_id = $2 WHERE person_id = $1",
+        "UPDATE faces SET person_id = $2 WHERE person_id = $1",
+        "INSERT INTO person_labels(person_id, label_id) SELECT $2, label_id FROM person_labels WHERE person_id = $1 ON CONFLICT DO NOTHING",
+        "UPDATE person_alias SET new_id = $2 WHERE new_id = $1",
+        "INSERT INTO person_alias(old_id, new_id) VALUES ($1,$2)",
+    ] {
+        query(q).bind(id).bind(into).execute(&mut *c).await?;
+    }
+    query("UPDATE people SET last_seen_at = greatest(last_seen_at, $2) WHERE id = $1")
+        .bind(into)
+        .bind(last_seen)
+        .execute(&mut *c)
+        .await?;
+    query("DELETE FROM people WHERE id = $1").bind(id).execute(&mut *c).await?;
+    Ok(())
 }
 
 /// Removes samples and passages' faces of these people; the images follow

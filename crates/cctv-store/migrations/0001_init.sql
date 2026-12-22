@@ -67,8 +67,8 @@ CREATE TABLE passages (
   person_id bigint REFERENCES people ON DELETE SET NULL,
   similarity real,
   face_quality real,
-  -- Crop and encrypted embedding live and die together, and only while
-  -- person_id is set, so that erasing a person reaches all of them.
+  -- Crop and encrypted embedding live and die together: with their person,
+  -- or, when nobody could be named, as long as an unregistered visitor's.
   location_id bigint REFERENCES locations,
   face_path text,
   face_nonce bytea,
@@ -81,6 +81,7 @@ CREATE TABLE passages (
 CREATE INDEX passages_time ON passages (started_at DESC, id DESC);
 CREATE INDEX passages_person ON passages (person_id, started_at DESC, id DESC);
 CREATE INDEX passages_span ON passages USING gist (span);
+CREATE INDEX passages_unnamed ON passages (ended_at) WHERE person_id IS NULL AND face_path IS NOT NULL;
 CREATE INDEX passages_images ON passages (started_at) WHERE snapshot_path IS NOT NULL OR face_path IS NOT NULL;
 
 CREATE TABLE faces (
