@@ -1,10 +1,11 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { saveUrl } from '@/lib/api';
-import { call, toProblem, useGet, useT, useWizard, type Progress, type Problem, type State } from '@/lib/install/wizard';
-import { Button, Checkbox, cx } from '../ui/controls';
+import { Cancelled, saveUrl } from '@/lib/api';
+import { adopts, call, toProblem, useGet, useT, useWizard, type Progress, type Problem, type State } from '@/lib/install/wizard';
+import { Button, Checkbox, cx, Field } from '../ui/controls';
 import { Icon } from '../ui/icon';
-import { PasswordModal } from './admin';
+import { Modal } from '../ui/modal';
+import { OldPasswordModal, PasswordModal } from './admin';
 import { Copyable, Notice, Pane, Row } from './bits';
 
 interface Line { seq: number; action: string; text: string }
@@ -16,6 +17,8 @@ export function DoneStep() {
   const t = useT(), { state, setState, go, signOut } = useWizard();
   const [progress, setProgress] = useState(state.progress), [log, setLog] = useState<Line[]>([]), [now, setNow] = useState(0);
   const [error, setError] = useState<Problem | null>(null), [asking, setAsking] = useState(false), [stored, setStored] = useState(state.recovery_key === 'stored'), [closing, setClosing] = useState(false);
+  const [askingKey, setAskingKey] = useState(false);
+  const old = adopts(state.choices), label = (id: string) => (id === 'admin' && old ? 'adopt' : id);
   const skew = useRef(0);
   useEffect(() => {
     const events = new EventSource('/api/install/events');
@@ -32,8 +35,10 @@ export function DoneStep() {
     return () => { events.close(); clearInterval(timer); };
   }, [setState, signOut]);
 
-  const retry = async (password?: string) => { setError(null); await call('POST', 'run', { again: true, password }); setAsking(false); };
-  const again = () => { if (state.needs_password) setAsking(true); else retry().catch((e: unknown) => { const p = toProblem(e); if (p.code === 'password_needed') setAsking(true); else setError(p); }); };
+  const retry = async (secret: { password?: string; recovery_key?: string } = {}) => { setError(null); await call('POST', 'run', { again: true, ...secret }); setAsking(false); setAskingKey(false); };
+  const again = () => { retry().catch((e: unknown) => { const p = toProblem(e); if (p.code === 'password_needed') setAsking(true); else if (p.code === 'key_needed') setAskingKey(true); else setError(p); }); };
+  // Each secret is kept by the server, so one missing after the other is asked for in turn.
+  const giveKey = async (recovery_key: string) => { try { await retry({ recovery_key }); } catch (e) { if (toProblem(e).code !== 'password_needed') throw e; setAskingKey(false); setAsking(true); } };
   const finish = async () => {
     setClosing(true);
     try { await call('POST', 'finish', {}); } catch (e) { const p = toProblem(e); if (p.code === 'not_finished') { setClosing(false); setError(p); return; } }
@@ -53,8 +58,8 @@ export function DoneStep() {
         {error && <Notice problem={error} />}
         <ol className="tasks">{progress.actions.map((a) => <li key={a.id} className={a.state}>
           <i>{a.state === 'running' ? <span className="spin" /> : <Icon name={states[a.state]} />}</i>
-          <div><b>{(t as unknown as (k: string) => string)(`act_${a.id}`)}</b>
-            {a.state === 'running' && <p className="dim">{(t as unknown as (k: string) => string)(`about_${a.id}`)}</p>}
+          <div><b>{(t as unknown as (k: string) => string)(`act_${label(a.id)}`)}</b>
+            {a.state === 'running' && <p className="dim">{(t as unknown as (k: string) => string)(`about_${label(a.id)}`)}</p>}
             {a.error && <Notice problem={a.error}>{a.error.code !== 'interrupted' && <p className="num detail">{a.error.message}</p>}</Notice>}
             {a.notes.map((n) => <Notice key={n.code} problem={n} warning />)}
           </div>
@@ -64,13 +69,22 @@ export function DoneStep() {
       {done ? <Result state={state} stored={stored} onStored={(v) => { setStored(v); if (v) void call('POST', 'recovery-key/stored', {}).catch(() => {}); }} /> : <Log lines={log} />}
     </div>
     <footer>
-      {failed && <Button icon="left" onClick={() => go('landing')}>{t('change_choices')}</Button>}<span className="grow" />
+      {failed && !state.settled && <Button icon="left" onClick={() => go('landing')}>{t('change_choices')}</Button>}<span className="grow" />
       {needsKey && <span className="warn">{t('key_first')}</span>}{closing && <span className="dim">{t('closing')}</span>}
       {failed && <Button kind="primary" icon="reset" onClick={again}>{t('retry')}</Button>}
       {done && <Button kind="primary" busy={closing} disabled={needsKey} onClick={() => void finish()}>{t('open_console')}<Icon name="right" /></Button>}
     </footer>
-    {asking && <PasswordModal onClose={() => setAsking(false)} onPassword={retry} />}
+    {asking && (old && !state.choices.reset_password ? <OldPasswordModal onClose={() => setAsking(false)} onPassword={(password) => retry({ password })} /> : <PasswordModal onClose={() => setAsking(false)} onPassword={(password) => retry({ password })} />)}
+    {askingKey && <KeyModal onClose={() => setAskingKey(false)} onKey={giveKey} />}
   </>;
+}
+
+function KeyModal({ onClose, onKey }: { onClose: () => void; onKey: (key: string) => Promise<void> }) {
+  const t = useT(), [key, setKey] = useState(''), [error, setError] = useState<Problem | null>(null);
+  return <Modal title={t('old_key')} className="auth" submit={t('apply')} invalid={!key.trim()} onClose={onClose} onSubmit={async () => { try { await onKey(key.trim()); } catch (e) { setError(toProblem(e)); throw new Cancelled(); } }}>
+    <Field label={t('old_key')} className="num" autoFocus autoComplete="off" autoCapitalize="characters" maxLength={200} value={key} hint={t('old_key_about')} onChange={(e) => setKey(e.target.value)} />
+    {error && <Notice problem={error} />}
+  </Modal>;
 }
 
 function Log({ lines }: { lines: Line[] }) {
@@ -105,7 +119,7 @@ function Result({ state, stored, onStored }: { state: State; stored: boolean; on
       <h3>{t('commands')} <span className="dim">{t('commands_in', { path: state.host.repo })}</span></h3>
       <dl>{commands.map(([name, text]) => <Row key={name} name={t(name)}><Copyable text={text} /></Row>)}</dl>
       <h3>{t('next_steps')}</h3>
-      <ul className="hints"><li>{t('n_camera')}</li><li>{t('n_totp')}</li>{state.address.startsWith('http://localhost') && <li>{t('n_remote')}</li>}</ul>
+      <ul className="hints">{c.existing && <li>{t('n_retention')}</li>}<li>{t('n_camera')}</li><li>{t('n_totp')}</li>{state.address.startsWith('http://localhost') && <li>{t('n_remote')}</li>}</ul>
     </Pane>
   );
 }

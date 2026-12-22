@@ -9,6 +9,7 @@ import { DirectoryStep } from './directory';
 import { DoneStep } from './done';
 import { Landing } from './landing';
 import { LicenseStep } from './license';
+import { SourceStep } from './source';
 
 const at = (): Step => STEPS.find((s) => `#${s}` === location.hash) ?? 'landing';
 
@@ -66,6 +67,7 @@ function Steps({ now, onSignIn }: { now: Step; onSignIn: () => Promise<void> }) 
   const { state } = useWizard();
   if (now === 'landing') return <Landing state={state} onSignIn={onSignIn} />;
   if (now === 'license') return <LicenseStep />;
+  if (now === 'database' && state.choices.existing) return <SourceStep />;
   if (now === 'data' || now === 'database') return <DirectoryStep key={now} use={now} />;
   return now === 'admin' ? <AdminStep /> : <DoneStep />;
 }

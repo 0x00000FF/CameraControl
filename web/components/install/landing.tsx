@@ -8,18 +8,29 @@ import { Copyable, Pane, Row } from './bits';
 export function Landing({ state, onSignIn }: { state?: State; onSignIn: () => Promise<void> }) {
   const t = useT(), wizard = useContext(Wizard);
   const [again, setAgain] = useState(0);
+  // Null until touched: signing in again must not undo what was chosen before.
+  const [wish, setWish] = useState<boolean | null>(null), [failed, setFailed] = useState<Problem | null>(null);
+  const existing = wish ?? state?.choices.existing ?? false;
+  const choose = async (v: boolean) => {
+    setWish(v);
+    setFailed(null);
+    if (wizard) try { wizard.setState(await call<State>('PUT', 'choices', { existing: v })); } catch (e) { setFailed(toProblem(e)); } finally { setWish(null); }
+  };
   const checks = useGet<{ checks: Check[] }>(state ? 'checks' : null, again);
   const list = checks.data?.checks, blocked = !!list?.some((c) => c.level === 'blocking');
   return <>
     <div className="cols">
       <Pane title={t('product')}>
         <p className="lead">{t('product_about')}</p>
+        <h3>{t('mode')}</h3>
+        <Mode existing={existing} onChange={(v) => void choose(v)} />
+        {failed && <p className="notice" role="alert">{problemText(t, failed)}</p>}
         {state ? <dl>
           <Row name={t('host')}>{state.host.name}</Row>
           <Row name={t('kind')}>{t(`kind_${state.kind}`)}</Row>
           <Row name={t('address')}><span className="num">{state.address}</span></Row>
           <Row name={t('timezone')}>{state.host.timezone}</Row>
-        </dl> : <TokenForm onSignIn={onSignIn} />}
+        </dl> : <TokenForm onSignIn={async () => { if (wish !== null) await call('PUT', 'choices', { existing: wish }).catch(() => {}); await onSignIn(); }} />}
         <Parts />
       </Pane>
       {state && <Pane title={t('host_checks')} extra={<Button icon="refresh" busy={checks.loading} onClick={() => setAgain((n) => n + 1)}>{t('recheck')}</Button>}>
@@ -35,6 +46,14 @@ export function Landing({ state, onSignIn }: { state?: State; onSignIn: () => Pr
     </div>
     <footer><span className="grow" />{state && <Button kind="primary" disabled={!list || blocked} onClick={() => wizard!.go('license')}>{t('next')}<Icon name="right" /></Button>}</footer>
   </>;
+}
+
+function Mode({ existing, onChange }: { existing: boolean; onChange: (existing: boolean) => void }) {
+  const t = useT();
+  const modes = [[false, t('mode_new'), t('mode_new_about')], [true, t('mode_existing'), t('mode_existing_about')]] as const;
+  return <div role="radiogroup" aria-label={t('mode')} className="choices">{modes.map(([v, name, about]) => (
+    <button key={name} type="button" role="radio" aria-checked={existing === v} onClick={() => { if (existing !== v) onChange(v); }}><span className="radio" aria-hidden="true" /><span className="grow"><b>{name}</b><span className="dim">{about}</span></span></button>
+  ))}</div>;
 }
 
 function Parts() {

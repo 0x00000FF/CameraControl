@@ -47,11 +47,18 @@
 .keybox { display: grid; gap: 7px; padding: 0 0 10px; border-bottom: 1px solid var(--line-hi); background: #1f1a10; } .keybox h3 { background: #2a2010; color: #f5c877; } .keybox > :not(h3) { margin: 0 10px; } .keybox .copyable code { font-size: 15px; letter-spacing: .03em; }
 .hints { padding: 6px 10px 10px 24px; list-style: disc; display: grid; gap: 3px; }
 
+.choices { border-bottom: 1px solid var(--line-hi); }
+.choices > button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 10px; text-align: left; border-bottom: 1px solid #1d2022; } .choices > button:hover:not(:disabled) { background: var(--ctl); } .choices > [aria-checked=true] { background: var(--sel); }
+.choices b, .choices b + .dim { display: block; } .choices > button > .cut { max-width: 40%; }
+.choices .radio { width: 13px; height: 13px; flex: none; border: 1px solid var(--line-hi); border-radius: 50%; background: #0d0e0f; } .choices [aria-checked=true] .radio { border: 4px solid var(--blue); background: #fff; }
+.ibody .last { padding: 6px 10px; } .oldkey { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 8px 10px; align-items: start; } .drop { display: grid; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); } .notice .check { margin-top: 6px; } .notice > .btn { margin-top: 6px; display: flex; }
+.folder { width: min(1080px, 94vw); } .folder .browser { height: min(56dvh, 520px); border: 1px solid var(--line); }
+
 @media (max-width: 1100px) { .browser { grid-template-columns: 190px minmax(0, 1fr) 280px; } }
 @media (max-width: 800px) {
   .install { grid-template: 32px auto minmax(0, 1fr) / minmax(0, 1fr); }
   .install > nav { border-right: 0; border-bottom: 1px solid var(--line-hi); } .install > nav ol { display: flex; } .install > nav li { flex: none; } .install > nav li:has([aria-current]) { flex: 1; } .install > nav button { padding: 4px 8px; border-left: 0; } .install > nav button:not([aria-current]) span { display: none; }
   .install > main > :first-child { overflow: auto; } .cols { display: block; } .cols > * + * { border-left: 0; border-top: 1px solid var(--line-hi); } .cols .ibody { overflow: visible; }
-  .directory .ibody { overflow: auto; } .directory > header .dim { display: none; } .browser { display: flex; flex-direction: column; } .browser > * { flex: none; } .browser .vols { max-height: 150px; } .browser .dirs { height: 220px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .directory .ibody { overflow: auto; } .directory > header .dim { display: none; } .browser, .folder .browser { display: flex; flex-direction: column; height: auto; } .browser > * { flex: none; } .browser .vols { max-height: 150px; } .browser .dirs { height: 220px; border-right: 0; border-bottom: 1px solid var(--line); }
   .where, .account { grid-template-columns: minmax(0, 1fr); } .log { height: 50dvh; flex: none !important; } .install main > footer { flex-wrap: wrap; } .install main > footer .picked { display: none; }
 }
