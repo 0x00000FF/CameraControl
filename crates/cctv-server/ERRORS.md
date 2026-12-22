@@ -83,12 +83,13 @@ Every `error`, `error.fields.*` and `reason` is `{code, params, message}`. A cod
 | `unsupported_fps` | - | `fps` | The camera does not offer this rate at this size. It offers: {fps}. |
 | `unknown_control` | - | `name` | The camera has no control named {name}. |
 | `disk_too_small` | - | `total_gb` | The disk has only {total_gb} GB. |
-| `roll_too_long` | - | `max` | At most {max} seconds. |
 | `unknown_device` | - |  | No such render device. |
 | `encoder_unavailable` | - | `detail` | This encoder does not work here: {detail} |
 | `duplicate_id` | - | `id` | The id {id} is used twice. |
 | `invalid_url` | - |  | Must be an http or https address without credentials. |
 | `invalid_certificate` | - |  | Not a PEM certificate. |
+| `invalid_config` | - | `detail` | The configuration file is not usable: {detail} |
+| `database_unusable` | - | `detail` | The database cannot be used: {detail} |
 | `storage_missing` | - | `path` | The storage directory {path} is not available; nothing is recorded. |
 | `storage_failed` | - | `path`, `detail` | The storage directory {path} cannot be used; nothing is recorded: {detail} |
 | `capture_failed` | - | `detail` | Capture does not start: {detail} |
