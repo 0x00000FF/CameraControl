@@ -105,6 +105,8 @@ pub struct Finished {
     /// False when the track was taken for a detector's mistake.
     pub real: bool,
     pub faces: Observations,
+    /// Other tracks this one took in.
+    pub parts: Vec<u64>,
 }
 
 /// Lets an evaluation tool look inside and reuse person boxes between runs.
@@ -274,6 +276,7 @@ impl Pipeline {
                 moving: moving(&d.rect),
             };
             person.observe(frame, step);
+            person.observe_look(&d.look);
             seen.push((id, d.rect));
         }
 
@@ -444,6 +447,7 @@ impl Pipeline {
             && let Some(p) = self.people.get_mut(&older)
         {
             p.absorb(newer);
+            p.parts.push(id);
             p.identify(&self.known, self.threshold);
         }
     }
@@ -482,15 +486,35 @@ impl Pipeline {
         }
     }
 
+    /// The track that goes on with an ended one, if somebody was only lost for
+    /// a moment, so that one passage is logged. By now both are complete enough
+    /// to compare, and following people is not affected.
+    fn continuation(&self, ended: &Person) -> Option<u64> {
+        (self.people.iter())
+            .filter_map(|(id, p)| Some((*id, ended.gap_to(p)?)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id)
+    }
+
     fn finish(&mut self, id: u64) -> Option<VisionEvent> {
         self.searched.remove(&id);
         let mut person = self.people.remove(&id)?;
+        if let Some(next) = self.continuation(&person) {
+            tracing::debug!("track {id} went on as {next}");
+            let newer = self.people.remove(&next)?;
+            person.absorb(newer);
+            person.parts.push(id);
+            person.identify(&self.known, self.threshold);
+            self.people.insert(next, person);
+            return None;
+        }
         let real = person.is_real(self.min_seen);
         if let Some(p) = &mut self.probe {
             p.finished.push(Finished {
                 track_id: id,
                 real,
                 faces: person.faces.clone(),
+                parts: person.parts.clone(),
             });
         }
         if !real {
@@ -506,7 +530,10 @@ impl Pipeline {
     /// Closes every live track.
     pub fn flush(&mut self) -> Vec<VisionEvent> {
         self.refresh_gallery();
-        let ids: Vec<u64> = self.tracker.tracks.drain(..).map(|t| t.id).collect();
+        let mut tracks = std::mem::take(&mut self.tracker.tracks);
+        // As they would have ended, so that each can go on as a later one.
+        tracks.sort_by(|a, b| a.last_seen.total_cmp(&b.last_seen));
+        let ids: Vec<u64> = tracks.iter().map(|t| t.id).collect();
         ids.into_iter().filter_map(|id| self.finish(id)).collect()
     }
 

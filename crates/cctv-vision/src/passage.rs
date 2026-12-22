@@ -7,6 +7,7 @@ use crate::{
     geom::Rect,
     identity::{Observation, Observations, dot, identify},
     image::Bgr,
+    tracker::Appearance,
 };
 
 /// A face less like the others than this may be somebody else's.
@@ -25,6 +26,13 @@ const MIN_SECONDS: f64 = 0.15;
 /// Bounds the memory for somebody who stays: minutes at full rate.
 const MAX_STEPS: usize = 6000;
 const KEPT_ENDS: usize = 500;
+/// Somebody lost for so long may still be one passage.
+const LOST_SECONDS: f64 = 1.0;
+/// Likeness of clothes to count as one passage. On MEVA, 95 % of bodies are
+/// this much like themselves a moment later, and under 5 % of others are.
+const SAME_BODY: f32 = 0.95;
+/// Looks averaged for how somebody was dressed at first.
+const FIRST_LOOKS: u32 = 10;
 /// A face is drawn for so long without being seen again.
 const FACE_SECONDS: f64 = 0.3;
 
@@ -90,6 +98,11 @@ pub struct Person {
     pub embedded_at: f64,
     pub identity: Option<(i64, f32)>,
     snapshot: Snapshot,
+    /// What the body looked like when it was first and last seen.
+    looks: Option<(Appearance, Appearance)>,
+    looked: u32,
+    /// Tracks that turned out to be this person too.
+    pub parts: Vec<u64>,
     /// The best view before that one, in case the track has to be split.
     earlier: Option<Snapshot>,
 }
@@ -110,7 +123,54 @@ impl Person {
                 rank: 0.0,
             },
             earlier: None,
+            looks: None,
+            looked: 0,
+            parts: vec![],
         }
+    }
+
+    /// The first look is an average over the first second or so, the last one
+    /// over the latest: one box may already be on somebody else.
+    pub fn observe_look(&mut self, look: &Appearance) {
+        self.looked += 1;
+        match &mut self.looks {
+            Some((first, last)) => {
+                if self.looked <= FIRST_LOOKS {
+                    first.blend(look, 1.0 / self.looked as f32);
+                }
+                last.blend(look, (1.0 / self.looked as f32).max(0.1));
+            }
+            none => *none = Some((look.clone(), look.clone())),
+        }
+    }
+
+    /// How far apart the end of this track and the start of `next` are, `None`
+    /// if they cannot be one person who was lost in between.
+    pub fn gap_to(&self, next: &Person) -> Option<f32> {
+        let (end, start) = (self.trail.last()?, next.trail.first()?);
+        let gap = start.now - end.now;
+        if !(-0.2..=LOST_SECONDS).contains(&gap) {
+            return None;
+        }
+        let (a, b) = (&end.rect, &start.rect);
+        let size = a.h.max(b.h).max(1.0);
+        let apart = (a.cx() - b.cx()).hypot(a.cy() - b.cy()) / size;
+        let ratio = a.h / b.h.max(1.0);
+        if apart > 0.25 || !(0.5..=2.0).contains(&ratio) {
+            return None;
+        }
+        let like = self.looks.as_ref()?.1.likeness(&next.looks.as_ref()?.0);
+        if like < SAME_BODY {
+            return None;
+        }
+        let clear = |p: &Person| p.faces.best_quality() >= CLEAR;
+        if clear(self) && clear(next) {
+            let (x, y) = (self.faces.consensus()?, next.faces.consensus()?);
+            if dot(&x.embedding, &y.embedding) < ALIKE {
+                return None;
+            }
+        }
+        Some(apart + 1.0 - like)
     }
 
     pub fn observe(&mut self, frame: &Arc<Frame>, step: Step) {
@@ -252,6 +312,7 @@ impl Person {
             newer.faces.push(o);
         }
         newer.embedded_at = self.embedded_at;
+        newer.looks = self.looks.as_ref().map(|l| (l.1.clone(), l.1.clone()));
         newer.face_now = self.face_now.take();
         if self.snapshot.now >= cut {
             let theirs = |s: &Snapshot| s.now < cut;
@@ -318,6 +379,11 @@ impl Person {
     pub fn absorb(&mut self, newer: Person) {
         self.trail.extend(newer.trail);
         self.faces.absorb(newer.faces);
+        self.looks = match (self.looks.take(), newer.looks) {
+            (Some((first, _)), Some((_, last))) => Some((first, last)),
+            (mine, theirs) => mine.or(theirs),
+        };
+        self.parts.extend(newer.parts);
         self.strange.clear();
         self.agreed_at = newer.agreed_at;
         self.face_now = newer.face_now;
@@ -532,5 +598,38 @@ mod tests {
         let p = p.into_passage(5, crate::image::frame_to_bgr);
         assert!(p.face.is_none() && p.person_id.is_none());
         assert_eq!(p.snapshot_jpeg[..2], [0xff, 0xd8]);
+    }
+
+    #[test]
+    fn an_ended_track_goes_on_only_as_the_same_body_in_the_same_place() {
+        let frame = Arc::new(Frame {
+            seq: 1,
+            captured_at: Utc::now(),
+            width: 1920,
+            height: 1080,
+            nv12: vec![],
+        });
+        let person = |from: f64, x: f32, colour: usize| {
+            let mut p = Person::new(&frame, from);
+            for i in 0..5 {
+                let now = from + f64::from(i) * 0.1;
+                p.trail.push(Step {
+                    now,
+                    at: frame.captured_at,
+                    rect: Rect::new(x, 100.0, 200.0, 600.0),
+                    score: 0.9,
+                    inside: None,
+                    moving: true,
+                });
+            }
+            p.observe_look(&crate::tracker::tests::look(colour));
+            p
+        };
+        let ended = person(0.0, 500.0, 1);
+        assert!(ended.gap_to(&person(1.0, 550.0, 1)).is_some());
+        assert!(ended.gap_to(&person(1.0, 550.0, 5)).is_none(), "clothes");
+        assert!(ended.gap_to(&person(1.0, 900.0, 1)).is_none(), "place");
+        assert!(ended.gap_to(&person(2.0, 550.0, 1)).is_none(), "time");
+        assert!(ended.gap_to(&person(0.1, 550.0, 1)).is_none(), "both there");
     }
 }

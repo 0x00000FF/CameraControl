@@ -63,7 +63,7 @@ impl Appearance {
             / 2.0
     }
 
-    fn blend(&mut self, o: &Self, rate: f32) {
+    pub fn blend(&mut self, o: &Self, rate: f32) {
         self.0
             .iter_mut()
             .zip(&o.0)
@@ -294,7 +294,7 @@ pub(crate) mod tests {
     use super::*;
 
     /// A look concentrated in one colour.
-    fn look(colour: usize) -> Appearance {
+    pub(crate) fn look(colour: usize) -> Appearance {
         let mut h = [0.0; CHROMA_BINS * CHROMA_BINS + LUMA_BINS];
         h[colour] = 1.0;
         h[CHROMA_BINS * CHROMA_BINS + colour % LUMA_BINS] = 1.0;
