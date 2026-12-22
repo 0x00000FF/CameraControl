@@ -211,12 +211,14 @@ impl Store {
         let mut similarity = person.and(p.similarity);
         if let (None, Some(f)) = (person, &p.face) {
             person = match self.0.identify(&f.embedding) {
-                Identity::Person { id, registered, similarity: s } => {
+                // Vision voted over the whole track and named nobody: one face
+                // here must not overrule that with a registered person's name.
+                // Only visitors are grouped; anything else waits for an operator.
+                Identity::Person { id, registered: false, similarity: s } => {
                     similarity = Some(s);
-                    Some((id, registered))
+                    Some((id, false))
                 }
-                // Left for an operator to correct.
-                Identity::Ambiguous => None,
+                Identity::Person { registered: true, .. } | Identity::Ambiguous => None,
                 Identity::Stranger => {
                     let id = query_scalar(
                         "INSERT INTO people(temp_no, registered, created_at) VALUES (nextval('temp_no'), false, $1) RETURNING id",

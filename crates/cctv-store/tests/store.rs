@@ -219,9 +219,11 @@ async fn no_visitor_is_made_beside_a_registered_person() {
     };
     r.store.add_face(a.id, sample(face(1, 0, 0.0), 0.9)).await.unwrap();
     r.store.add_face(b.id, sample(face(2, 0, 0.0), 0.9)).await.unwrap();
-    // Vision named nobody, but one clearly leads.
-    let p = r.pass(now, None, Some(between(0.6, 0.45))).await;
-    assert_eq!((p.person.unwrap().id, p.similarity), (a.id, Some(0.6)));
+    // Vision named nobody: even when one registered person clearly leads on
+    // this face, the passage stays open rather than getting a name vision
+    // did not vouch for, and no visitor is made beside that person.
+    let lead = r.pass(now, None, Some(between(0.6, 0.45))).await;
+    assert!(lead.person.is_none() && lead.similarity.is_none() && lead.has_face);
     // Two alike: left open, with the face to decide by, for a day.
     let p = r.pass(now, None, Some(between(0.60, 0.58))).await;
     assert!(p.person.is_none() && p.has_face);
@@ -233,7 +235,11 @@ async fn no_visitor_is_made_beside_a_registered_person() {
     assert!(r.store.update_passage(q.id, fix).await.unwrap().0.has_face);
     r.store.maintain(now + Duration::hours(25)).await.unwrap();
     assert!(!r.store.passage(p.id).await.unwrap().has_face);
+    assert!(!r.store.passage(lead.id).await.unwrap().has_face);
     assert!(r.store.passage(q.id).await.unwrap().has_face);
+    // A name vision did give is kept.
+    let named = r.pass(now, Some((a.id, 0.7)), Some(face(1, 0, 0.0))).await;
+    assert_eq!(named.person.unwrap().id, a.id);
 }
 
 #[tokio::test]
