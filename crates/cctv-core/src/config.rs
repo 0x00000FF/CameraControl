@@ -289,7 +289,37 @@ pub struct Settings {
     pub recording: Recording,
     pub motion: Motion,
     pub vision: Vision,
+    pub timestamping: Timestamping,
 }
+
+/// External proof of when a recording existed. Off by default: it is the one
+/// feature that contacts outside services. Only a SHA-256 digest is sent.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Timestamping {
+    pub enabled: bool,
+    /// Every enabled service stamps every recording.
+    pub services: Vec<TimestampService>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimestampService {
+    /// Stable identifier chosen on creation; proofs refer to it.
+    pub id: String,
+    pub name: String,
+    pub kind: TimestampKind,
+    /// TSA endpoint, or OpenTimestamps calendar.
+    pub url: String,
+    pub enabled: bool,
+    /// PEM root for a TSA that public trust stores do not know.
+    #[serde(default)]
+    pub ca_pem: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TimestampKind { Rfc3161, OpenTimestamps }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

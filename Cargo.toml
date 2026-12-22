@@ -9,6 +9,7 @@ license = "MIT"
 
 [workspace.dependencies]
 cctv-core = { path = "crates/cctv-core" }
+cctv-attest = { path = "crates/cctv-attest" }
 cctv-capture = { path = "crates/cctv-capture" }
 cctv-vision = { path = "crates/cctv-vision" }
 cctv-store = { path = "crates/cctv-store" }
