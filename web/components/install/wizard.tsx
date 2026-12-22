@@ -32,12 +32,14 @@ export function InstallWizard() {
     return () => removeEventListener('hashchange', read);
   }, []);
   const go = useCallback((s: Step) => { location.hash = s; setStep(s); }, []);
+  // Stable: the last page's event stream hangs on it.
+  const signOut = useCallback(() => setState('signed-out'), []);
   const ready = state !== null && typeof state === 'object';
   const limit = ready ? STEPS.indexOf(furthest(state)) : 0;
   const run = ready ? state.progress.state : 'waiting';
   // A run in progress and a finished one leave nothing to choose.
   const now: Step = !ready ? 'landing' : run === 'running' || run === 'done' ? 'done' : STEPS[Math.min(limit, STEPS.indexOf(step))]!;
-  const context = useMemo(() => ready ? { state, setState, go, signOut: () => setState('signed-out') } : null, [ready, state, go]);
+  const context = useMemo(() => ready ? { state, setState, go, signOut } : null, [ready, state, go, signOut]);
   const index = STEPS.indexOf(now);
   return (
     <div className="install">

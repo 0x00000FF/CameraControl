@@ -83,6 +83,7 @@ export function AdminStep() {
           {old && <div className="field"><span>{t('admin_how')}</span><RadioGroup label={t('admin_how')} value={reset ? 'reset' : 'old'} options={[{ value: 'old', label: t('admin_old') }, { value: 'reset', label: t('admin_reset') }]} onChange={(v) => void how(v)} /></div>}
           <div className="field"><span>{t('password')}</span><div className="with"><Button icon="key" kind={password ? undefined : 'primary'} onClick={() => setAsking(true)}>{password ? t('password_change') : typed ? t('password_enter') : t('password_set')}</Button><span className={password ? 'registered' : 'warn'}>{password ? t('password_ready') : t('password_missing')}</span></div></div>
         </div>
+        {old && reset && <p className="notice warning">{t('admin_reset_about')}</p>}
         <h3>{t('install')}</h3>{summary}
       </Pane>
       <Pane title={t('plan')}>

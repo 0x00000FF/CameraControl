@@ -114,7 +114,7 @@ export function SourceStep() {
             <Row name={t('administrators')}>{db.administrators.join(', ') || '-'}</Row><Row name={t('schema')}><span className="num">{String(db.schema)}</span></Row>
           </>}
         </dl>}
-        {found && !db && !running && source && source !== 'footage' && <Notice problem={{ code: 'database_damaged', message: '' }} />}
+        {found && !db && !running && source && source !== 'footage' && <Notice problem={{ code: source === 'database' ? 'database_empty' : 'database_damaged', message: '' }} />}
         {db?.newer && <Notice problem={{ code: 'database_newer', message: '' }} />}
         {db && !db.newer && !running && c.source !== 'footage' && <>
           <h3><Icon name="key" />{t('old_key')}</h3>

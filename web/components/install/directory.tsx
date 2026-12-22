@@ -15,14 +15,16 @@ const join = (dir: string, name: string) => `${dir === '/' ? '' : dir}/${name}`;
 const PER_DAY = 43.2e9;
 
 /** What the server says about a directory; the last answer stays while the next is on its way. */
-function useReport(use: Use, path: string) {
+function useReport(use: Use, path: string, mode: string) {
   const [s, set] = useState<{ of: string; report?: Report; error?: Problem }>({ of: '' });
+  // The verdict also depends on the kind of installation and the source.
+  const of = `${mode} ${path}`;
   useEffect(() => {
     let alive = true;
-    const timer = setTimeout(() => { call<Report>('POST', 'directory', { use, path }).then((report) => { if (alive) set({ of: path, report }); }, (e: unknown) => { if (alive) set({ of: path, error: toProblem(e) }); }); }, 120);
+    const timer = setTimeout(() => { call<Report>('POST', 'directory', { use, path }).then((report) => { if (alive) set({ of, report }); }, (e: unknown) => { if (alive) set({ of, error: toProblem(e) }); }); }, 120);
     return () => { alive = false; clearTimeout(timer); };
-  }, [use, path]);
-  return { ...s, current: s.of === path };
+  }, [use, path, of]);
+  return { ...s, current: s.of === of };
 }
 
 /** Disks, folders and a verdict on the folder looked at. `onPick` gets the path once it may be used, else null. */
@@ -30,7 +32,7 @@ export function FolderBrowser({ use, first, error, onPick }: { use: Use; first: 
   const t = useT(), { state, setState } = useWizard(), c = state.choices;
   // `typed` is the text in the field; `at` the directory looked at.
   const [at, setAt] = useState(first), [typed, setTyped] = useState(first), [made, setMade] = useState<string[]>([]), [naming, setNaming] = useState(false), [name, setName] = useState('');
-  const volumes = useGet<Volume[]>('volumes'), check = useReport(use, at), report = check.report;
+  const volumes = useGet<Volume[]>('volumes'), check = useReport(use, at, `${c.existing} ${c.source}`), report = check.report;
   const missing = check.current && report?.exists === false;
   const list = useGet<Listing>(!check.current || missing || check.error ? null : `directories?path=${encodeURIComponent(at)}`);
   const open = (p: string) => { setAt(p); setTyped(p); };
