@@ -44,7 +44,7 @@ async function load() {
 /** Whether this system is still waiting for the installation wizard. */
 async function installing() {
   try {
-    const r = await fetch('/api/install/status', { cache: 'no-store' });
+    const r = await fetch('/api/install', { cache: 'no-store' });
     return r.ok && ((await r.json()) as { pending?: boolean }).pending === true;
   } catch { return false; }
 }
