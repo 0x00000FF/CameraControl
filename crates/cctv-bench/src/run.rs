@@ -359,7 +359,7 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
             keep_crops(&o.out.join("crops").join(&name), f.track_id, &f.faces.items)?;
         }
     }
-    let mut faces = faces_of(&mut s);
+    let mut faces = faces_of(&mut s, &mut n);
     let tracks = tracks(&mut n, &mut faces, clip);
     let stamps = check_stamps(&cfg, &segments, start_at)?;
     let recorded = segments
@@ -406,13 +406,28 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
 }
 
 /// The faces of every track that ended.
-pub fn faces_of(s: &mut Stepper) -> HashMap<u64, Vec<Face>> {
-    let finished = s
+pub fn faces_of(s: &mut Stepper, n: &mut Notes) -> HashMap<u64, Vec<Face>> {
+    let finished: Vec<_> = s
         .pipeline
         .probe
         .iter_mut()
-        .flat_map(|p| p.finished.drain(..));
+        .flat_map(|p| p.finished.drain(..))
+        .collect();
+    for f in &finished {
+        // What was joined counts for the passage, or two people joined by
+        // mistake would look like one found and one missed.
+        for part in &f.parts {
+            let seen = n.tracks.remove(part).unwrap_or_default();
+            n.tracks.entry(f.track_id).or_default().extend(seen);
+        }
+        if !f.parts.is_empty()
+            && let Some(seen) = n.tracks.get_mut(&f.track_id)
+        {
+            seen.sort_by_key(|s| s.frame);
+        }
+    }
     finished
+        .into_iter()
         .map(|f| {
             let face = |x: &cctv_vision::identity::Observation| Face {
                 embedding: x.embedding.to_vec(),

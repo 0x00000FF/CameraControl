@@ -259,7 +259,7 @@ pub fn replay(
         }
     }
     notes.events(stepper.finish());
-    let mut faces = run::faces_of(&mut stepper);
+    let mut faces = run::faces_of(&mut stepper, &mut notes);
     Ok(run::Outcome {
         clip: clip.clone(),
         tracks: run::tracks(&mut notes, &mut faces, clip),
