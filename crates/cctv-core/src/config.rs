@@ -241,7 +241,7 @@ impl Config {
         ensure!(!c.database.url.is_empty(), "database.url is required");
         ensure!(c.storage.data_dir.is_absolute(), "storage.data_dir must be absolute");
         ensure!(!c.storage.key_file.starts_with(&c.storage.data_dir), "storage.key_file must live outside storage.data_dir");
-        ensure!(c.camera.width % 2 == 0 && c.camera.height % 2 == 0 && c.camera.fps > 0, "invalid camera geometry");
+        ensure!(c.camera.width.is_multiple_of(2) && c.camera.height.is_multiple_of(2) && c.camera.fps > 0, "invalid camera geometry");
         Ok(c)
     }
 }
