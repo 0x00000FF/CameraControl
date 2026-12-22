@@ -4,6 +4,10 @@ RUN apk add --no-cache musl-dev
 WORKDIR /src
 COPY Cargo.toml Cargo.lock LICENSE ./
 COPY crates/ crates/
+# The target cache is shared by every checkout built on this machine, and
+# cargo goes by modification times: a checkout older than the last build would
+# otherwise get that build's binary. Make the sources newer than any cache.
+RUN find crates -type f -exec touch {} +
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
     cargo build --release --locked -p cctv-installer && cp target/release/cctv-installer /
 
