@@ -125,7 +125,7 @@ export function SourceStep() {
               <Button type="submit" disabled={!key.trim() || c.drop_encrypted}>{t('key_check')}</Button>
             </form>
             {got?.key_ok && <p className="notice good"><Icon name="check" />{t('key_right')}</p>}
-            {!got?.key_ok && <div className="drop"><Checkbox checked={c.drop_encrypted} onChange={(v) => void put({ drop_encrypted: v })}>{t('drop')}</Checkbox><p className={c.drop_encrypted ? 'notice' : 'dim'}>{t('drop_about')}</p></div>}
+            {!got?.key_ok && <div className="nokey"><Checkbox checked={c.drop_encrypted} onChange={(v) => void put({ drop_encrypted: v })}>{t('drop')}</Checkbox><p className={c.drop_encrypted ? 'notice' : 'dim'}>{t('drop_about')}</p></div>}
           </>}
         </>}
       </Pane>
