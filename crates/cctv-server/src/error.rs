@@ -196,8 +196,12 @@ impl fmt::Display for Problem {
 
 pub type Fields = BTreeMap<String, Problem>;
 
+/// Boxed, since it travels in every `Result`.
 #[derive(Debug)]
-pub struct ApiError {
+pub struct ApiError(Box<Failed>);
+
+#[derive(Debug)]
+struct Failed {
     status: StatusCode,
     problem: Problem,
     fields: Option<Fields>,
@@ -208,13 +212,13 @@ pub type ApiResult<T = Response> = Result<T, ApiError>;
 impl From<Code> for ApiError {
     fn from(c: Code) -> Self {
         let status = StatusCode::from_u16(c.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-        Self { status, problem: Problem::new(c), fields: None, retry_after: None }
+        Self(Box::new(Failed { status, problem: Problem::new(c), fields: None, retry_after: None }))
     }
 }
 
 impl ApiError {
     pub fn with(mut self, name: &'static str, value: impl Into<Value>) -> Self {
-        self.problem = self.problem.with(name, value);
+        self.0.problem = self.0.problem.with(name, value);
         self
     }
     pub fn detail(c: Code, e: impl fmt::Display) -> Self {
@@ -228,7 +232,7 @@ impl ApiError {
     }
     pub fn throttled(seconds: u64) -> Self {
         let mut e = Self::from(codes::TOO_MANY_ATTEMPTS).with("seconds", seconds);
-        e.retry_after = Some(seconds);
+        e.0.retry_after = Some(seconds);
         e
     }
     pub fn internal(e: impl fmt::Display) -> Self {
@@ -236,27 +240,29 @@ impl ApiError {
         codes::INTERNAL.into()
     }
     pub fn fields(f: Fields) -> Self {
-        Self { fields: Some(f), ..codes::INVALID_SETTINGS.into() }
+        let mut e = Self::from(codes::INVALID_SETTINGS);
+        e.0.fields = Some(f);
+        e
     }
     pub fn field_problems(&self) -> Option<&Fields> {
-        self.fields.as_ref()
+        self.0.fields.as_ref()
     }
     pub fn problem(&self) -> &Problem {
-        &self.problem
+        &self.0.problem
     }
     pub fn into_problem(self) -> Problem {
-        self.problem
+        self.0.problem
     }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let mut error = json!(self.problem);
-        if let Some(f) = self.fields {
+        let mut error = json!(self.0.problem);
+        if let Some(f) = self.0.fields {
             error["fields"] = json!(f);
         }
-        let mut r = (self.status, Json(json!({ "error": error }))).into_response();
-        if let Some(s) = self.retry_after {
+        let mut r = (self.0.status, Json(json!({ "error": error }))).into_response();
+        if let Some(s) = self.0.retry_after {
             r.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(s));
         }
         r

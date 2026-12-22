@@ -44,6 +44,9 @@ struct Pending {
     tries: u32,
 }
 
+/// Second-factor secret waiting for its first code, and until when.
+pub type Enrolling = (Vec<u8>, DateTime<Utc>);
+
 pub struct Auth {
     pub throttle: throttle::Throttle,
     pub passkeys: passkey::Passkeys,
@@ -52,7 +55,7 @@ pub struct Auth {
     pub session_hours: u32,
     pending: Mutex<HashMap<Hash, Pending>>,
     /// TOTP secrets shown but not confirmed yet, by user.
-    pub enrolling: Mutex<HashMap<i64, (Vec<u8>, DateTime<Utc>)>>,
+    pub enrolling: Mutex<HashMap<i64, Enrolling>>,
     /// WebSockets by session, to be closed with it.
     sockets: Mutex<HashMap<Hash, CancellationToken>>,
     setup_token: Mutex<Option<Hash>>,

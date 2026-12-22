@@ -10,7 +10,7 @@ use cctv_store::{Error, StorageState};
 use chrono::Utc;
 use futures_util::future::BoxFuture;
 use std::{
-    path::PathBuf,
+    path::Path,
     sync::{Arc, Mutex, RwLock, atomic::Ordering},
     time::{Duration, Instant},
 };
@@ -287,7 +287,7 @@ impl Running {
 }
 
 /// None when footage can be written.
-async fn check_storage(app: &App, dir: &PathBuf, recording: bool) -> Option<Problem> {
+async fn check_storage(app: &App, dir: &Path, recording: bool) -> Option<Problem> {
     let state = match app.store.storage_state().await {
         // Not taken into use yet: at start, or the disk was away then.
         Ok(StorageState::Unset | StorageState::Missing(_)) => match app.store.use_directory(dir).await {

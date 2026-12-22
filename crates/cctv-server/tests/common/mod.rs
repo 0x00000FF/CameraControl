@@ -218,8 +218,12 @@ impl Client {
     }
     pub async fn send(&self, r: RequestBuilder) -> Answer {
         let r = r.send().await.unwrap();
+        self.keep_cookies(r.headers());
+        Answer { status: r.status().as_u16(), headers: r.headers().clone(), body: r.bytes().await.unwrap().to_vec() }
+    }
+    fn keep_cookies(&self, h: &reqwest::header::HeaderMap) {
         let mut jar = self.jar.lock().unwrap();
-        for c in r.headers().get_all("set-cookie") {
+        for c in h.get_all("set-cookie") {
             let c = c.to_str().unwrap();
             assert!(c.contains("; HttpOnly; SameSite=Strict"), "{c}");
             let (name, value) = c.split(';').next().unwrap().split_once('=').unwrap();
@@ -229,8 +233,6 @@ impl Client {
                 jar.insert(name.into(), value.into());
             }
         }
-        drop(jar);
-        Answer { status: r.status().as_u16(), headers: r.headers().clone(), body: r.bytes().await.unwrap().to_vec() }
     }
     pub async fn fetch(&self, path: &str) -> Answer {
         self.send(self.request(Method::GET, path)).await

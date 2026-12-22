@@ -100,7 +100,7 @@ impl Visit {
     }
     fn face(&self) -> Option<NormRect> {
         let b = self.body();
-        (self.who != FACELESS).then(|| NormRect { x: b.x + b.w * 0.25, y: b.y + 0.02, w: b.w * 0.5, h: 0.16 })
+        (self.who != FACELESS).then_some(NormRect { x: b.x + b.w * 0.25, y: b.y + 0.02, w: b.w * 0.5, h: 0.16 })
     }
 }
 
