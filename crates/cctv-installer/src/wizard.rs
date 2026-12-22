@@ -80,6 +80,9 @@ pub struct Record {
     /// A restore began; until it is done, the database may be half filled.
     pub restoring: bool,
     pub restored: bool,
+    /// The administrator is set and, with old data, deletion is paused.
+    /// Until then nothing may start the server, not even a reboot.
+    pub settled: bool,
     pub uid: u32,
     pub gid: u32,
     pub api_port: u16,
@@ -90,11 +93,24 @@ pub struct Record {
 
 impl Record {
     pub fn read(host: &Host) -> Option<Self> {
-        serde_json::from_str(&host.read_generated(RECORD)?).ok()
+        let text = match host.kind {
+            Kind::Compose => host.read_generated(RECORD)?,
+            Kind::Systemd => fs::read_to_string(systemd::record_file()).ok()?,
+        };
+        serde_json::from_str(&text).ok()
     }
 
     pub fn write(&self, host: &Host) -> Result<()> {
-        host.write_generated(RECORD, &(serde_json::to_string_pretty(self)? + "\n"))
+        let text = serde_json::to_string_pretty(self)? + "\n";
+        match host.kind {
+            Kind::Compose => host.write_generated(RECORD, &text),
+            Kind::Systemd => {
+                let new = systemd::record_file().with_extension("new");
+                fs::write(&new, text)?;
+                fs::File::open(&new)?.sync_all()?;
+                fs::rename(&new, systemd::record_file()).context("writing the record")
+            }
+        }
     }
 }
 
@@ -244,7 +260,13 @@ impl Wizard {
         lock(&self.saved).choices.clone()
     }
 
-    pub fn state(&self) -> Value {
+    /// The address to sign in at: the one in use now, if it can carry passkeys.
+    fn address(&self, origin: Option<&str>) -> String {
+        address(origin, self.host.front.port())
+    }
+
+    /// `origin` is that of the page asking.
+    pub fn state(&self, origin: Option<&str>) -> Value {
         let (choices, key) = {
             let s = lock(&self.saved);
             (s.choices.clone(), s.recovery_key)
@@ -267,12 +289,19 @@ impl Wizard {
             "kind": self.host.kind,
             "host": {
                 "name": self.host.name,
-                "user": self.host.uid.map(|u| self.host.user_name(u)),
+                "user": match self.host.kind {
+                    Kind::Compose => self.host.uid.map(|u| self.host.user_name(u)),
+                    Kind::Systemd => Some(systemd::USER.to_owned()),
+                },
                 "timezone": self.host.timezone,
                 "repo": self.host.repo,
                 "project": self.host.project,
             },
-            "address": record.map_or_else(|| format!("http://localhost:{}", self.host.front.port()), |r| r.public_url),
+            "address": match record {
+                // What is in the configuration, once that is not chosen any more.
+                Some(r) if settled => r.public_url,
+                _ => self.address(origin),
+            },
             "choices": choices,
             "suggested": { "data_dir": suggested.0, "database_dir": suggested.1, "old_databases": old_databases },
             "settled": settled,
@@ -390,7 +419,7 @@ impl Wizard {
     /// Looks into the chosen source, and checks a recovery key against it.
     pub fn inspect(self: &Arc<Self>, key: Option<Zeroizing<String>>) -> Result<(), Problem> {
         let subject = self.subject()?;
-        if self.runner.progress().state == State::Running || !self.inspector.begin(&existing::INSPECTION, true) {
+        if self.runner.progress().state == State::Running || !self.inspector.begin(existing::steps(self.host.kind), true) {
             return Err(problem("running", "already at work"));
         }
         if let Some(k) = &key {
@@ -434,6 +463,9 @@ impl Wizard {
             return Ok(false);
         }
         let db = &found["database"];
+        if !db.is_object() && subject.source == Source::Database {
+            return Err(problem("database_empty", "the database is empty"));
+        }
         if !db.is_object() {
             return Err(problem("database_damaged", "the source holds no usable database"));
         }
@@ -477,18 +509,16 @@ impl Wizard {
             // It holds another backup than the one wanted now.
             (restoring, restored) = (true, false);
         }
+        let kept_url = before.as_ref().filter(|_| again).map(|b| b.public_url.clone());
         let mut mounts = before.map(|b| b.mounts).unwrap_or_default();
         mounts.retain(|m| self.host.inside(m).is_dir());
-        if !compose::is_mounted(&data_dir) && !mounts.contains(&data_dir) {
+        if self.host.kind == Kind::Compose && !compose::is_mounted(&data_dir) && !mounts.contains(&data_dir) {
             mounts.push(data_dir.clone());
         }
-        // The name used now is the one to sign in under, if it can carry passkeys.
-        let named = origin.filter(|o| o.starts_with("https://") && !o.contains("://["));
-        let named =
-            named.filter(|o| o.rsplit(['/', ':']).any(|h| h.contains(|c: char| c.is_ascii_alphabetic()) && h.contains('.')));
-        let public_url = named.map_or_else(|| format!("http://localhost:{}", self.host.front.port()), str::to_owned);
+        // A retry may come from another address than the configuration has.
+        let public_url = kept_url.unwrap_or_else(|| self.address(origin));
         let mut user = (self.host.uid.unwrap_or(0), self.host.gid.unwrap_or(0));
-        if c.existing && self.host.kind == Kind::Compose {
+        if c.existing {
             match data.owner {
                 Some(_) => user = existing::owner(&self.host, &data_dir).unwrap_or(user),
                 None if c.change_owner => {}
@@ -508,6 +538,7 @@ impl Wizard {
             needs_key,
             restoring,
             restored,
+            settled: self.runner.is_done("admin"),
             uid: user.0,
             gid: user.1,
             api_port,
@@ -571,6 +602,11 @@ impl Wizard {
     }
 
     async fn execute(&self, ids: &[&str], record: &mut Record) -> bool {
+        if self.host.kind == Kind::Systemd
+            && let Err(e) = record.write(&self.host)
+        {
+            eprintln!("warning: {e:#}");
+        }
         for id in ids {
             if self.runner.is_done(id) {
                 continue;
@@ -581,6 +617,9 @@ impl Wizard {
                 Kind::Compose => compose::act(self, id, record).await,
                 Kind::Systemd => systemd::act(self, id, record).await,
             };
+            if result.is_ok() && *id == "admin" {
+                record.settled = true;
+            }
             if result.is_ok() && ids.last() == Some(id) {
                 // From here on this program refuses to start again.
                 record.installed = true;
@@ -598,6 +637,24 @@ impl Wizard {
             }
         }
         true
+    }
+
+    /// Fills the new database from the chosen backup. `file` makes the command
+    /// for it; `empty` makes a half-filled database new again.
+    pub async fn restore(&self, id: &str, r: &Record, empty: Command, file: impl Fn(&str) -> Command) -> Result<(), Problem> {
+        if r.restored {
+            return Ok(());
+        }
+        if r.restoring {
+            self.runner.command(id, empty).await?;
+        }
+        let mut r = r.clone();
+        r.restoring = true;
+        r.write(&self.host)?;
+        let backup = r.data_dir.join("backup").join(r.backup.as_deref().unwrap_or_default());
+        self.runner.ask(id, file(&backup.to_string_lossy()), None).await?;
+        (r.restoring, r.restored) = (false, true);
+        Ok(r.write(&self.host)?)
     }
 
     /// Which subcommand of cctv-server sets up the administrator.
@@ -714,5 +771,31 @@ impl Wizard {
             tokio::time::sleep(Duration::from_secs(3600)).await;
         };
         tokio::select! { () = self.over.notified() => {}, () = late => {} }
+    }
+}
+
+fn address(origin: Option<&str>, port: u16) -> String {
+    let is_name = |o: &&str| {
+        let name = o.strip_prefix("https://").and_then(|h| h.split(':').next()).unwrap_or("");
+        name.contains('.') && name.parse::<std::net::IpAddr>().is_err() && !name.starts_with('[')
+    };
+    origin.filter(is_name).map_or_else(|| format!("http://localhost:{port}"), str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn address() {
+        let a = |o| super::address(o, 8000);
+        assert_eq!(a(Some("https://cctv.tail1.ts.net")), "https://cctv.tail1.ts.net");
+        for o in [
+            None,
+            Some("http://cctv.tail1.ts.net"),
+            Some("https://192.168.0.4"),
+            Some("https://[::1]:8443"),
+            Some("https://localhost"),
+        ] {
+            assert_eq!(a(o), "http://localhost:8000", "{o:?}");
+        }
     }
 }

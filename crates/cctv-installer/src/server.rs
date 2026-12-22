@@ -141,17 +141,24 @@ async fn sign_in(State(w): State<App>, h: HeaderMap, b: Result<Json<Token>, Json
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
 }
 
-async fn state(State(w): State<App>) -> Result<Json<Value>> {
-    Ok(Json(blocking(move || w.state()).await?))
+/// Where the page was opened. A proxy with HTTPS, such as `tailscale serve`,
+/// keeps the name in Host and says so.
+fn page(h: &HeaderMap) -> Option<String> {
+    let scheme = if text(h, "x-forwarded-proto") == Some("https") { "https" } else { "http" };
+    Some(format!("{scheme}://{}", text(h, "host")?))
+}
+
+async fn state(State(w): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+    Ok(Json(blocking(move || w.state(page(&h).as_deref())).await?))
 }
 
 async fn check_host(State(w): State<App>) -> Json<Value> {
     Json(json!({ "checks": checks::all(&w.host).await }))
 }
 
-async fn choose(State(w): State<App>, b: Result<Json<Change>, JsonRejection>) -> Result<Json<Value>> {
+async fn choose(State(w): State<App>, h: HeaderMap, b: Result<Json<Change>, JsonRejection>) -> Result<Json<Value>> {
     let b = body(b)?;
-    let state = blocking(move || w.change(b).map(|()| w.state())).await??;
+    let state = blocking(move || w.change(b).map(|()| w.state(page(&h).as_deref()))).await??;
     Ok(Json(state))
 }
 

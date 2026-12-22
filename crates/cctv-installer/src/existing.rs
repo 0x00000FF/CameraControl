@@ -7,6 +7,7 @@ use crate::{
     paths::{DATA_MARKER, DB_MARKER, POSTGRES},
     problem::{Problem, problem},
     run::Runner,
+    systemd,
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -154,7 +155,9 @@ pub struct Subject {
     pub backup: Option<String>,
 }
 
-pub const INSPECTION: [&str; 2] = ["images", "inspect"];
+pub fn steps(kind: Kind) -> &'static [&'static str] {
+    if kind == Kind::Compose { &["images", "inspect"] } else { &["inspect"] }
+}
 
 /// `--mount` takes one CSV record; quotes keep commas in paths.
 fn mount(from: &Path, to: &str) -> String {
@@ -167,6 +170,9 @@ fn names(host: &Host) -> (String, String, String) {
 }
 
 async fn clear(host: &Host) {
+    if host.kind == Kind::Systemd {
+        return systemd::clear().await;
+    }
     let (container, data, socket) = names(host);
     let _ = docker(&["rm", "-f", "-v", &container]).output().await;
     let _ = docker(&["volume", "rm", "-f", &data, &socket]).output().await;
@@ -174,7 +180,8 @@ async fn clear(host: &Host) {
 
 /// Prepares the programs and asks cctv-server what is there.
 pub async fn inspect(host: &Host, run: &Runner, s: &Subject, key: Option<Zeroizing<String>>) -> Result<Value, Problem> {
-    if !run.is_done("images") {
+    // With systemd the programs are there already.
+    if host.kind == Kind::Compose && !run.is_done("images") {
         run.start("images");
         let built = async {
             run.command("images", compose(host, &["pull", "--policy", "missing", "db"])).await?;
@@ -193,22 +200,43 @@ pub async fn inspect(host: &Host, run: &Runner, s: &Subject, key: Option<Zeroizi
 }
 
 async fn ask(host: &Host, run: &Runner, s: &Subject, key: Option<Zeroizing<String>>) -> Result<Value, Problem> {
+    let first = match host.kind {
+        Kind::Compose => inspection(host, run, s).await?,
+        Kind::Systemd => systemd::inspection(host, run, s).await?,
+    };
+    // Kept to ask a second time.
+    let program = first.as_std().get_program().to_owned();
+    let args: Vec<_> = first.as_std().get_args().map(ToOwned::to_owned).collect();
+    if let Some(k) = &key {
+        let input = Zeroizing::new(serde_json::to_vec(&json!({ "recovery_key": k.as_str() })).unwrap_or_default());
+        match run.ask("inspect", first, Some(input)).await {
+            Err(e) if e.code == "recovery_key_invalid" => {}
+            r => return r,
+        }
+    }
+    let mut again = Command::new(program);
+    again.args(args);
+    let mut found = run.ask("inspect", again, Some(Zeroizing::new(b"{}".to_vec()))).await?;
+    if key.is_some() && found["database"].is_object() {
+        // Mistyped; what is there is known all the same.
+        found["database"]["recovery_key_ok"] = json!(false);
+    }
+    Ok(found)
+}
+
+async fn inspection(host: &Host, run: &Runner, s: &Subject) -> Result<Command, Problem> {
     let (uid, gid) = owner(host, &s.data_dir).unwrap_or((0, 0));
     let mut c = docker(&["run", "--rm", "-i", "--network", "none", "--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL"]);
     c.args(["--user", &format!("{uid}:{gid}"), "--mount", &mount(&s.data_dir, "/data")]);
     let mut more = vec![];
-    match s.source {
-        Source::Footage => {}
-        Source::Backup => {
-            let name = s.backup.as_deref().ok_or_else(|| problem("incomplete", "no backup is chosen"))?;
-            more = vec!["--backup".to_owned(), format!("/data/backup/{name}")];
-        }
-        Source::Database => {
-            let dir = s.database_dir.as_deref().ok_or_else(|| problem("incomplete", "no database directory is chosen"))?;
+    match (s.source, &s.backup, &s.database_dir) {
+        (Source::Backup, Some(b), _) => more = vec!["--backup".to_owned(), format!("/data/backup/{b}")],
+        (Source::Database, _, Some(dir)) => {
             open_copy(host, run, dir).await?;
             c.args(["-v", &format!("{}:/var/run/postgresql", names(host).2)]);
             more = vec!["--database".to_owned(), "postgresql://cctv@/cctv?host=/var/run/postgresql".to_owned()];
         }
+        _ => {}
     }
     // The project's own image name, whatever compose.yaml calls it.
     let config =
@@ -216,25 +244,7 @@ async fn ask(host: &Host, run: &Runner, s: &Subject, key: Option<Zeroizing<Strin
     let images = String::from_utf8_lossy(&config.stdout).into_owned();
     let image = images.lines().find(|l| l.contains("api")).ok_or_else(|| problem("internal", "no API image"))?;
     c.args([image, "inspect", "--data-dir", "/data"]).args(more);
-    let args: Vec<_> = c.as_std().get_args().map(ToOwned::to_owned).collect();
-    let again = || {
-        let mut c = docker(&[]);
-        c.args(&args);
-        c
-    };
-    if let Some(k) = &key {
-        let input = Zeroizing::new(serde_json::to_vec(&json!({ "recovery_key": k.as_str() })).unwrap_or_default());
-        match run.ask("inspect", c, Some(input)).await {
-            Err(e) if e.code == "recovery_key_invalid" => {}
-            r => return r,
-        }
-    }
-    let mut found = run.ask("inspect", again(), Some(Zeroizing::new(b"{}".to_vec()))).await?;
-    if key.is_some() && found["database"].is_object() {
-        // Mistyped; what is there is known all the same.
-        found["database"]["recovery_key_ok"] = json!(false);
-    }
-    Ok(found)
+    Ok(c)
 }
 
 /// Starts PostgreSQL on a copy of an old directory. Recovering from a crash

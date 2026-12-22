@@ -5,6 +5,7 @@ use crate::{
     existing::{self, Found, Source},
     host::{Host, Kind, Resolved},
     problem::{Problem, problem},
+    systemd,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -128,6 +129,17 @@ pub fn db_marker(host: &Host, dir: &Path) -> Option<DbMarker> {
     serde_json::from_str(&text).ok()
 }
 
+/// Whether a PostgreSQL for this version is here, and the newest there is.
+fn postgres_here(host: &Host, version: Option<u32>) -> (bool, u32) {
+    match host.kind {
+        Kind::Compose => (version == Some(POSTGRES), POSTGRES),
+        Kind::Systemd => {
+            let all = systemd::postgres_versions(host);
+            (version.is_some_and(|v| all.contains(&v)), all.last().copied().unwrap_or(POSTGRES))
+        }
+    }
+}
+
 /// `reuse` is the source of the database when existing data is taken over.
 pub fn check(host: &Host, used: Use, path: &Path, other: Option<&Path>, reuse: Option<Source>) -> Result<Report, Problem> {
     let Resolved { path, existing } = host.resolve(path)?;
@@ -171,18 +183,18 @@ pub fn check(host: &Host, used: Use, path: &Path, other: Option<&Path>, reuse: O
                 Some(m) if m.kind != format!("{:?}", host.kind).to_lowercase() => {
                     problems.push(problem("other_type", "made by the other installation type"));
                 }
-                Some(m) if m.postgres != POSTGRES && host.kind == Kind::Compose => {
+                Some(m) if !postgres_here(host, Some(m.postgres)).0 => {
                     problems.push(
                         problem("postgres_version", "another PostgreSQL version")
                             .with("found", m.postgres)
-                            .with("wanted", POSTGRES),
+                            .with("wanted", postgres_here(host, None).1),
                     );
                 }
-                Some(_) if reuse.is_some() && existing::postgres_version(host, &path) != Some(POSTGRES) => {
+                Some(_) if reuse.is_some() && !postgres_here(host, existing::postgres_version(host, &path)).0 => {
                     problems.push(match existing::postgres_version(host, &path) {
-                        Some(v) => {
-                            problem("postgres_version", "another PostgreSQL version").with("found", v).with("wanted", POSTGRES)
-                        }
+                        Some(v) => problem("postgres_version", "another PostgreSQL version")
+                            .with("found", v)
+                            .with("wanted", postgres_here(host, None).1),
                         None => problem("no_database", "holds no database"),
                     });
                 }
@@ -206,10 +218,15 @@ pub fn check(host: &Host, used: Use, path: &Path, other: Option<&Path>, reuse: O
                 found = existing::look(host, &path);
                 ours = found.is_some();
                 let user = existing::owner(host, &path);
-                old_owner = user.filter(|u| u.0 != 0 && host.can_write(&path, Some(*u))).map(|u| host.user_name(u.0));
+                let old_owner_id = user.filter(|u| match host.kind {
+                    Kind::Compose => u.0 != 0 && host.can_write(&path, Some(*u)),
+                    // The service has a user of its own, who may not exist yet.
+                    Kind::Systemd => host.user_id(systemd::USER).is_some_and(|c| c.0 == u.0),
+                });
+                old_owner = old_owner_id.map(|u| host.user_name(u.0));
                 if !ours {
                     problems.push(problem("no_footage", "holds nothing of an earlier installation"));
-                } else if old_owner.is_none() && host.kind == Kind::Compose {
+                } else if old_owner.is_none() {
                     warnings.push(problem("change_owner", "the server cannot run as the owner of the old files"));
                 }
             }

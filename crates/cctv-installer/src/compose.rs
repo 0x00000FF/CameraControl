@@ -85,7 +85,13 @@ pub fn override_file(host: &Host, r: &Record, config_hash: &str) -> String {
     }
     out += "  db:\n    profiles: !reset []\n    volumes:\n";
     out += &bind(&r.database_dir, Path::new("/var/lib/postgresql"), ", bind: { create_host_path: false }");
-    out += "  api:\n    profiles: !reset []\n";
+    out += "  api:\n";
+    if r.settled {
+        out += "    profiles: !reset []\n";
+    } else {
+        out +=
+            "    # Not started by anyone before it is safe: old footage would be deleted.\n    profiles: [after-installation]\n";
+    }
     out += &format!("    user: \"{}:{}\"\n", r.uid, r.gid);
     let groups: Vec<_> = host.groups.iter().map(|g| format!("\"{g}\"")).collect();
     out += &format!("    group_add: [{}]\n", groups.join(", "));
@@ -218,28 +224,22 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
             Ok(())
         }
         "restore" => {
-            if r.restored {
-                return Ok(());
-            }
-            if r.restoring {
-                run.command(id, existing::recreate(host)).await?;
-            }
-            let mut r = r.clone();
-            r.restoring = true;
-            r.write(host)?;
-            let file = r.data_dir.join("backup").join(r.backup.as_deref().unwrap_or_default());
-            let file = file.to_string_lossy();
-            let c = ["run", "--rm", "-T", "--no-deps", "api", "--config", "/etc/cctv/config.toml", "restore", "--backup", &file];
-            run.ask(id, compose(host, &c), None).await?;
-            (r.restoring, r.restored) = (false, true);
-            Ok(r.write(host)?)
+            let restore = |file: &str| {
+                let c =
+                    ["run", "--rm", "-T", "--no-deps", "api", "--config", "/etc/cctv/config.toml", "restore", "--backup", file];
+                compose(host, &c)
+            };
+            w.restore(id, r, existing::recreate(host), restore).await
         }
         "admin" => {
             let c = compose(
                 host,
                 &["run", "--rm", "-T", "--no-deps", "api", "--config", "/etc/cctv/config.toml", Wizard::admin_command(r)],
             );
-            w.provision(id, c, r).await
+            w.provision(id, c, r).await?;
+            let mut r = r.clone();
+            r.settled = true;
+            Ok(generate(host, &r)?)
         }
         "server" => {
             let mut up = vec!["up", "-d", "--no-build", "--no-deps", "api"];
@@ -340,8 +340,11 @@ mod tests {
         assert!(o.contains(r#"source: "/home/me/my $$footage: \"1\"""#), "{o}");
         assert!(o.contains("group_add: [\"44\", \"988\"]") && o.contains("user: \"1000:1000\"") && o.contains("Asia/Seoul"));
         assert!(!o.contains("installer:") && !o.contains("haproxy"));
-        (r.installed, r.api_port) = (true, 8081);
+        let api = |o: &str| o.split("  api:\n").nth(1).unwrap().lines().nth(1).unwrap().trim().to_owned();
+        assert_eq!(api(&o), "profiles: [after-installation]", "not before old data is taken over");
+        (r.settled, r.installed, r.api_port) = (true, true, 8081);
         let o = override_file(&h, &r, "abc");
+        assert!(o.contains("\n  api:\n    profiles: !reset []\n"));
         assert!(o.contains("installer: { profiles: [setup] }") && o.contains("127.0.0.1:8081"));
     }
 

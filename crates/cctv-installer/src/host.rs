@@ -187,6 +187,14 @@ impl Host {
     }
 
     /// Name of a user on the host, else the number.
+    /// User and group id of a user.
+    pub fn user_id(&self, name: &str) -> Option<(u32, u32)> {
+        let passwd = self.etc("passwd");
+        let line = passwd.lines().find(|l| l.split(':').next() == Some(name))?;
+        let mut f = line.split(':').skip(2);
+        Some((f.next()?.parse().ok()?, f.next()?.parse().ok()?))
+    }
+
     pub fn user_name(&self, uid: u32) -> String {
         let passwd = self.etc("passwd");
         let found = passwd.lines().find_map(|l| {
@@ -229,8 +237,9 @@ impl Host {
 
     /// Fills in what is found out rather than asked.
     pub fn detect(mut self) -> Result<Self> {
-        ensure!(self.inside(&self.repo).join("compose.yaml").is_file(), "{} is not the source directory", self.repo.display());
         if self.kind == Kind::Compose {
+            let there = self.inside(&self.repo).join("compose.yaml").is_file();
+            ensure!(there, "{} is not the source directory", self.repo.display());
             // Never root: the owner of the source directory, who started this.
             let owner = self.owner(&self.repo).context("reading the source directory's owner")?;
             let (uid, gid) = if owner.0 == 0 { (NOBODY_IN_PARTICULAR, NOBODY_IN_PARTICULAR) } else { owner };
