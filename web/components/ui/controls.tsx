@@ -31,7 +31,7 @@ export function Checkbox({ checked, onChange, children, disabled }: { checked: b
 }
 
 export function RadioGroup<T extends string>({ label, value, options, onChange, disabled, className }: {
-  label: string; value: T; options: readonly { value: T; label: ReactNode }[]; onChange: (v: T) => void; disabled?: boolean; className?: string;
+  label: string; value: T; options: readonly { value: T; label: ReactNode; disabled?: boolean; title?: string }[]; onChange: (v: T) => void; disabled?: boolean; className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const key = (e: KeyboardEvent) => {
@@ -39,7 +39,8 @@ export function RadioGroup<T extends string>({ label, value, options, onChange, 
     if (!d) return;
     e.preventDefault();
     e.stopPropagation();
-    const i = (options.findIndex((o) => o.value === value) + d + options.length) % options.length;
+    let i = options.findIndex((o) => o.value === value);
+    do i = (i + d + options.length) % options.length; while (options[i]!.disabled && options[i]!.value !== value);
     onChange(options[i]!.value);
     (ref.current?.children[i] as HTMLElement | undefined)?.focus();
   };
@@ -47,7 +48,7 @@ export function RadioGroup<T extends string>({ label, value, options, onChange, 
   return (
     <div ref={ref} role="radiogroup" aria-label={label} className={cx('seg', className)} onKeyDown={key}>
       {options.map((o, i) => (
-        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} disabled={disabled} tabIndex={o.value === value || (none && !i) ? 0 : -1} onClick={() => onChange(o.value)}>{o.label}</button>
+        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} title={o.title} disabled={disabled || o.disabled} tabIndex={o.value === value || (none && !i) ? 0 : -1} onClick={() => onChange(o.value)}>{o.label}</button>
       ))}
     </div>
   );
@@ -94,5 +95,23 @@ export function Slider({ label, value, min, max, step, onChange, text }: { label
         <rect className="thumb" x={`${((value - min) / (max - min)) * 100}%`} y="20%" width="5" height="60%" transform="translate(-2.5 0)" />
       </svg>
     </div>
+  );
+}
+
+/** Number with its unit and our own steppers. Holds what is typed until it is a number in range. */
+export function NumberField({ label, value, min, max, step = 1, unit, onChange, disabled }: { label: string; value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void; disabled?: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const tidy = (v: number) => Number(Math.min(max, Math.max(min, v)).toFixed(4));
+  const n = draft === null ? value : Number(draft), ok = draft === null || (draft.trim() !== '' && Number.isFinite(n) && n >= min && n <= max);
+  const bump = (d: number) => { setDraft(null); onChange(tidy(value + d * step)); };
+  return (
+    <div className="number"><div className="input">
+      <input className="num" aria-label={label} inputMode="decimal" disabled={disabled} value={draft ?? String(value)} aria-invalid={!ok} title={`${min}~${max}`}
+        onChange={(e) => { setDraft(e.target.value); const v = Number(e.target.value); if (e.target.value.trim() && Number.isFinite(v) && v >= min && v <= max) onChange(v); }}
+        onBlur={() => { if (!ok && draft?.trim() && Number.isFinite(n)) onChange(tidy(n)); setDraft(null); }}
+        onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); bump(e.key === 'ArrowUp' ? 1 : -1); } }} />
+      {unit && <span className="dim">{unit}</span>}
+      <Button kind="ghost" icon="minus" aria-label={`${label} 줄이기`} tabIndex={-1} disabled={disabled || value <= min} onClick={() => bump(-1)} /><Button kind="ghost" icon="plus" aria-label={`${label} 늘리기`} tabIndex={-1} disabled={disabled || value >= max} onClick={() => bump(1)} />
+    </div>{!ok && <span className="bad">{min}~{max}</span>}</div>
   );
 }

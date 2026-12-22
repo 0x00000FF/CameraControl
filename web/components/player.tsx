@@ -1,10 +1,12 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { saveUrl } from '@/lib/api';
 import { changes, directory } from '@/lib/directory';
 import { statusStore, useEvent } from '@/lib/events';
 import { overlayOptions, type OverlayOptions } from '@/lib/overlay';
 import { useSession } from '@/lib/session';
+import { settingsStore } from '@/lib/settings';
 import type { Stage } from '@/lib/stage';
 import { useStore, useStoreValue } from '@/lib/store';
 import { fDateTime, fSpan, fStamp, fTime, fTimeMs, fDate, now } from '@/lib/time';
@@ -190,14 +192,15 @@ function PlaybackClock({ stage }: { stage: Stage }) {
 
 function StageMessage({ stage }: { stage: Stage }) {
   const mode = useStore(stage.mode), live = useStore(stage.live), pb = useStore(stage.playback), notice = useStore(stage.notice);
-  const online = useStoreValue(statusStore, (s) => s?.capture.online);
+  const setup = useStoreValue(settingsStore, (d) => !!d?.missing?.length), online = useStoreValue(statusStore, (s) => s?.capture.online);
   const [clock, setClock] = useState(0), [gone, setGone] = useState<number | null>(null);
   const waiting = mode === 'live' && live.mode === 'retry';
   useEffect(() => { if (!waiting) return; const t = setInterval(() => setClock(Date.now()), 250); return () => clearInterval(t); }, [waiting]);
   useEffect(() => { if (!notice) return; const t = setTimeout(() => setGone(notice.at), notice.idle ? 2500 : 6000); return () => clearTimeout(t); }, [notice]);
   let big: ReactNode = null, small: ReactNode = null;
   if (mode === 'live') {
-    if (online === false) { big = '신호 없음'; small = '카메라가 연결되어 있지 않습니다.'; }
+    if (setup) { big = '아직 설정하지 않았습니다'; small = <>카메라와 저장 위치를 정하면 영상이 나옵니다. <Link href="/settings?setup=1">설정 시작</Link></>; }
+    else if (online === false) { big = '신호 없음'; small = '카메라가 연결되어 있지 않습니다.'; }
     else if (live.mode === 'connecting') big = <><span className="spin" />영상 연결 중</>;
     else if (live.mode === 'retry') { big = live.why; small = `${Math.max(0, Math.ceil((live.at - (clock || live.at)) / 1000))}초 뒤 다시 연결`; }
   } else if (pb.error) big = pb.error;

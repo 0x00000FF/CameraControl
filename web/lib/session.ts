@@ -34,7 +34,9 @@ async function load() {
   setZone(s.timezone);
   sessionStore.update((x) => {
     const phase = s.setup_required ? 'setup' : s.authenticated ? 'ready' : 'signed-out';
-    if (phase === 'ready' && x.phase === 'ready' && x.owner === s.username) return x;
+    if (phase === 'ready' && x.phase === 'ready' && x.owner === s.username) {
+      return s.timezone === x.session?.timezone && s.camera_name === x.session.camera_name ? x : { ...x, session: s };
+    }
     return { phase, session: s, owner: phase === 'ready' ? s.username : x.owner, epoch: phase === 'ready' ? x.epoch + 1 : x.epoch };
   });
 }

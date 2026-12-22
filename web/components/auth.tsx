@@ -154,7 +154,13 @@ function Unreachable() {
 /** Sign-in, first-run and re-authentication windows, above whatever page is open. */
 export function AuthWindows() {
   const { phase } = useStore(sessionStore), reauth = useStore(reauthStore);
-  useEffect(() => { void checkSession(); }, []);
+  useEffect(() => {
+    void checkSession();
+    // Another tab may have signed out or changed the timezone meanwhile.
+    const f = () => { if (!document.hidden) void checkSession(); };
+    document.addEventListener('visibilitychange', f);
+    return () => document.removeEventListener('visibilitychange', f);
+  }, []);
   return <>
     {reauth && phase === 'ready' && <Reauth {...reauth} />}
     {phase === 'signed-out' && <SignIn />}

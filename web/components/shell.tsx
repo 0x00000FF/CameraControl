@@ -6,6 +6,7 @@ import { directory, refreshDirectory, refreshSoon } from '@/lib/directory';
 import { connectEvents, linkStore, statusStore, useEvent } from '@/lib/events';
 import { useQuery } from '@/lib/query';
 import { signOut, useSession } from '@/lib/session';
+import { loadSettings, settingsStore, unsaved, wantedPage } from '@/lib/settings';
 import { useStore, useStoreValue } from '@/lib/store';
 import { fBytes, fDate, fSpan, fTime, fWeekday, now } from '@/lib/time';
 import { DIRECTION_TEXT, type Motion, type Passage } from '@/lib/types';
@@ -18,7 +19,7 @@ import { Menu } from './ui/menu';
 import { Modal } from './ui/modal';
 import { toast, toastError, Toasts } from './ui/toast';
 
-const TABS = [['/', '라이브'], ['/passages', '출입 기록'], ['/recordings', '녹화'], ['/people', '인물'], ['/system', '시스템']] as const;
+const TABS = [['/', '라이브'], ['/passages', '출입 기록'], ['/recordings', '녹화'], ['/people', '인물'], ['/system', '시스템'], ['/settings', '설정']] as const;
 
 export function Shell({ children }: { children: ReactNode }) {
   const { ready, owner, phase, session } = useSession();
@@ -29,21 +30,22 @@ export function Shell({ children }: { children: ReactNode }) {
     void refreshDirectory().catch(() => {});
     return connectEvents();
   }, [ready]);
+  useEffect(() => { if (ready) loadSettings().then((d) => { if (d.missing?.length) router.replace('/settings?setup=1'); }, () => {}); }, [ready, router]);
   useEvent('passage', ({ passage: p }) => { if (p.person && !directory.get().byId.has(p.person.id)) refreshSoon(); });
   return (
     <div className={cx('shell', phase !== 'ready' && 'locked')}>
       <header className="top">
         <RecLamp />
         <b className="cam cut"><CameraName fallback={session?.camera_name ?? 'CCTV'} /></b>
-        <nav aria-label="화면">{TABS.map(([href, name]) => <Link key={href} href={href} prefetch={false} aria-current={path === href ? 'page' : undefined}>{name}</Link>)}</nav>
+        <nav aria-label="화면">{TABS.map(([href, name]) => <Link key={href} href={href} prefetch={false} aria-current={path === href ? 'page' : undefined} onNavigate={(e) => { if (unsaved.get() && path !== href) { e.preventDefault(); wantedPage.set(href); } }}>{name}</Link>)}</nav>
         <span className="grow" />
         <Today />
         <Clock />
         <Menu label="계정" icon="user" items={[{ label: '비밀번호 변경', icon: 'key', run: () => setPassword(true) }, { label: '계정 보안', icon: 'user', run: () => router.push('/system') }, { label: '로그아웃', icon: 'right', run: () => { signOut().catch(toastError); } }]}><span className="who-name cut">{session?.username ?? ''}</span></Menu>
       </header>
       <Alarms />
-      {/* Kept while signed out, so a new sign-in resumes the page; never shown to someone else. */}
-      <main key={owner ?? ''}>{owner !== null && children}</main>
+      {/* Kept while signed out, so a new sign-in resumes the page; never shown to someone else. A new timezone redraws every time shown. */}
+      <main key={`${owner ?? ''} ${session?.timezone ?? ''}`}>{owner !== null && children}</main>
       <StatusStrip />
       <AuthWindows />
       {phase === 'ready' && <Windows />}
@@ -72,8 +74,9 @@ const CameraName = ({ fallback }: { fallback: string }) => useStoreValue(statusS
 
 export function RecLamp() {
   const on = useStoreValue(statusStore, (s) => !!s?.capture.recording && s.capture.online), online = useStoreValue(statusStore, (s) => s?.capture.online), up = useStoreValue(linkStore, (l) => l.up);
-  const text = !up || online === undefined ? '연결 안 됨' : !online ? '신호 없음' : on ? 'REC' : '대기';
-  return <span className={cx('rec', up && on && 'on', up && online === false && 'lost')} role="status" aria-label={`녹화 상태: ${text === 'REC' ? '녹화 중' : text}`}><i aria-hidden="true" />{text}</span>;
+  const setup = useStoreValue(settingsStore, (d) => !!d?.missing?.length);
+  const text = !up || online === undefined ? '연결 안 됨' : setup ? '설정 전' : !online ? '신호 없음' : on ? 'REC' : '대기';
+  return <span className={cx('rec', up && on && 'on', up && online === false && !setup && 'lost')} role="status" aria-label={`녹화 상태: ${text === 'REC' ? '녹화 중' : text}`}><i aria-hidden="true" />{text}</span>;
 }
 
 export function Clock() {
@@ -95,12 +98,12 @@ function Today() {
 }
 
 function Alarms() {
-  const { ready } = useSession(), link = useStore(linkStore), status = useStore(statusStore);
+  const { ready } = useSession(), link = useStore(linkStore), status = useStore(statusStore), setup = !!useStore(settingsStore)?.missing?.length;
   const [tick, setTick] = useState(0);
   useEffect(() => { if (link.up || !ready) return; const t = setInterval(() => setTick(Date.now()), 500); return () => clearInterval(t); }, [link.up, ready]);
   const list: string[] = [];
   if (ready && !link.up && link.retryAt) { const s = Math.max(0, Math.ceil((link.retryAt - (tick || link.retryAt)) / 1000)); list.push(`서버와 연결이 끊겼습니다. ${s > 0 ? `${s}초 뒤 다시 연결합니다.` : '다시 연결하는 중입니다.'}`); }
-  if (link.up && status) {
+  if (link.up && status && !setup) {
     if (!status.capture.online) list.push('카메라 신호가 없습니다. 카메라 연결과 전원을 확인하세요. 녹화가 멈춰 있습니다.');
     if (status.storage.total_bytes && status.storage.free_bytes / status.storage.total_bytes < 0.05) list.push(`디스크 여유 공간이 ${fBytes(status.storage.free_bytes)}뿐입니다. 오래된 녹화부터 일찍 지워집니다.`);
     if (status.vision.enabled && !status.vision.ok) list.push('얼굴 인식이 멈춰 있습니다. 출입이 기록되지 않을 수 있습니다.');

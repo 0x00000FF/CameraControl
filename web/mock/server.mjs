@@ -1,9 +1,10 @@
 // Development stand-in for cctv-server, following docs/API.md. Never ship it.
 //   MOCK_PORT=8080  MOCK_SETUP=1 (first run)  MOCK_CONTINUOUS=1 (24 h recording)
-//   MOCK_NO_PASSKEY=1 (as if server.public_url were unset)
+//   MOCK_UNSET=1 (no camera or storage chosen yet; saving both starts it)  MOCK_NO_PASSKEY=1 (as if server.public_url were unset)
 // Sign in with admin / operator-1234; the setup token is "setup-token".
+// Settings: 60 fps makes the camera fail, a bitrate under 200 is invalid.
 // Passkey assertions are matched by credential id and challenge; signatures are not verified.
-// POST /__mock/{expire|stale|encoder|camera|wrong-codec|down} provokes failures.
+// POST /__mock/{expire|stale|encoder|camera|wrong-codec|down|bump} provokes failures.
 import http from 'node:http';
 import { createReadStream } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -165,6 +166,67 @@ function knownPasskey(b) {
 const requestOptions = () => { const c = challenge(); return { challenge_id: c, options: { publicKey: { challenge: c, rpId: 'localhost', timeout: 60000, userVerification: 'required', allowCredentials: [] } } }; };
 const passkeyReason = process.env.MOCK_NO_PASSKEY ? '설정 파일에 server.public_url이 없어 패스키를 쓸 수 없습니다.' : null;
 
+const settings = {
+  version: 4,
+  value: {
+    camera: { device: '/dev/v4l/by-id/usb-046d_Logitech_BRIO_8C2F11A0-video-index0', name: '정문 CAM-01', width: W, height: H, fps: FPS, timezone: null, door: DOOR, controls: { brightness: 128 } },
+    storage: { data_dir: '/srv/cctv/footage', retention_days: 30, min_free_gb: 50, unknown_face_ttl_hours: 24 },
+    video: { codec: 'h264', encoder: 'auto', vaapi_device: '/dev/dri/renderD128', bitrate_kbps: 4000, segment_seconds: 60 },
+    recording: { mode: CONTINUOUS ? 'continuous' : 'motion', pre_roll_seconds: 5, post_roll_seconds: 10 },
+    motion: { threshold: 0.004, hold_ms: 3000 },
+    vision: { enabled: true, fps: 10, threads: 4, match_threshold: 0.4, min_face_px: 48, track_timeout_ms: 2000 },
+  },
+};
+if (process.env.MOCK_UNSET) { settings.value.camera.device = settings.value.storage.data_dir = null; settings.value.camera.door = null; state.online = false; }
+const missingSettings = () => [...(settings.value.camera.device ? [] : ['camera.device']), ...(settings.value.storage.data_dir ? [] : ['storage.data_dir'])];
+const sizes = [[1920, 1080, [5, 15, 24, 30, 60]], [1280, 720, [10, 15, 30, 60]], [640, 480, [15, 30]]].map(([width, height, fps]) => ({ format: 'MJPG', width, height, fps }));
+const cameras = [
+  { device: '/dev/v4l/by-id/usb-046d_Logitech_BRIO_8C2F11A0-video-index0', name: 'Logitech BRIO', in_use: true, formats: sizes },
+  { device: '/dev/v4l/by-id/usb-Generic_USB_Camera-video-index0', name: 'USB Camera', in_use: false, formats: sizes.slice(1) },
+];
+const control = (name, label, type, min, max, step, def, value, menu = []) => ({ name, label, type, min, max, step, default: def, value, inactive: false, menu });
+const cameraControls = [
+  control('brightness', 'Brightness', 'int', 0, 255, 1, 128, 128), control('contrast', 'Contrast', 'int', 0, 255, 1, 128, 128), control('saturation', 'Saturation', 'int', 0, 255, 1, 128, 128), control('gain', 'Gain', 'int', 0, 255, 1, 0, 12),
+  control('power_line_frequency', 'Power Line Frequency', 'menu', 0, 2, 1, 2, 2, [{ value: 0, label: 'Disabled' }, { value: 1, label: '50 Hz' }, { value: 2, label: '60 Hz' }]),
+  control('auto_exposure', 'Auto Exposure', 'menu', 0, 3, 1, 3, 3, [{ value: 1, label: 'Manual Mode' }, { value: 3, label: 'Aperture Priority Mode' }]),
+  control('exposure_time_absolute', 'Exposure Time, Absolute', 'int', 3, 2047, 1, 250, 250), control('white_balance_automatic', 'White Balance, Automatic', 'bool', 0, 1, 1, 1, 1), control('white_balance_temperature', 'White Balance Temperature', 'int', 2000, 7500, 10, 4000, 4600),
+];
+const activity = () => { const v = (n) => cameraControls.find((c) => c.name === n); v('exposure_time_absolute').inactive = v('auto_exposure').value !== 1; v('white_balance_temperature').inactive = !!v('white_balance_automatic').value; return cameraControls; };
+const encoders = [['vaapi', 'h264', true], ['vaapi', 'hevc', true], ['vaapi', 'av1', false, '이 GPU는 AV1 인코딩을 지원하지 않습니다.'], ['software', 'h264', true], ['software', 'hevc', true], ['software', 'av1', false, 'ffmpeg에 libsvtav1이 없습니다.']].map(([encoder, codec, available, reason = null]) => ({ encoder, codec, available, reason }));
+const roots = ['/srv/cctv', '/mnt/backup'], dirs = new Set(['/srv/cctv', '/srv/cctv/footage', '/srv/cctv/old', '/srv/cctv/old/2025', '/mnt/backup', '/mnt/backup/cctv']);
+const volumes = [{ path: '/srv/cctv', fs: 'ext4', total_bytes: 982e9, free_bytes: 611e9, writable: true }, { path: '/mnt/backup', fs: 'xfs', total_bytes: 4e12, free_bytes: 3.4e12, writable: false }];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function settingsApi(m, parts, q, req, json, done, user) {
+  const s = sessions.get(cookieOf(req)), what = parts.slice(1).join('/');
+  if (m !== 'GET' && Date.now() - s.fresh > 10 * MIN) throw new Fail(403, 'reauth_required', '다시 인증해야 합니다.');
+  const out = () => ({ settings: settings.value, version: settings.version, missing: missingSettings(), system_timezone: TZ });
+  if (!what && m === 'GET') return json(out());
+  if (!what && m === 'PUT') {
+    const b = await readJson(req), v = b.settings, fields = {};
+    if (b.version !== settings.version) throw new Fail(409, 'version_conflict', '다른 곳에서 설정이 먼저 바뀌었습니다.');
+    if (v.video.bitrate_kbps < 200) fields['video.bitrate_kbps'] = '200 이상이어야 합니다.';
+    if (!v.camera.name.trim()) fields['camera.name'] = '이름을 입력하세요.';
+    if (Object.keys(fields).length) throw Object.assign(new Fail(422, 'invalid_settings', '설정 값이 올바르지 않습니다.'), { fields });
+    if (v.camera.fps === 60 && settings.value.camera.fps !== 60 && !q.has('force')) { await sleep(2500); throw new Fail(422, 'camera_failed', '10초 안에 카메라 영상이 들어오지 않아 이전 설정으로 되돌렸습니다.'); }
+    await sleep(600);
+    if (!settings.value.camera.device && v.camera.device) state.online = true;
+    settings.value = v; settings.version++;
+    log(user, 'settings.update', JSON.stringify(v.camera.name));
+    return json({ ...out(), restarted: ['capture'] });
+  }
+  if (what === 'cameras') return json(cameras);
+  if (what === 'camera/controls') { if (m === 'PUT') { for (const [k, x] of Object.entries(await readJson(req))) { const c = cameraControls.find((y) => y.name === k); if (!c) throw bad(`없는 항목: ${k}`); c.value = x; } return done(); } return json(activity()); }
+  if (what === 'encoders') return json(encoders);
+  if (what === 'storage/volumes') return json(volumes);
+  if (what === 'storage/directories') {
+    const p = m === 'POST' ? (await readJson(req)).path : q.get('path');
+    if (!roots.some((r) => p === r || p.startsWith(`${r}/`))) throw new Fail(403, 'outside_roots', '허용된 저장 위치 밖입니다.');
+    if (m === 'POST') { if (dirs.has(p)) throw new Fail(409, 'exists', '이미 있는 폴더입니다.'); dirs.add(p); return done(); }
+    return json([...dirs].filter((d) => d.startsWith(`${p}/`) && !d.slice(p.length + 1).includes('/')).map((d) => ({ name: d.split('/').at(-1), path: d, writable: d.startsWith('/srv') })));
+  }
+  throw missing();
+}
+
 const visionMs = () => 31 + Math.sin(Date.now() / 9000) * 6;
 let motion = { active: false, score: 0, regions: [] }, frames = 0;
 function status() {
@@ -179,7 +241,7 @@ function status() {
     storage: { total_bytes: 982e9, free_bytes: 611e9, recordings_bytes: 318e9, oldest_at: iso(SEG0), retention_days: 30 },
     uptime_s: 273_000 + (Date.now() - boot) / 1000,
     today: { in: n((p) => p.direction === 'in'), out: n((p) => p.direction === 'out'), unknown_direction: n((p) => p.direction === 'unknown'), unregistered: n((p) => p.person_id && !people.get(p.person_id)?.registered) },
-    camera: { name: '정문 CAM-01', width: W, height: H, fps: FPS, door: DOOR },
+    camera: { name: settings.value.camera.name, width: W, height: H, fps: FPS, door: settings.value.camera.door },
   };
 }
 
@@ -216,7 +278,7 @@ async function api(req, res, url) {
   const user = userOf(req), route = `${m} ${parts[0]}`;
   const signIn = () => { const id = randomUUID(); sessions.set(id, { user: state.user, fresh: Date.now() }); log(state.user, 'login', ''); res.setHeader('set-cookie', `cctv_session=${id}; HttpOnly; SameSite=Strict; Path=/`); json({ status: 'ok' }); };
 
-  if (route === 'GET session') return json({ authenticated: !!user, setup_required: state.setup, username: user ?? null, timezone: TZ, camera_name: '정문 CAM-01' });
+  if (route === 'GET session') return json({ authenticated: !!user, setup_required: state.setup, username: user ?? null, timezone: settings.value.camera.timezone ?? TZ, camera_name: settings.value.camera.name });
   if (route === 'POST setup') {
     const b = await readJson(req);
     if (!state.setup) throw new Fail(409, 'already_set_up', '이미 설정이 끝났습니다.');
@@ -291,6 +353,7 @@ async function api(req, res, url) {
     }
     throw missing();
   }
+  if (parts[0] === 'settings') return settingsApi(m, parts, q, req, json, done, user);
   if (url.pathname === '/api/tracks') return json(tracks(q));
   if (url.pathname === '/api/timeline') return json(timeline(q));
   if (url.pathname === '/api/timeline/thumb.jpg') {
@@ -413,7 +476,8 @@ async function api(req, res, url) {
 
 const wss = new WebSocketServer({ noServer: true });
 const liveViewers = new Set(), eventViewers = new Set();
-const control = {
+const failures = {
+  bump() { settings.version++; settings.value = { ...settings.value, storage: { ...settings.value.storage, retention_days: 45 } }; },
   stale() { for (const s of sessions.values()) s.fresh = 0; },
   expire() { sessions.clear(); for (const w of [...liveViewers, ...eventViewers]) w.close(1008); },
   encoder() { live.restart(); },
@@ -424,7 +488,7 @@ const control = {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
-  if (url.pathname.startsWith('/__mock/')) { control[url.pathname.slice(8)]?.(); return res.end('ok\n'); }
+  if (url.pathname.startsWith('/__mock/')) { failures[url.pathname.slice(8)]?.(); return res.end('ok\n'); }
   if (state.down) return req.socket.destroy();
   if (!url.pathname.startsWith('/api/')) {
     res.writeHead(404); return res.end();
@@ -433,7 +497,7 @@ const server = http.createServer((req, res) => {
     if (!(e instanceof Fail)) console.error(e);
     if (res.headersSent) return res.destroy();
     res.writeHead(e.status ?? 500, { 'content-type': 'application/json', ...e.headers });
-    res.end(JSON.stringify({ error: { code: e.code ?? 'internal', message: e.message } }));
+    res.end(JSON.stringify({ error: { code: e.code ?? 'internal', message: e.message, fields: e.fields } }));
   });
 });
 server.on('upgrade', (req, socket, head) => {

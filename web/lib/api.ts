@@ -1,12 +1,12 @@
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string, readonly retryAfter: number | null = null) { super(message); }
+  constructor(readonly status: number, readonly code: string, message: string, readonly retryAfter: number | null = null, readonly fields: Record<string, string> = {}) { super(message); }
 }
 /** The person closed a dialog the request depended on; not worth reporting. */
 export class Cancelled extends Error { constructor() { super('취소했습니다.'); } }
 
 type QueryValue = string | number | boolean | null | undefined | readonly (string | number)[];
 export type Query = Record<string, QueryValue>;
-export interface Options { query?: Query; body?: unknown; form?: FormData; signal?: AbortSignal; keepSession?: boolean }
+export interface Options { keepalive?: boolean; query?: Query; body?: unknown; form?: FormData; signal?: AbortSignal; keepSession?: boolean }
 
 const hooks = {
   unauthorized: () => {},
@@ -32,6 +32,7 @@ export async function request(method: string, path: string, o: Options = {}, rep
       method,
       credentials: 'same-origin',
       signal: o.signal,
+      keepalive: o.keepalive,
       headers: o.body === undefined ? undefined : { 'content-type': 'application/json' },
       body: o.form ?? (o.body === undefined ? undefined : JSON.stringify(o.body)),
     });
@@ -41,8 +42,10 @@ export async function request(method: string, path: string, o: Options = {}, rep
   }
   if (res.ok) return res;
   let code = `http_${res.status}`, message = res.status >= 502 ? 'API 서버가 응답하지 않습니다.' : `요청이 실패했습니다 (HTTP ${res.status}).`;
+  let fields: Record<string, string> | undefined;
   try {
-    const { error } = (await res.json()) as { error?: { code?: string; message?: string } };
+    const { error } = (await res.json()) as { error?: { code?: string; message?: string; fields?: Record<string, string> } };
+    fields = error?.fields;
     if (error?.code) code = error.code;
     if (error?.message) message = error.message;
   } catch { /* not a JSON error; the generic message stands */ }
@@ -51,7 +54,7 @@ export async function request(method: string, path: string, o: Options = {}, rep
     return request(method, path, o, true);
   }
   if (res.status === 401 && !o.keepSession) hooks.unauthorized();
-  throw new ApiError(res.status, code, message, Number(res.headers.get('retry-after')) || null);
+  throw new ApiError(res.status, code, message, Number(res.headers.get('retry-after')) || null, fields);
 }
 
 export async function api<T = void>(method: string, path: string, o?: Options): Promise<T> {

@@ -93,6 +93,22 @@ export interface RecordedTrack {
   /** `t` is in ms after the requested `from`. */
   points: { t: number; body: NormRect | null; face: NormRect | null }[];
 }
+export type Codec = 'h264' | 'hevc' | 'av1';
+export type EncoderKind = 'auto' | 'vaapi' | 'software';
+export interface Settings {
+  camera: { device: string | null; name: string; width: number; height: number; fps: number; timezone: string | null; door: NormRect | null; controls: Record<string, number> };
+  storage: { data_dir: string | null; retention_days: number; min_free_gb: number; unknown_face_ttl_hours: number };
+  video: { codec: Codec; encoder: EncoderKind; vaapi_device: string; bitrate_kbps: number; segment_seconds: number };
+  recording: { mode: 'motion' | 'continuous'; pre_roll_seconds: number; post_roll_seconds: number };
+  motion: { threshold: number; hold_ms: number };
+  vision: { enabled: boolean; fps: number; threads: number; match_threshold: number; min_face_px: number; track_timeout_ms: number };
+}
+export interface SettingsDoc { settings: Settings; version: number; system_timezone?: string; missing?: string[] }
+export interface CameraInfo { device: string; name: string; in_use: boolean; formats: { format: string; width: number; height: number; fps: number[] }[] }
+export interface CameraControl { name: string; label: string; type: 'int' | 'bool' | 'menu'; min: number; max: number; step: number; default: number; value: number; inactive: boolean; menu: { value: number; label: string }[] }
+export interface EncoderInfo { encoder: 'vaapi' | 'software'; codec: Codec; available: boolean; reason: string | null }
+export interface Volume { path: string; fs: string; total_bytes: number; free_bytes: number; writable: boolean }
+export interface Directory { name: string; path: string; writable: boolean }
 export interface AuditItem { id: number; at: string; username: string | null; action: string; detail: string | null; ip: string | null }
 export interface Page<T> { items: T[]; next_cursor: string | null }
 
