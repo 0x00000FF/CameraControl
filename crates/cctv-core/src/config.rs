@@ -62,6 +62,10 @@ pub struct Server {
     pub listen: SocketAddr,
     /// Static Next.js export; API only when unset.
     pub web_dir: Option<PathBuf>,
+    /// URL users open, e.g. "https://cctv.tailnet.ts.net". Its host is the
+    /// WebAuthn RP ID; passkeys are off when unset. Changing the host
+    /// invalidates registered passkeys.
+    pub public_url: Option<String>,
     /// Extra allowed Origins, e.g. "https://cctv.tailnet.ts.net".
     pub allowed_origins: Vec<String>,
     pub secure_cookie: bool,
@@ -72,6 +76,7 @@ impl Default for Server {
         Self {
             listen: ([127, 0, 0, 1], 8080).into(),
             web_dir: None,
+            public_url: None,
             allowed_origins: vec![],
             secure_cookie: false,
             session_hours: 12,

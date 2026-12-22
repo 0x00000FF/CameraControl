@@ -13,6 +13,7 @@ dir = "/path/to/models"            # filled by scripts/fetch-models.sh
 [server]
 listen = "127.0.0.1:8080"
 # web_dir = "/path/to/web/out"
+# public_url = "https://host.example.ts.net"  # needed for passkeys; host name, not an IP
 # allowed_origins = ["https://host.example.ts.net"]
 secure_cookie = false              # true when served over HTTPS
 
