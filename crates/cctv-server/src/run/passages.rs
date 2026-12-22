@@ -79,7 +79,7 @@ async fn flush(app: &App, waiting: &mut VecDeque<(Job, u32)>) {
         .await;
         match stored {
             Ok(Ok(row)) => {
-                app.tracks.passage_stored(*run, p.track_id);
+                app.tracks.passage_stored(*run, p);
                 app.hub.publish(
                     json!({"type": "passage", "passage": view::passage(&row)}).to_string(),
                 );

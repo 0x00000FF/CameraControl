@@ -797,6 +797,7 @@ impl Track {
         let middle = Visit { progress: 0.5, ..v };
         Passage {
             track_id: self.id,
+            joined_track_ids: vec![],
             started_at: self.started,
             ended_at: self.ended,
             direction: if v.entering {

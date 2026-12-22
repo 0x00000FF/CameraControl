@@ -446,8 +446,7 @@ impl Pipeline {
         if let Some(newer) = self.people.remove(&id)
             && let Some(p) = self.people.get_mut(&older)
         {
-            p.absorb(newer);
-            p.parts.push(id);
+            p.absorb(newer, id);
             p.identify(&self.known, self.threshold);
         }
     }
@@ -502,8 +501,8 @@ impl Pipeline {
         if let Some(next) = self.continuation(&person) {
             tracing::debug!("track {id} went on as {next}");
             let newer = self.people.remove(&next)?;
-            person.absorb(newer);
-            person.parts.push(id);
+            // The later id is still in use, so this one becomes the part.
+            person.absorb(newer, id);
             person.identify(&self.known, self.threshold);
             self.people.insert(next, person);
             return None;

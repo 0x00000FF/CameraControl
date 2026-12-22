@@ -91,7 +91,7 @@ An unregistered group has `name` null and a number `temp_no`, shown as 미등록
 - `GET /api/recordings/at?t=` → `{id, offset_s}` or 404
 
 ### Boxes for playback
-- `GET /api/tracks?from&to` (max 10 min) → `{tracks:[{track_id, passage_id|null, person:{id, name|null, temp_no|null, registered, color|null}|null, similarity|null, points:[{t, body:NormRect|null, face:NormRect|null}]}]}`, `t` in ms after `from`, ascending. `track_id` is a string, unique across restarts. Identity is the passage's current one, so corrections, registration, merges and deletions show on old footage too. Kept as long as the footage.
+- `GET /api/tracks?from&to` (max 10 min) → `{tracks:[{track_id, passage_id|null, person:{id, name|null, temp_no|null, registered, color|null}|null, similarity|null, points:[{t, body:NormRect|null, face:NormRect|null}]}]}`, `t` in ms after `from`, ascending. `track_id` is a string, unique across restarts. Several tracks can share a `passage_id`: somebody lost for a moment is one passage, and all their boxes carry its identity. Identity is the passage's current one, so corrections, registration, merges and deletions show on old footage too. Kept as long as the footage.
 
 ## Audit
 `GET /api/audit?limit&cursor` → `{items:[{id, at, username, action, detail, ip}], next_cursor}`: logins, playback, exports, person changes, deletions, `backup`, `recovery_key`, `retention_pause`, `retention_resume`. All action names are listed in crates/cctv-server/ERRORS.md.

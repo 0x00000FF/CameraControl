@@ -1,6 +1,6 @@
 mod common;
 
-use cctv_core::{NormRect, TrackBox, TrackUpdate};
+use cctv_core::{NormRect, Passage, TrackBox, TrackUpdate};
 use cctv_store::{MotionSpan, OutageKind, Span};
 use chrono::{DateTime, Duration, Utc};
 use common::*;
@@ -659,7 +659,9 @@ async fn boxes_for_playback_show_who_it_is_now() {
     );
     // The passage knows better than the guess: it was somebody else.
     let p = r.pass_track(t, Some(embedding(1)), run, 1).await;
-    r.app.tracks.passage_stored(run, 1);
+    r.app
+        .tracks
+        .passage_stored(run, &passage(t, Some(embedding(1)), 1));
     let v = get().await;
     assert_eq!(
         (&v[0]["passage_id"], &v[0]["person"]["temp_no"]),
@@ -715,6 +717,61 @@ async fn boxes_for_playback_show_who_it_is_now() {
         .0,
         400
     );
+}
+
+/// Somebody lost for a moment has two tracks but one passage.
+#[tokio::test]
+async fn boxes_of_joined_tracks_carry_the_passage_s_name() {
+    let (r, c) = rig().await;
+    let t = ago(5);
+    let run = next_run();
+    let known = r.pass(ago(50), Some(embedding(0))).await.person.unwrap().id;
+    let get = async || {
+        let range = format!("from={}&to={}", time(t), time(t + Duration::minutes(1)));
+        let (_, v) = c.get(&format!("/api/tracks?{range}")).await;
+        let v = v["tracks"].as_array().unwrap().clone();
+        assert_eq!(v.len(), 2);
+        v
+    };
+    // Vision had a wrong guess about the first of them.
+    r.app.tracks.add(run, &boxes(t, 1, Some(known)));
+    r.app
+        .tracks
+        .add(run, &boxes(t + Duration::seconds(1), 2, None));
+    r.app.tracks.flush(&r.app.store).await;
+    let whole = std::sync::Arc::new(Passage {
+        joined_track_ids: vec![1],
+        ..passage(t, Some(embedding(1)), 2)
+    });
+    let p = (r.app.store.insert_passage(run, whole.clone()).await).unwrap();
+    r.app.tracks.passage_stored(run, &whole);
+    let who = p.person.unwrap().id;
+    assert_ne!(who, known);
+    for x in get().await {
+        assert_eq!(
+            (&x["passage_id"], &x["person"]["id"]),
+            (&json!(p.id), &json!(who))
+        );
+    }
+    // Boxes of it that are not stored yet, too.
+    r.app
+        .tracks
+        .add(run, &boxes(t + Duration::seconds(2), 1, None));
+    assert!(get().await.iter().all(|x| x["person"]["id"] == who));
+
+    let (status, _) = c
+        .post(
+            &format!("/api/people/{known}/register"),
+            json!({"name": "이영희", "note": "", "consent": true}),
+        )
+        .await;
+    assert_eq!(status, 200);
+    c.patch(
+        &format!("/api/passages/{}", p.id),
+        json!({"person_id": known}),
+    )
+    .await;
+    assert!(get().await.iter().all(|x| x["person"]["name"] == "이영희"));
 }
 
 /// Everything at work on the fake camera.

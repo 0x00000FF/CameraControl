@@ -77,6 +77,7 @@ impl Rig {
             "person_labels",
             "person_alias",
             "passages",
+            "passage_tracks",
             "faces",
             "recordings",
             "track_chunks",
@@ -162,6 +163,7 @@ fn face(who: usize) -> Embedding {
 fn passage(at: DateTime<Utc>, who: usize) -> Arc<Passage> {
     Arc::new(Passage {
         track_id: who as u64,
+        joined_track_ids: vec![who as u64 + 100],
         started_at: at,
         ended_at: at + Duration::seconds(3),
         direction: Direction::In,

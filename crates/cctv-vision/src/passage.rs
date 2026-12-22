@@ -375,8 +375,9 @@ impl Person {
             .and_then(|c| identify(&c, gallery, threshold));
     }
 
-    /// This lost person was found again as `newer`.
-    pub fn absorb(&mut self, newer: Person) {
+    /// This lost person was found again as `newer`. `part` is the one of the
+    /// two track ids that is given up.
+    pub fn absorb(&mut self, newer: Person, part: u64) {
         self.trail.extend(newer.trail);
         self.faces.absorb(newer.faces);
         self.looks = match (self.looks.take(), newer.looks) {
@@ -384,6 +385,7 @@ impl Person {
             (mine, theirs) => mine.or(theirs),
         };
         self.parts.extend(newer.parts);
+        self.parts.push(part);
         self.strange.clear();
         self.agreed_at = newer.agreed_at;
         self.face_now = newer.face_now;
@@ -415,6 +417,7 @@ impl Person {
             similarity: self.identity.map(|i| i.1),
             face,
             snapshot_jpeg: jpeg(picture(&self.snapshot.frame), 85),
+            joined_track_ids: self.parts,
         }
     }
 }
@@ -631,5 +634,12 @@ mod tests {
         assert!(ended.gap_to(&person(1.0, 900.0, 1)).is_none(), "place");
         assert!(ended.gap_to(&person(2.0, 550.0, 1)).is_none(), "time");
         assert!(ended.gap_to(&person(0.1, 550.0, 1)).is_none(), "both there");
+
+        // Lost twice: every id under which boxes went out is in the passage.
+        let (mut first, mut second) = (ended, person(1.0, 550.0, 1));
+        second.absorb(person(2.0, 550.0, 1), 2);
+        first.absorb(second, 1);
+        let p = first.into_passage(3, |_| Bgr::new(8, 8));
+        assert_eq!((p.track_id, p.joined_track_ids), (3, vec![2, 1]));
     }
 }

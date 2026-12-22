@@ -96,6 +96,7 @@ fn sample(e: Embedding, quality: f32) -> FaceSample {
 fn passage(at: DateTime<Utc>, person: Option<(i64, f32)>, face: Option<Embedding>) -> Passage {
     Passage {
         track_id: 1,
+        joined_track_ids: vec![],
         started_at: at,
         ended_at: at + Duration::seconds(3),
         direction: Direction::In,
@@ -1086,6 +1087,73 @@ async fn boxes_follow_the_passage_s_identity() {
         .await
         .unwrap();
     assert_eq!(part[0].points.len(), 10);
+}
+
+#[tokio::test]
+async fn joined_tracks_show_the_passage_s_identity() {
+    let r = rig().await;
+    let t = DateTime::from_timestamp_millis(Utc::now().timestamp_millis() - 60_000).unwrap();
+    let a = r.store.create_person("김철수", "").await.unwrap();
+    let b = r.store.create_person("이영희", "").await.unwrap();
+    let run = key();
+    // Tracks 2 and 3 became part of passage 1; 4 is somebody else, and so is
+    // track 2 of another run.
+    let mut chunks: Vec<_> = (1..=4)
+        .map(|n| TrackChunk {
+            track_id: n,
+            ..chunk(run, t + Duration::seconds(n as i64), 5)
+        })
+        .collect();
+    let elsewhere = key();
+    chunks.push(TrackChunk {
+        track_id: 2,
+        ..chunk(elsewhere, t, 5)
+    });
+    r.store.put_tracks(&chunks).await.unwrap();
+    let joined = Arc::new(Passage {
+        joined_track_ids: vec![2, 3],
+        ..passage(t, Some((a.id, 0.8)), None)
+    });
+    let p = r.store.insert_passage(run, joined.clone()).await.unwrap();
+    // A retry after a lost acknowledgement changes nothing.
+    assert_eq!(r.store.insert_passage(run, joined).await.unwrap().id, p.id);
+
+    let names = async || {
+        let rows = r.store.tracks(t, t + Duration::minutes(1)).await.unwrap();
+        assert_eq!(rows.len(), 5);
+        let mut v: Vec<_> = rows
+            .into_iter()
+            .map(|x| {
+                (
+                    x.run != run,
+                    x.track_id,
+                    x.passage_id,
+                    x.person.and_then(|p| p.name),
+                )
+            })
+            .collect();
+        v.sort();
+        v
+    };
+    let expect = |name: Option<&str>| {
+        let of = |n| (false, n, Some(p.id), name.map(str::to_owned));
+        vec![
+            of(1),
+            of(2),
+            of(3),
+            (false, 4, None, None),
+            (true, 2, None, None),
+        ]
+    };
+    assert_eq!(names().await, expect(Some("김철수")));
+    for (who, name) in [(Some(b.id), Some("이영희")), (None, None)] {
+        let patch = PassagePatch {
+            person_id: Some(who),
+            ..Default::default()
+        };
+        r.store.update_passage(p.id, patch).await.unwrap();
+        assert_eq!(names().await, expect(name));
+    }
 }
 
 #[tokio::test]

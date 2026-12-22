@@ -157,7 +157,9 @@ impl Store {
                     (SELECT l.color FROM person_labels pl JOIN labels l ON l.id = pl.label_id
                      WHERE pl.person_id = pe.id ORDER BY l.id LIMIT 1) AS color
              FROM track_chunks c
-             LEFT JOIN passages p ON p.run = c.run AND p.track_no = c.track_no
+             LEFT JOIN passages p ON p.id = coalesce(
+                 (SELECT o.id FROM passages o WHERE o.run = c.run AND o.track_no = c.track_no),
+                 (SELECT j.passage_id FROM passage_tracks j WHERE j.run = c.run AND j.track_no = c.track_no))
              LEFT JOIN people pe ON pe.id = p.person_id
              WHERE c.span && tstzrange($1, $2, '[)') ORDER BY c.started_at",
         )

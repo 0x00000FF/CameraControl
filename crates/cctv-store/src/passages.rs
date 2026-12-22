@@ -288,6 +288,18 @@ impl Store {
         .bind(p.face.as_ref().map(|_| &self.0.model))
         .execute(&mut *c)
         .await?;
+        if !p.joined_track_ids.is_empty() {
+            let joined: Vec<i64> = p.joined_track_ids.iter().map(|t| *t as i64).collect();
+            query(
+                "INSERT INTO passage_tracks(run, track_no, passage_id)
+                 SELECT $1, t, $3 FROM unnest($2::bigint[]) t ON CONFLICT DO NOTHING",
+            )
+            .bind(run)
+            .bind(joined)
+            .bind(id)
+            .execute(&mut *c)
+            .await?;
+        }
         let mut used: Vec<String> = snapshot.into_iter().collect();
         used.extend(face.iter().map(|f| f.0.clone()));
         untrash(c, at.id, &used).await?;

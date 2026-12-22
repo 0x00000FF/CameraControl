@@ -1,6 +1,6 @@
 //! Collects the boxes vision reports and stores them in chunks, for drawing
 //! on recordings. What is not stored yet is served from here.
-use cctv_core::TrackUpdate;
+use cctv_core::{Passage, TrackUpdate};
 use cctv_store::{Store, TrackChunk, TrackPerson, TrackPoint, TrackRow};
 use chrono::{DateTime, Utc};
 use std::{
@@ -63,10 +63,13 @@ impl Tracks {
     }
 
     /// The passage is stored; from now on it says who this was.
-    pub fn passage_stored(&self, run: i64, track_id: u64) {
-        if let Some(l) = self.state().live.get_mut(&(run, track_id)) {
-            l.person_id = None;
-            l.similarity = None;
+    pub fn passage_stored(&self, run: i64, p: &Passage) {
+        let mut s = self.state();
+        for track_id in p.joined_track_ids.iter().chain([&p.track_id]) {
+            if let Some(l) = s.live.get_mut(&(run, *track_id)) {
+                l.person_id = None;
+                l.similarity = None;
+            }
         }
     }
 

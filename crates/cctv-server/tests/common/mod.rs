@@ -214,6 +214,7 @@ pub fn next_run() -> i64 {
 pub fn passage(at: DateTime<Utc>, face: Option<Embedding>, track_id: u64) -> Passage {
     Passage {
         track_id,
+        joined_track_ids: vec![],
         started_at: at,
         ended_at: at + chrono::Duration::seconds(2),
         direction: Direction::In,

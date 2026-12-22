@@ -102,6 +102,9 @@ pub enum Direction {
 /// One person passing, emitted once when the track ends.
 pub struct Passage {
     pub track_id: u64,
+    /// Other tracks that turned out to be the same person, lost for a moment.
+    /// Their boxes went out under these ids and belong to this passage.
+    pub joined_track_ids: Vec<u64>,
     pub started_at: DateTime<Utc>,
     pub ended_at: DateTime<Utc>,
     pub direction: Direction,
