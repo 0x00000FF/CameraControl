@@ -4,7 +4,7 @@
 // Sign in with admin / operator-1234; the setup token is "setup-token".
 // Settings: 60 fps makes the camera fail, a bitrate under 200 is invalid.
 // Passkey assertions are matched by credential id and challenge; signatures are not verified.
-// POST /__mock/{expire|stale|encoder|camera|wrong-codec|down|bump} provokes failures.
+// POST /__mock/{expire|stale|encoder|camera|wrong-codec|down|bump|full|soon|low|roomy} provokes failures.
 import http from 'node:http';
 import { createReadStream, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -207,7 +207,7 @@ const restamped = new Map();
 function recordingOut(x) {
   const age = Date.now() - x.e, fresh = age < 8000, failed = x.id % 7 === 3 && !restamped.has(x.id);
   return { id: x.id, started_at: iso(x.s), ended_at: iso(x.e), bytes: clipOf(x).bytes, had_motion: x.moved, sha256: fresh ? null : sha(x), timestamps: fresh ? [] : [
-    { service_id: 'freetsa', name: 'freeTSA.org', kind: 'rfc3161', status: failed ? 'failed' : Date.now() - (restamped.get(x.id) ?? 0) < 4000 ? 'queued' : 'confirmed', time: failed ? null : iso(x.e + 3200), bitcoin_block: null, error: failed ? { code: 'stamp_unreachable', params: { detail: 'connection timed out' }, message: 'The timestamp service could not be reached' } : null },
+    { service_id: 'freetsa', name: 'freeTSA.org', kind: 'rfc3161', status: failed ? 'failed' : Date.now() - (restamped.get(x.id) ?? 0) < 4000 ? 'queued' : 'confirmed', time: failed ? null : iso(x.e + 3200), bitcoin_block: null, error: failed ? { code: 'stamp_timeout', params: { host: 'freetsa.org' }, message: 'no answer from freetsa.org in time' } : null },
     { service_id: 'ots-alice', name: 'OpenTimestamps Alice', kind: 'opentimestamps', status: age > 6 * 3600_000 ? 'confirmed' : 'pending', time: age > 6 * 3600_000 ? iso(x.e + 3 * 3600_000) : null, bitcoin_block: age > 6 * 3600_000 ? 930_000 - Math.floor(age / 600_000) : null, error: null },
   ] };
 }
@@ -234,7 +234,7 @@ async function settingsApi(m, parts, q, req, json, done, user) {
     return json({ ...out(), restarted: ['capture'] });
   }
   if (what === 'timestamp-presets') return json(presets);
-  if (what === 'timestamp-test') { const b = await readJson(req); await sleep(500); const ok = !b.url.includes('bad'); return json({ ok, time: ok ? iso(Date.now()) : null, latency_ms: 412, error: ok ? null : { code: 'stamp_unreachable', params: { detail: 'invalid peer certificate' }, message: 'The TLS certificate could not be verified' } }); }
+  if (what === 'timestamp-test') { const b = await readJson(req); await sleep(500); const ok = !b.url.includes('bad'); return json({ ok, time: ok ? iso(Date.now()) : null, latency_ms: 412, error: ok ? null : { code: 'stamp_connection_failed', params: { host: new URL(b.url).host, detail: 'invalid peer certificate' }, message: 'The TLS certificate could not be verified' } }); }
   if (what === 'cameras') return json(cameras);
   if (what === 'camera/controls') { if (m === 'PUT') { for (const [k, x] of Object.entries(await readJson(req))) { const c = cameraControls.find((y) => y.name === k); if (!c) throw bad(`unknown control ${k}`); c.value = x; } return done(); } return json(activity()); }
   if (what === 'encoders') return json(encoders);
@@ -250,16 +250,25 @@ async function settingsApi(m, parts, q, req, json, done, user) {
 
 const visionMs = () => 31 + Math.sin(Date.now() / 9000) * 6;
 let motion = { active: false, score: 0, regions: [] }, frames = 0;
+let current = null;
+/** Pre-roll included; follows the same conditions as capture.recording. */
+function openSince() {
+  const on = state.online && (CONTINUOUS || motion.active || Date.now() < state.recordUntil);
+  current = on ? current ?? iso(Math.max(CONTINUOUS ? recs.at(-1)?.e ?? 0 : 0, Date.now() - 5000)) : null;
+  return current;
+}
 function status() {
   const midnight = Math.floor((Date.now() + 9 * 3600_000) / DAY) * DAY - 9 * 3600_000;
   const today = passages.filter((p) => Date.parse(p.started_at) >= midnight);
   const n = (f) => today.filter(f).length;
   frames = Math.floor((Date.now() - boot) / 33.4);
   return {
-    recording: { mode: CONTINUOUS ? 'continuous' : 'motion', pre_roll_seconds: 5, post_roll_seconds: 10 },
+    recording: { mode: CONTINUOUS ? 'continuous' : 'motion', pre_roll_seconds: 5, post_roll_seconds: 10, current_started_at: openSince() },
     capture: { online: state.online, recording: state.online && (CONTINUOUS || motion.active || Date.now() < state.recordUntil), fps: state.online ? 29.7 + Math.random() * 0.4 : 0, frames, dropped: 3, encoder: 'h264_vaapi', restarts: 0 }, motion,
     vision: { enabled: true, ok: true, avg_ms: visionMs() },
-    storage: { total_bytes: 982e9, free_bytes: 611e9, recordings_bytes: 318e9, oldest_at: iso(SEG0), retention_days: 30 },
+    storage: { total_bytes: 982e9, free_bytes: { full: 4.1e9, soon: 21e9, low: 44e9 }[state.free] ?? 611e9, recordings_bytes: 318e9, oldest_at: iso(SEG0), retention_days: settings.value.storage.retention_days, retention_paused: kept.paused,
+      cleanup_below_bytes: 50e9, stop_below_bytes: 5e9, broken_files: state.free ? 2 : 0, recording_stops_at: kept.paused && state.free !== 'full' ? iso(Date.now() + (state.free === 'soon' ? 31 : 24 * 19) * 3600_000) : null,
+      error: state.free === 'full' ? { code: 'storage_full', params: { path: '/srv/cctv/footage', free_bytes: 4_100_000_000, resume_at_bytes: 10_000_000_000 }, message: 'The disk is full.' } : null },
     uptime_s: 273_000 + (Date.now() - boot) / 1000,
     today: { in: n((p) => p.direction === 'in'), out: n((p) => p.direction === 'out'), unknown_direction: n((p) => p.direction === 'unknown'), unregistered: n((p) => p.person_id && !people.get(p.person_id)?.registered) },
     camera: { name: settings.value.camera.name, width: W, height: H, fps: FPS, door: settings.value.camera.door },
@@ -301,7 +310,7 @@ async function api(req, res, url) {
 
   if (route === 'GET install' && parts[1] === 'status') return json({ pending: !!process.env.MOCK_INSTALL });
   if (process.env.MOCK_INSTALL) throw new Fail(503, 'internal', 'not installed yet');
-  if (route === 'GET session') return json({ authenticated: !!user, setup_required: state.setup, username: user ?? null, timezone: settings.value.camera.timezone ?? TZ, camera_name: settings.value.camera.name });
+  if (route === 'GET session') return json({ authenticated: !!user, setup_required: state.setup, username: user ?? null, passkeys_available: !passkeyReason, timezone: settings.value.camera.timezone ?? TZ, camera_name: settings.value.camera.name });
   if (route === 'POST setup') {
     const b = await readJson(req);
     if (!state.setup) throw new Fail(409, 'already_set_up', 'already set up');
@@ -494,7 +503,7 @@ async function api(req, res, url) {
       const x = recs.find((r) => r.id === parseInt(parts[1]));
       if (!x) throw missing();
       const { file, bytes } = clipOf(x);
-      if (parts[2] === 'verify') { await sleep(400); const r = recordingOut(x); return json({ sha256_ok: true, timestamps: r.timestamps.map((t) => ({ ...t, valid: t.status === 'confirmed', reason: t.status === 'confirmed' ? null : t.status === 'pending' ? { code: 'stamp_pending', params: {}, message: 'Not in a Bitcoin block yet' } : { code: 'stamp_missing', params: {}, message: 'There is no proof' } })) }); }
+      if (parts[2] === 'verify') { await sleep(400); const r = recordingOut(x); return json({ sha256_ok: true, timestamps: r.timestamps.map((t) => ({ ...t, valid: t.status === 'confirmed', reason: t.status === 'confirmed' ? null : t.status === 'pending' ? { code: 'stamp_pending_attestation', params: { calendar: 'https://alice.btc.calendar.opentimestamps.org' }, message: 'Not in a Bitcoin block yet' } : { code: 'stamp_missing', params: {}, message: 'There is no proof' } })) }); }
       if (parts[2] === 'timestamp') { restamped.set(x.id, Date.now()); return done(); }
       if (parts[2] === 'proof.zip') { res.writeHead(200, { 'content-type': 'application/zip' }); return res.end(Buffer.from('504b0506000000000000000000000000000000000000', 'hex')); }
       if (!parts[1].endsWith('.mp4')) return json(recordingOut(x));
@@ -513,6 +522,7 @@ async function api(req, res, url) {
 const wss = new WebSocketServer({ noServer: true });
 const liveViewers = new Set(), eventViewers = new Set();
 const failures = {
+  full() { state.free = 'full'; }, soon() { state.free = 'soon'; }, low() { state.free = 'low'; }, roomy() { state.free = null; },
   bump() { settings.version++; settings.value = { ...settings.value, storage: { ...settings.value.storage, retention_days: 45 } }; },
   stale() { for (const s of sessions.values()) s.fresh = 0; },
   expire() { sessions.clear(); for (const w of [...liveViewers, ...eventViewers]) w.close(1008); },

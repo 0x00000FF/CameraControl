@@ -1,5 +1,5 @@
 'use client';
-import { type MessageKey, useT } from '@/lib/i18n';
+import { actionText, useT } from '@/lib/i18n';
 import { useMemo, useState } from 'react';
 import { statusStore } from '@/lib/events';
 import { usePaged } from '@/lib/query';
@@ -24,7 +24,7 @@ export function System() {
     if (!s) return [];
     const { storage: d } = s, days = d.oldest_at ? (now() - ms(d.oldest_at)) / 86_400_000 : 0, perDay = days > 0.5 ? d.recordings_bytes / days : 0;
     return [
-      [tx('camera'), s.capture.online ? tx('connected') : tx('no_signal'), !s.capture.online],
+      [tx('camera'), s.capture.online ? tx('connected') : tx(d.error ? 'rec_stopped' : 'no_signal'), !s.capture.online],
       [tx('video'), `${s.camera.width}×${s.camera.height}, ${s.capture.fps.toFixed(1)}/${s.camera.fps} fps`],
       [tx('encoder'), s.capture.encoder || '-'],
       [tx('recording_mode'), s.recording.mode === 'motion' ? tx('mode_motion_roll', { pre: s.recording.pre_roll_seconds, post: s.recording.post_roll_seconds }) : tx('all_day')],
@@ -35,6 +35,8 @@ export function System() {
       [tx('uptime_server'), fSpan(s.uptime_s * 1000)],
       [tx('timezone'), getZone()],
       [tx('retention'), tx('days_n', { n: d.retention_days })],
+      [tx('disk_level'), d.retention_paused ? tx('deletion_paused') : tx('disk_level_v', { size: fBytes(d.cleanup_below_bytes) })],
+      [tx('broken_files'), tx('broken_n', { n: d.broken_files }), d.broken_files > 0],
       [tx('oldest'), d.oldest_at ? fDateTime(ms(d.oldest_at)) : tx('none')],
       [tx('daily_amount'), perDay ? tx('about', { size: fBytes(perDay) }) : '-'],
     ] as [string, string, boolean?][];
@@ -60,19 +62,22 @@ export function System() {
         <h2 className="pane-title">{tx('audit_log')}<span className="grow" /><Button kind="ghost" icon="reset" onClick={audit.reload}>{tx('refresh')}</Button></h2>
         <VirtualGrid label="audit" className="h24 audit-table" rowHeight={24} items={audit.items} rowId={id} selected={pick} onSelect={(a) => setPick(a.id)} more={audit.hasMore} onEnd={audit.more} empty={audit.error ?? (audit.loading ? tx('loading') : tx('no_record'))}
           head={[tx('time'), tx('user'), tx('action'), tx('details'), tx('address')].map((h) => <span role="columnheader" key={h}>{h}</span>)}
-          row={(a) => <><span role="gridcell" className="num">{fDateTime(ms(a.at))}</span><span role="gridcell" className="cut">{a.username ?? '-'}</span><span role="gridcell" className={cx('cut', /fail|denied/.test(a.action) && 'bad')} title={a.action}>{ACTIONS[a.action] ? tx(ACTIONS[a.action]!) : a.action}</span><span role="gridcell" className="cut" title={a.detail ?? undefined}>{a.detail}</span><span role="gridcell" className="num dim cut">{a.ip}</span></>} />
+          row={(a) => <><span role="gridcell" className="num">{fDateTime(ms(a.at))}</span><span role="gridcell" className="cut">{a.username ?? '-'}</span><span role="gridcell" className={cx('cut', /fail|reset/.test(a.action) && 'bad')} title={a.action}>{actionText(a.action)}</span><span role="gridcell" className="cut" title={a.detail ?? undefined}>{detailText(a.detail)}</span><span role="gridcell" className="num dim cut">{a.ip}</span></>} />
       </section>
       {password && <PasswordModal onClose={() => setPassword(false)} onDone={() => { setPassword(false); toast(tx('password_changed')); }} />}
     </div>
   );
 }
-/** Names not listed are shown as the server sent them. */
-const ACTION_KEYS = {
-  login: 'act_login', logout: 'act_logout', login_failed: 'act_login_failed', setup: 'act_setup', reauth: 'act_reauth', reauth_failed: 'act_reauth_failed', password_change: 'act_password',
-  totp_enable: 'act_totp_on', totp_disable: 'act_totp_off', recovery_codes_new: 'act_codes', passkey_add: 'act_passkey_add', passkey_rename: 'act_passkey_rename', passkey_delete: 'act_passkey_delete', recovery_key: 'act_recovery_key',
-  recording_play: 'act_play', recording_export: 'act_download', passage_export: 'act_export', passage_update: 'act_passage_update', passage_delete: 'act_passage_delete',
-  person_create: 'act_person_create', person_register: 'act_register', person_update: 'act_person_update', person_merge: 'act_person_merge', person_absorb: 'act_absorb', person_delete: 'act_person_delete', person_labels: 'act_labels', face_add: 'act_face_add', face_delete: 'act_face_delete', face_search: 'act_face_search',
-  label_create: 'act_label_create', label_update: 'act_label_update', label_delete: 'act_label_delete', settings_update: 'act_settings', camera_controls: 'act_camera', directory_create: 'act_directory',
-  backup: 'act_backup', retention_pause: 'act_retention_pause', retention_resume: 'act_retention_resume',
-} as const satisfies Record<string, MessageKey>;
-const ACTIONS: Partial<Record<string, (typeof ACTION_KEYS)[keyof typeof ACTION_KEYS]>> = ACTION_KEYS;
+/** The JSON of an entry in short form; the tooltip has it in full. */
+function detailText(detail: string | null) {
+  let o: unknown;
+  try { o = JSON.parse(detail ?? ''); } catch { return detail; }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return detail;
+  return Object.entries(o).filter(([, v]) => v !== null && v !== '').map(([k, v]) => {
+    if (k === 'id') return `#${v}`;
+    if (k === 'into_id') return `→ #${v}`;
+    if (/_at$|^from$|^to$/.test(k) && typeof v === 'string' && !Number.isNaN(ms(v))) return k === 'started_at' ? fDateTime(ms(v)) : `${k} ${fDateTime(ms(v))}`;
+    if (k === 'bytes' && typeof v === 'number') return fBytes(v);
+    return `${k} ${typeof v === 'object' ? JSON.stringify(v) : v}`;
+  }).join(', ');
+}

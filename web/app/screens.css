@@ -106,5 +106,5 @@
 .services li { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-bottom: 1px solid #1d2022; } .services .check { min-width: 0; overflow-wrap: anywhere; }
 
 /* Backup and retention */
-.retention { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; padding: 3px 5px 3px 9px; background: #2a2010; color: #f5c877; border-bottom: 1px solid #5c4413; } .retention > p { flex: 1 1 420px; } .retention .buttons { display: flex; gap: 4px; } .modal .kv { border: 1px solid var(--line); }
+.retention { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; padding: 3px 5px 3px 9px; background: #2a2010; color: #f5c877; border-bottom: 1px solid #5c4413; } .retention.urgent { background: #7d1a14; color: #fff; border-color: #a83028; } .retention > p { flex: 1 1 420px; } .retention .buttons { display: flex; gap: 4px; } .modal .kv { border: 1px solid var(--line); }
 .progress { padding: 4px 8px; } .progress svg { display: block; background: var(--ctl); } .progress rect { fill: var(--blue); } .hash code.big { font-size: 15px; letter-spacing: .04em; padding: 8px 10px; text-align: center; }

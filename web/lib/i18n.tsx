@@ -1,4 +1,5 @@
 'use client';
+import { fBytes, fDateTime, ms } from './time';
 import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
 import { en } from '@/messages/en';
 import { ja } from '@/messages/ja';
@@ -81,8 +82,11 @@ export function reasonText(r: Reason | string | null | undefined): string {
   const t = tr(), key = `err_${r.code}`;
   if (!(key in ko)) return r.message || r.code;
   const need = [...ko[key as MessageKey].matchAll(PLACE)].map((m) => m[1]!);
-  if (need.some((n) => r.params?.[n] === undefined)) return r.message || r.code;
-  return (t as unknown as (k: string, v?: object) => string)(key, r.params);
+  if (need.some((n) => r.params?.[n] == null)) return r.message || r.code;
+  const params = Object.fromEntries(Object.entries(r.params ?? {}).map(([k, v]) => [k, typeof v === 'number' && k.endsWith('_bytes') ? fBytes(v) : k === 'time' && !Number.isNaN(ms(String(v))) ? fDateTime(ms(String(v))) : Array.isArray(v) ? (v as string[]).join(' ') : v]));
+  return (t as unknown as (k: string, v?: object) => string)(key, params).replace(/ {2,}/g, ' ').replace(/ (?=[)）])/g, '');
 }
+/** Name of an entry of the audit log; one that is not known here stays as sent. */
+export const actionText = (action: string) => (`act_${action}` in ko ? (tr() as unknown as (k: string) => string)(`act_${action}`) : action);
 /** Display name; unregistered people have a number instead. */
 export const nameOf = (p: { name: string | null; temp_no?: number | null }) => p.name ?? tr()('unregistered_n', { n: String(p.temp_no ?? '?') });

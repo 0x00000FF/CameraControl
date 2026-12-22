@@ -16,16 +16,19 @@ export interface Session {
   username: string | null;
   timezone: string;
   camera_name: string;
+  passkeys_available: boolean;
 }
 export type SignInResult = { status: 'ok' } | { status: 'second_factor'; methods: ('totp' | 'recovery')[] };
 
 export interface Motion { active: boolean; score: number; regions: NormRect[] }
 export interface Status {
-  capture: { online: boolean; recording: boolean; fps: number; frames: number; dropped: number; encoder: string; restarts: number };
-  recording: { mode: 'motion' | 'continuous'; pre_roll_seconds: number; post_roll_seconds: number };
+  capture: { online: boolean; recording: boolean; fps: number; frames: number; dropped: number; encoder: string; restarts: number; error?: Reason | null };
+  recording: { mode: 'motion' | 'continuous'; pre_roll_seconds: number; post_roll_seconds: number; current_started_at: string | null };
   motion: Motion;
   vision: { enabled: boolean; ok: boolean; avg_ms: number };
-  storage: { total_bytes: number; free_bytes: number; recordings_bytes: number; oldest_at: string | null; retention_days: number };
+  storage: { total_bytes: number; free_bytes: number; recordings_bytes: number; oldest_at: string | null; retention_days: number; retention_paused: boolean;
+    /** Free space below which old footage goes, and below which recording stops. */
+    cleanup_below_bytes: number; stop_below_bytes: number; recording_stops_at: string | null; error: Reason | null; broken_files: number };
   uptime_s: number;
   today: { in: number; out: number; unknown_direction: number; unregistered: number };
   camera: { name: string; width: number; height: number; fps: number; door: NormRect | null };

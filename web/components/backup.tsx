@@ -5,8 +5,9 @@ import { changes } from '@/lib/directory';
 import { reasonText, useT } from '@/lib/i18n';
 import { useQuery } from '@/lib/query';
 import { loadSettings } from '@/lib/settings';
-import { Store, useStore } from '@/lib/store';
-import { fBytes, fDateTime, fStamp, ms, now } from '@/lib/time';
+import { statusStore } from '@/lib/events';
+import { Store, useStore, useStoreValue } from '@/lib/store';
+import { fBytes, fDateTime, fSpan, fStamp, ms, now } from '@/lib/time';
 import type { Backups, IntegrityCheck, Retention } from '@/lib/types';
 import { copy } from './security';
 import { Button, Checkbox, cx, NumberField } from './ui/controls';
@@ -18,7 +19,9 @@ const DAY = 86_400_000;
 const retentionVersion = new Store(0);
 const refreshRetention = () => retentionVersion.update((n) => n + 1);
 function useRetention() {
-  const q = useQuery<Retention>('retention', undefined, useStore(retentionVersion) + useStore(changes)), { reload } = q;
+  // Another session may have paused or resumed, and a disk running full adds to what would go.
+  const state = useStoreValue(statusStore, (s) => (s?.storage.retention_paused ? 0.5 : 0) + (s && s.storage.free_bytes < s.storage.cleanup_below_bytes ? 0.25 : 0));
+  const q = useQuery<Retention>('retention', undefined, useStore(retentionVersion) + useStore(changes) + state), { reload } = q;
   useEffect(() => { const t = setInterval(reload, 60_000); return () => clearInterval(t); }, [reload]);
   return q.data;
 }
@@ -27,22 +30,25 @@ const amount = (r: Retention) => r.would_delete.recordings + r.would_delete.pass
 /** Stays on every screen while nothing is deleted by age. */
 export function RetentionBar() {
   const tx = useT(), r = useRetention(), [modal, setModal] = useState<'resume' | 'raise' | null>(null);
+  const stops = useStoreValue(statusStore, (s) => s?.storage.recording_stops_at), days = useStoreValue(statusStore, (s) => s?.storage.retention_days), full = useStoreValue(statusStore, (s) => !!s?.storage.error);
   if (!r?.paused) return null;
-  const w = r.would_delete;
-  return <div className="retention" role="status">
+  const w = r.would_delete, left = stops ? ms(stops) - now() : Infinity, urgent = left < 2 * DAY;
+  // Keeping footage longer is no way out when it has to go for space.
+  const aged = amount(r) && !urgent && !full && !!w.oldest_at && !!days && now() - ms(w.oldest_at) > days * DAY;
+  return <div className={cx('retention', urgent && 'urgent')} role={urgent ? 'alert' : 'status'}>
     <p><b>{tx(r.reason === 'reinstalled' ? 'hold_reinstalled' : 'hold_manual')}</b> {amount(r)
       ? tx('hold_amount', { recordings: w.recordings, passages: w.passages, size: fBytes(w.bytes), since: w.oldest_at ? fDateTime(ms(w.oldest_at)) : '-' })
-      : tx('hold_nothing')}</p>
-    <span className="buttons">{amount(r) && <Button kind="primary" onClick={() => setModal('raise')}>{tx('raise_retention')}</Button>}<Button kind={amount(r) ? 'danger' : 'primary'} onClick={() => setModal('resume')}>{tx('resume_deletion')}</Button></span>
-    {modal === 'resume' && <ResumeModal retention={r} onClose={() => setModal(null)} onRaise={() => setModal('raise')} />}
+      : !stops && tx('hold_nothing')}{stops && <> <b>{urgent ? tx('hold_stops_soon', { span: fSpan(Math.ceil(Math.max(left, 60_000) / 60_000) * 60_000), time: fDateTime(ms(stops)) }) : tx('hold_stops', { time: fDateTime(ms(stops)) })}</b></>}</p>
+    <span className="buttons">{aged && <Button kind="primary" onClick={() => setModal('raise')}>{tx('raise_retention')}</Button>}<Button kind={urgent ? undefined : amount(r) ? 'danger' : 'primary'} onClick={() => setModal('resume')}>{tx('resume_deletion')}</Button></span>
+    {modal === 'resume' && <ResumeModal retention={r} onClose={() => setModal(null)} onRaise={aged ? () => setModal('raise') : undefined} />}
     {modal === 'raise' && <RaiseModal retention={r} onClose={() => setModal(null)} />}
   </div>;
 }
 
-function ResumeModal({ retention: r, onClose, onRaise }: { retention: Retention; onClose: () => void; onRaise: () => void }) {
+function ResumeModal({ retention: r, onClose, onRaise }: { retention: Retention; onClose: () => void; onRaise?: () => void }) {
   const tx = useT(), [sure, setSure] = useState(false), w = r.would_delete, loss = amount(r);
   return <Modal title={tx('resume_deletion')} danger={loss} submit={tx(loss ? 'delete_and_resume' : 'resume_deletion')} invalid={loss && !sure} onClose={onClose}
-    extra={loss && <Button onClick={onRaise}>{tx('raise_retention')}</Button>}
+    extra={loss && onRaise && <Button onClick={onRaise}>{tx('raise_retention')}</Button>}
     onSubmit={async () => { await api('POST', 'retention/resume'); refreshRetention(); toast(tx('deletion_resumed')); onClose(); }}>
     {loss ? <>
       <p>{tx('resume_text', { since: w.oldest_at ? fDateTime(ms(w.oldest_at)) : '-' })}</p>

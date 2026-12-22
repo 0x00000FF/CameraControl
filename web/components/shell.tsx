@@ -1,5 +1,5 @@
 'use client';
-import { nameOf, useT } from '@/lib/i18n';
+import { nameOf, reasonText, useT } from '@/lib/i18n';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -94,8 +94,9 @@ export function RecLamp() {
   const tx = useT();
   const on = useStoreValue(statusStore, (s) => !!s?.capture.recording && s.capture.online), online = useStoreValue(statusStore, (s) => s?.capture.online), up = useStoreValue(linkStore, (l) => l.up);
   const setup = useStoreValue(settingsStore, (d) => !!d?.missing?.length);
-  const text = !up || online === undefined ? tx('disconnected') : setup ? tx('before_setup') : !online ? tx('no_signal') : on ? 'REC' : tx('standby');
-  return <span className={cx('rec', up && on && 'on', up && online === false && !setup && 'lost')} role="status" aria-label={tx('rec_state', { state: text === 'REC' ? tx('recording_now') : text })}><i aria-hidden="true" />{text}</span>;
+  const stopped = useStoreValue(statusStore, (s) => !!s?.storage.error);
+  const text = !up || online === undefined ? tx('disconnected') : setup ? tx('before_setup') : stopped ? tx('rec_stopped') : !online ? tx('no_signal') : on ? 'REC' : tx('standby');
+  return <span className={cx('rec', up && on && 'on', up && (online === false || stopped) && !setup && 'lost')} role="status" aria-label={tx('rec_state', { state: text === 'REC' ? tx('recording_now') : text })}><i aria-hidden="true" />{text}</span>;
 }
 
 export function Clock() {
@@ -126,8 +127,12 @@ function Alarms() {
   const list: string[] = [];
   if (ready && !link.up && link.retryAt) { const s = Math.max(0, Math.ceil((link.retryAt - (tick || link.retryAt)) / 1000)); list.push(s > 0 ? tx('link_lost_wait', { n: s }) : tx('link_lost_now')); }
   if (link.up && status && !setup) {
-    if (!status.capture.online) list.push(tx('alarm_camera'));
-    if (status.storage.total_bytes && status.storage.free_bytes / status.storage.total_bytes < 0.05) list.push(tx('alarm_disk', { size: fBytes(status.storage.free_bytes) }));
+    const d = status.storage;
+    if (d.error) list.push(reasonText(d.error));
+    // Less than the cleanup level is how a full disk normally runs.
+    else if (d.total_bytes && d.free_bytes < d.stop_below_bytes) list.push(tx('alarm_disk', { size: fBytes(d.free_bytes), stop: fBytes(d.stop_below_bytes) }));
+    if (status.capture.error) list.push(reasonText(status.capture.error));
+    else if (!status.capture.online && !d.error) list.push(tx('alarm_camera'));
     if (status.vision.enabled && !status.vision.ok) list.push(tx('alarm_vision'));
   }
   return <div className="alarms" role="alert">{list.map((a) => <p key={a}>{a}</p>)}</div>;
@@ -161,7 +166,7 @@ function StatusStrip() {
     [tx('restarts'), s.capture.restarts],
     [tx('recording'), s.recording.mode === 'motion' ? tx('motion') : tx('all_day')],
     [tx('recognition'), !s.vision.enabled ? tx('turned_off') : s.vision.ok ? `${s.vision.avg_ms.toFixed(0)} ms` : tx('error'), s.vision.enabled && !s.vision.ok],
-    [tx('disk'), tx('disk_left', { size: fBytes(s.storage.free_bytes), n: (used * 100).toFixed(0) }), used > 0.95],
+    [tx('disk'), tx('disk_left', { size: fBytes(s.storage.free_bytes), n: (used * 100).toFixed(0) }), !!s.storage.error || s.storage.free_bytes < s.storage.stop_below_bytes],
     [tx('uptime'), fSpan(s.uptime_s * 1000 - ((s.uptime_s * 1000) % 60_000))],
   ] : [];
   return (

@@ -43,14 +43,14 @@ function SignIn() {
   const { session, owner } = useStore(sessionStore);
   const [username, setUsername] = useState(owner ?? ''), [password, setPassword] = useState(''), [code, setCode] = useState('');
   const [step, setStep] = useState<Step>('password'), [methods, setMethods] = useState<string[]>([]);
-  const [passkey, setPasskey] = useState(false);
+  const [passkey, setPasskey] = useState(false), offered = session?.passkeys_available;
   const probe = useRef<{ at: number; challenge: Challenge } | null>(null);
   const throttle = useThrottle();
   useEffect(() => {
-    if (!passkeysSupported()) return;
-    // The server has no other way to say whether it takes passkeys before sign-in.
+    if (!passkeysSupported() || !offered) return;
+    // Refused while nobody has registered one.
     api<Challenge>('POST', 'session/passkey/options', { keepSession: true }).then((challenge) => { probe.current = { at: Date.now(), challenge }; setPasskey(true); }, () => {});
-  }, []);
+  }, [offered]);
   const byPasskey = async () => {
     const ready = probe.current && Date.now() - probe.current.at < 45_000 ? probe.current.challenge : await api<Challenge>('POST', 'session/passkey/options', { keepSession: true });
     probe.current = null;

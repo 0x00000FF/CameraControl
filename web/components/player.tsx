@@ -1,5 +1,5 @@
 'use client';
-import { type MessageKey, useT } from '@/lib/i18n';
+import { type MessageKey, reasonText, useT } from '@/lib/i18n';
 import Link from 'next/link';
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { saveUrl } from '@/lib/api';
@@ -200,7 +200,7 @@ function PlaybackClock({ stage }: { stage: Stage }) {
 function StageMessage({ stage }: { stage: Stage }) {
   const tx = useT();
   const mode = useStore(stage.mode), live = useStore(stage.live), pb = useStore(stage.playback), notice = useStore(stage.notice);
-  const setup = useStoreValue(settingsStore, (d) => !!d?.missing?.length), online = useStoreValue(statusStore, (s) => s?.capture.online);
+  const setup = useStoreValue(settingsStore, (d) => !!d?.missing?.length), online = useStoreValue(statusStore, (s) => s?.capture.online), why = useStoreValue(statusStore, (s) => s?.storage.error);
   const [clock, setClock] = useState(0), [gone, setGone] = useState<number | null>(null);
   const waiting = mode === 'live' && live.mode === 'retry';
   useEffect(() => { if (!waiting) return; const t = setInterval(() => setClock(Date.now()), 250); return () => clearInterval(t); }, [waiting]);
@@ -208,7 +208,8 @@ function StageMessage({ stage }: { stage: Stage }) {
   let big: ReactNode = null, small: ReactNode = null;
   if (mode === 'live') {
     if (setup) { big = tx('not_set_up'); small = <>{tx('setup_needed_text')} <Link href="/settings?setup=1">{tx('start_setup')}</Link></>; }
-    else if (online === false) { big = tx('no_signal'); small = tx('camera_offline'); }
+    // Without storage the camera is closed too, though nothing is wrong with it.
+    else if (online === false) { big = tx(why ? 'rec_stopped' : 'no_signal'); small = why ? reasonText(why) : tx('camera_offline'); }
     else if (live.mode === 'connecting') big = <><span className="spin" />{tx('connecting')}</>;
     else if (live.mode === 'retry') { big = live.why(); small = tx('reconnect_in', { n: Math.max(0, Math.ceil((live.at - (clock || live.at)) / 1000)) }); }
   } else if (pb.error) big = pb.error();
