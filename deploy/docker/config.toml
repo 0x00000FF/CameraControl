@@ -1,0 +1,13 @@
+# Container paths. Everything operational is set in the admin screen.
+key_file = "/secrets/face.key"
+storage_roots = ["/srv", "/mnt", "/media"]
+
+[database]
+url = "postgresql://cctv@/cctv?host=/var/run/postgresql"
+
+[models]
+dir = "/usr/local/share/cctv/models"
+
+[server]
+listen = "127.0.0.1:8080"
+public_url = "http://localhost:8000"

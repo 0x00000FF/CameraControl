@@ -3,11 +3,12 @@
 set -euo pipefail
 export PATH=$PATH:/usr/sbin:/sbin
 usage() { cat <<'U'
-Usage: sudo deploy/systemd/install.sh --data-dir DIR [options]
+Usage: sudo deploy/systemd/install.sh [options]
        sudo deploy/systemd/install.sh --uninstall
 
-  --data-dir DIR   where recordings and snapshots go (required on first install)
-  --camera DEV     camera device; found automatically when exactly one is attached
+  --storage DIR    directory prepared for footage and owned by the service; repeatable.
+                   The admin screen then offers it. Without this, only directories
+                   under /srv, /mnt and /media that user cctv can write are usable.
   --listen ADDR    API address:port (default 127.0.0.1:8080)
   --bind ADDR      HAProxy address:port, what users reach (default 127.0.0.1:8000)
   --web-port PORT  Next.js port on 127.0.0.1 (default 3000)
@@ -20,18 +21,20 @@ Usage: sudo deploy/systemd/install.sh --data-dir DIR [options]
   --no-start       install without starting
   --uninstall      remove the service and program; footage, config and key stay
 
-An existing configuration file is kept; its data_dir then applies.
+Camera, storage directory and video format are chosen in the admin screen.
+An existing configuration file is kept.
 U
 }
 die() { echo "error: $*" >&2; exit 1; }
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-data_dir= camera= listen=127.0.0.1:8080 prefix=/usr/local config=/etc/cctv/config.toml
+storage=() listen=127.0.0.1:8080 prefix=/usr/local config=/etc/cctv/config.toml
 models=$root/models web_port=3000 bind=127.0.0.1:8000 public_url= database= start=1 uninstall=0
 while [ $# -gt 0 ]; do
   case $1 in
-    --data-dir|--camera|--listen|--bind|--database|--web-port|--public-url|--prefix|--config|--models)
+    --listen|--bind|--database|--web-port|--public-url|--prefix|--config|--models)
       [ $# -ge 2 ] || die "$1 needs a value"
       v=${1#--}; printf -v "${v//-/_}" %s "$2"; shift 2 ;;
+    --storage) [ $# -ge 2 ] || die "$1 needs a value"; storage+=("$2"); shift 2 ;;
     --no-start) start=0; shift ;;
     --uninstall) uninstall=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -69,27 +72,27 @@ public_url=${public_url:-http://localhost:${bind##*:}}
 secure_cookie=false; [[ $public_url != https://* ]] || secure_cookie=true
 plain --prefix "$prefix"; plain --config "$config"
 
-if [ -e "$config" ]; then
-  existing=$(sed -nE 's/^[[:space:]]*data_dir[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$config" | head -1)
-  [ -n "$existing" ] || die "cannot read data_dir from $config"
-  [ -z "$data_dir" ] || [ "$data_dir" = "$existing" ] || die "$config already uses $existing; edit it to move the footage"
-  data_dir=$existing
-fi
-[ -n "$data_dir" ] || { usage >&2; die "--data-dir is required"; }
-plain --data-dir "$data_dir"
-data_dir=$(realpath -m "$data_dir")
-case $data_dir in
-  /|/bin|/boot|/dev|/etc|/home|/lib|/media|/mnt|/opt|/proc|/root|/run|/sbin|/srv|/sys|/tmp|/usr|/var|/etc/*|/usr/*|/proc/*|/sys/*|/dev/*|/boot/*|/run/*)
-    die "refusing to use $data_dir for footage; choose a dedicated directory" ;;
-esac
+roots=(/srv /mnt /media)
+for d in "${storage[@]}"; do
+  plain --storage "$d"
+  d=$(realpath -m "$d")
+  case $d in
+    /|/bin|/boot|/dev|/etc|/home|/lib|/media|/mnt|/opt|/proc|/root|/run|/sbin|/srv|/sys|/tmp|/usr|/var|/etc/*|/usr/*|/proc/*|/sys/*|/dev/*|/boot/*|/run/*|/home/*|/root/*|/tmp/*)
+      die "refusing to use $d for footage; choose a dedicated directory" ;;
+    /srv/*|/mnt/*|/media/*) ;;
+    *) roots+=("$d") ;;
+  esac
+done
 
 getent group cctv >/dev/null || groupadd --system cctv
 id cctv >/dev/null 2>&1 || useradd --system --gid cctv --no-create-home --home-dir /var/lib/cctv --shell /usr/sbin/nologin cctv
 for g in video render; do getent group "$g" >/dev/null || groupadd --system "$g"; done
 
 # Only the directory itself changes owner, never what is already in it.
-install -d -o cctv -g cctv -m 0750 "$data_dir"
-runuser -u cctv -- test -w "$data_dir" || die "user cctv cannot reach $data_dir; check the parent directories' permissions"
+for d in "${storage[@]}"; do
+  install -d -o cctv -g cctv -m 0750 "$d"
+  runuser -u cctv -- test -w "$d" || die "user cctv cannot reach $d; check the parent directories' permissions"
+done
 install -d -o cctv -g cctv -m 0700 /var/lib/cctv
 
 if [ ! -e "$config" ]; then
@@ -103,26 +106,17 @@ if [ ! -e "$config" ]; then
   fi
   [[ $database =~ ^postgres(ql)?://[^[:space:]\"\|\\]+$ ]] || die "--database must be a PostgreSQL URL"
   database_sed=${database//&/\\&}
-  if [ -z "$camera" ]; then
-    shopt -s nullglob
-    cams=(/dev/v4l/by-id/*-video-index0)
-    [ ${#cams[@]} -eq 1 ] || { printf '  %s\n' "${cams[@]}" >&2; die "found ${#cams[@]} cameras; pick one with --camera"; }
-    camera=${cams[0]}
-  fi
-  plain --camera "$camera"
-  [ -c "$camera" ] || die "$camera is not a camera device"
   [[ $listen =~ ^[][0-9a-fA-F.:]+:[0-9]+$ ]] || die "--listen must be address:port"
   install -d -m 0755 "$(dirname "$config")"
   tmp=$(mktemp)
   sed -E \
-    -e "s|^data_dir = .*|data_dir = \"$data_dir\"|" \
+    -e "s|^storage_roots = .*|storage_roots = [$(printf '"%s", ' "${roots[@]}" | sed 's/, $//')]|" \
     -e "s|^url = .*|url = \"$database_sed\"|" \
     -e "s|^key_file = .*|key_file = \"/var/lib/cctv/face.key\"|" \
     -e "s|^dir = .*|dir = \"$prefix/share/cctv/models\"|" \
     -e "s|^listen = .*|listen = \"$listen\"|" \
     -e "s|^public_url = .*|public_url = \"$public_url\"|" \
     -e "s|^secure_cookie = [a-z]+|secure_cookie = $secure_cookie|" \
-    -e "s|^device = .*|device = \"$camera\"|" \
     "$root/deploy/config.example.toml" > "$tmp"
   install -o root -g cctv -m 0640 "$tmp" "$config"; rm -f "$tmp"
 fi
@@ -135,10 +129,12 @@ cp -r "$root/web/.next/standalone/." "$prefix/share/cctv/web/"
 install -m 0644 "$models"/*.onnx "$prefix/share/cctv/models/"
 chmod -R u=rwX,go=rX "$prefix/share/cctv"
 
-protect_home=yes
-case $data_dir in /home/*|/root/*) protect_home=no ;; esac
-sed -e "s|@DATA_DIR@|$data_dir|g" -e "s|@PREFIX@|$prefix|g" -e "s|@CONFIG@|$config|g" \
-    -e "s|@PROTECT_HOME@|$protect_home|g" "$root/deploy/systemd/cctv.service.in" > "$unit"
+# From the config, so that a kept one stays in step with the sandbox.
+mapfile -t roots < <(sed -nE 's/^storage_roots[[:space:]]*=[[:space:]]*\[([^]]*)\].*/\1/p' "$config" | grep -o '"[^"]*"' | tr -d '"')
+[ ${#roots[@]} -gt 0 ] || die "cannot read storage_roots from $config (keep it on one line)"
+# "-" lets the service start when one of them does not exist.
+sed -e "s|@STORAGE_ROOTS@|$(printf -- '-%s ' "${roots[@]}")|g" -e "s|@PREFIX@|$prefix|g" -e "s|@CONFIG@|$config|g" \
+    "$root/deploy/systemd/cctv.service.in" > "$unit"
 api=$(sed -nE 's/^listen[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$config" | head -1)
 api=${api:-127.0.0.1:8080}; api=${api/#0.0.0.0:/127.0.0.1:}
 sed -e "s|@PREFIX@|$prefix|g" -e "s|@NODE@|$node|g" -e "s|@WEB_PORT@|$web_port|g" \
@@ -160,7 +156,7 @@ cat <<M
 Installed.
   open     $public_url
   config   $config
-  footage  $data_dir
+  footage  choose it in the admin screen; allowed below: ${roots[*]}
   key      /var/lib/cctv/face.key   (back it up; without it registered faces are unreadable)
   logs     journalctl -u cctv -f    (the first-run setup token is printed here)
 M

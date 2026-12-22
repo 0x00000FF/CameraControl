@@ -17,5 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /cctv-server /usr/local/bin/
 COPY --from=build /models /usr/local/share/cctv/models
+# Seeds the secrets volume so that any user id can create its key there.
+RUN mkdir -m 1777 /secrets
 ENTRYPOINT ["cctv-server"]
 CMD ["--config", "/etc/cctv/config.toml"]

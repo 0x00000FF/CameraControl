@@ -13,4 +13,4 @@ cargo build --release --locked -p cctv-server
   cp -r .next/static .next/standalone/.next/static
   if [ -d public ]; then cp -r public .next/standalone/public; fi)
 scripts/fetch-models.sh "${MODELS_DIR:-$PWD/models}"
-echo "Built. Next: sudo deploy/systemd/install.sh --data-dir <directory for footage>"
+echo "Built. Next: sudo deploy/systemd/install.sh --storage <directory for footage>"

@@ -3,8 +3,6 @@ Description=CCTV recorder and entry log
 Documentation=https://github.com/0x00000FF/CameraControl
 Wants=network-online.target postgresql.service
 After=network-online.target time-sync.target postgresql.service
-# Never start on an empty mount point when the footage disk is missing.
-RequiresMountsFor=@DATA_DIR@
 StartLimitIntervalSec=0
 
 [Service]
@@ -28,8 +26,9 @@ CPUWeight=200
 OOMScoreAdjust=-500
 
 ProtectSystem=strict
-ReadWritePaths=@DATA_DIR@
-ProtectHome=@PROTECT_HOME@
+# Where the admin screen may place footage.
+ReadWritePaths=@STORAGE_ROOTS@
+ProtectHome=yes
 PrivateTmp=yes
 NoNewPrivileges=yes
 CapabilityBoundingSet=
