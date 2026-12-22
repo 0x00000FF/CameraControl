@@ -74,7 +74,7 @@ export interface Person {
 export interface Face { id: number; quality: number; created_at: string; url: string }
 export interface FaceMatch { person: Person; similarity: number }
 
-export interface Recording { id: number; started_at: string; ended_at: string; bytes: number; had_motion: boolean }
+export interface Recording { id: number; started_at: string; ended_at: string; bytes: number; had_motion: boolean; sha256: string | null; timestamps: Stamp[] }
 export interface TimelineData {
   mode: 'motion' | 'continuous';
   offline: { started_at: string; ended_at: string }[];
@@ -102,7 +102,13 @@ export interface Settings {
   recording: { mode: 'motion' | 'continuous'; pre_roll_seconds: number; post_roll_seconds: number };
   motion: { threshold: number; hold_ms: number };
   vision: { enabled: boolean; fps: number; threads: number; match_threshold: number; min_face_px: number; track_timeout_ms: number };
+  timestamping: { enabled: boolean; services: TimestampService[] };
 }
+export type TimestampKind = 'rfc3161' | 'opentimestamps';
+export interface TimestampService { id: string; name: string; kind: TimestampKind; url: string; enabled: boolean; ca_pem?: string | null }
+export interface TimestampTest { ok: boolean; time: string | null; latency_ms: number; error: string | null }
+export interface Stamp { service_id: string; name: string; kind: TimestampKind; status: 'queued' | 'pending' | 'confirmed' | 'failed'; time: string | null; bitcoin_block: number | null; error: string | null }
+export interface Verdict { sha256_ok: boolean; timestamps: (Stamp & { valid: boolean; reason: string | null })[] }
 export interface SettingsDoc { settings: Settings; version: number; system_timezone?: string; missing?: string[] }
 export interface CameraInfo { device: string; name: string; in_use: boolean; formats: { format: string; width: number; height: number; fps: number[] }[] }
 export interface CameraControl { name: string; label: string; type: 'int' | 'bool' | 'menu'; min: number; max: number; step: number; default: number; value: number; inactive: boolean; menu: { value: number; label: string }[] }

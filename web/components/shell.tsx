@@ -12,6 +12,7 @@ import { fBytes, fDate, fSpan, fTime, fWeekday, now } from '@/lib/time';
 import { DIRECTION_TEXT, type Motion, type Passage } from '@/lib/types';
 import { AuthWindows, PasswordModal } from './auth';
 import { openPerson, windows } from './people-bits';
+import { IntegrityModal, VerifyModal } from './integrity';
 import { PassageDetail } from './passage-detail';
 import { FaceSearchModal, LabelsModal, PersonWindow } from './person';
 import { cx } from './ui/controls';
@@ -60,6 +61,8 @@ function Windows() {
   const w = useStore(windows), router = useRouter(), path = usePathname(), close = () => windows.set(null);
   if (w?.kind === 'person') return <PersonWindow id={w.id} onClose={close} />;
   if (w?.kind === 'passage') return <PassageWindow id={w.id} onClose={close} />;
+  if (w?.kind === 'integrity') return <IntegrityModal key={w.id} id={w.id} onClose={close} />;
+  if (w?.kind === 'verify') return <VerifyModal onClose={close} />;
   if (w?.kind === 'labels') return <LabelsModal onClose={close} />;
   if (w?.kind === 'search') return <FaceSearchModal onClose={close} onPick={(id) => { if (path === '/people') { close(); router.push(`/people?id=${id}`); } else openPerson(id); }} />;
   return null;

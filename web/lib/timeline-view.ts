@@ -409,9 +409,9 @@ export class TimelineView {
       g.fillRect(x, top, w, row);
       const name = m.name ?? '얼굴 없음', tw = g.measureText(name).width;
       const nextOne = list.slice(i + 1, i + 6).find((n) => (n.direction === 'out') === out);
-      const inside = w > tw + 6, room = nextOne ? this.xAt(nextOne.s) - x - w : Infinity;
-      if (inside) { g.fillStyle = '#000'; g.fillText(name, Math.max(x, GUTTER) + 4, top + row / 2 + 0.5); }
-      else if (room > tw + 8 && end[key] < x) g.fillText(name, x + w + 3, top + row / 2 + 0.5);
+      const left = Math.max(x, GUTTER), inside = x + w - left > tw + 6, room = nextOne ? this.xAt(nextOne.s) - x - w : Infinity;
+      if (inside) { g.fillStyle = '#000'; g.fillText(name, left + 4, top + row / 2 + 0.5); }
+      else if (x + w >= GUTTER && room > tw + 8 && end[key] < x) g.fillText(name, x + w + 3, top + row / 2 + 0.5);
       end[key] = x + w;
     }
     g.font = '11px "IBM Plex Mono", monospace';

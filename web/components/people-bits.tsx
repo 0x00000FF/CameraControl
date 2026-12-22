@@ -10,7 +10,7 @@ import { Popup } from './ui/popup';
 import type { Option } from './ui/select';
 import { toastError } from './ui/toast';
 
-export type Window = { kind: 'person' | 'passage'; id: number } | { kind: 'labels' } | { kind: 'search' } | null;
+export type Window = { kind: 'person' | 'passage' | 'integrity'; id: number } | { kind: 'verify' } | { kind: 'labels' } | { kind: 'search' } | null;
 export const windows = new Store<Window>(null);
 export const openPerson = (id: number) => windows.set({ kind: 'person', id });
 

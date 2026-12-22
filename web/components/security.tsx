@@ -71,7 +71,7 @@ function TotpSetup({ secret, uri, onClose, onDone }: { secret: string; uri: stri
     </Modal>
   );
 }
-async function copy(text: string) {
+export async function copy(text: string) {
   try { await navigator.clipboard.writeText(text); toast('복사했습니다'); } catch { toast('이 접속 주소에서는 복사할 수 없습니다. 직접 선택해 복사하세요.', true); }
 }
 function RecoveryCodes({ codes, onClose }: { codes: string[]; onClose: () => void }) {

@@ -4,6 +4,7 @@ import { api } from '@/lib/api';
 import { changed, useDirectory } from '@/lib/directory';
 import { fDateTime, fPct, fSpan, fTimeMs, ms } from '@/lib/time';
 import { DIRECTION_TEXT, KIND_TEXT, kindOf, type Direction, type Passage } from '@/lib/types';
+import { integrityAt } from './integrity';
 import { Face, Labels } from './people-bits';
 import { Button, Checkbox, cx, RadioGroup } from './ui/controls';
 import { Modal } from './ui/modal';
@@ -53,7 +54,7 @@ export function PassageDetail({ passage: x, onChange, onDelete, media, actions }
         <label htmlFor={`note${x.id}`}>메모</label>
         <form className="input" onSubmit={(e) => { e.preventDefault(); patch({ note: note.trim() }).catch(toastError); }}><input id={`note${x.id}`} value={note} maxLength={500} placeholder="메모 없음" onChange={(e) => setNote(e.target.value)} />{note.trim() !== (x.note ?? '') && <Button type="submit" kind="primary">저장</Button>}</form>
       </div>
-      <footer>{actions}<span className="grow" /><Button kind="danger" icon="trash" onClick={() => setAsking(true)}>삭제</Button></footer>
+      <footer>{actions}<Button icon="shield" onClick={() => { integrityAt(x.started_at).catch(toastError); }}>무결성</Button><span className="grow" /><Button kind="danger" icon="trash" onClick={() => setAsking(true)}>삭제</Button></footer>
       {target && <Modal title="인물 바로잡기" submit="변경" onClose={() => setMove(null)} onSubmit={async () => { await patch({ person_id: target.id, ...(learn && target.registered && x.face_url && { learn: true }) }); setMove(null); }}>
         <div className="merge"><div><Face url={x.face_url} person={null} kind={kind} /><b>{x.person?.name ?? '얼굴 없음'}</b></div><span aria-hidden="true">→</span><div><Face url={target.face_url} person={null} kind={target.registered ? 'registered' : 'unregistered'} /><b>{target.name}</b></div></div>
         {target.registered && x.face_url && <Checkbox checked={learn} onChange={setLearn}>이 얼굴을 {target.name}의 얼굴로 추가해 다음부터 알아보게 합니다.</Checkbox>}

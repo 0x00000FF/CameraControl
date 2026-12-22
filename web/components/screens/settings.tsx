@@ -11,6 +11,7 @@ import { useStore } from '@/lib/store';
 import { fBytes, getZone, iso, ms, now } from '@/lib/time';
 import type { CameraControl, CameraInfo, Codec, EncoderInfo, EncoderKind, Recording, Settings as Values, SettingsDoc, Volume } from '@/lib/types';
 import { DirectoryPicker, volumeOf } from '../directory-picker';
+import { ProofTab } from '../proof-settings';
 import { DoorEditor, DoorTools, Preview } from '../preview';
 import { MotionMeter } from '../shell';
 import { Button, Checkbox, cx, Field, NumberField, RadioGroup, Slider } from '../ui/controls';
@@ -18,18 +19,18 @@ import { Modal } from '../ui/modal';
 import { Select } from '../ui/select';
 import { toast, toastError } from '../ui/toast';
 
-type Tab = 'camera' | 'storage' | 'video' | 'recording' | 'vision';
-const TABS: [Tab, string][] = [['camera', '카메라'], ['storage', '저장소'], ['video', '영상'], ['recording', '녹화'], ['vision', '인식']];
-const tabOf = (path: string): Tab => { const g = path.split('.')[0]!; return g === 'motion' ? 'recording' : (g as Tab); };
+type Tab = 'camera' | 'storage' | 'video' | 'recording' | 'vision' | 'proof';
+const TABS: [Tab, string][] = [['camera', '카메라'], ['storage', '저장소'], ['video', '영상'], ['recording', '녹화'], ['vision', '인식'], ['proof', '증명']];
+const tabOf = (path: string): Tab => { const g = path.split('.')[0]!; return g === 'motion' ? 'recording' : g === 'timestamping' ? 'proof' : (g as Tab); };
 const PART: Record<string, string> = { capture: '카메라', vision: '얼굴 인식', storage: '저장소', recorder: '녹화' };
 
-interface Form { s: Values; saved: Values; set: (path: string, v: unknown) => void; changed: Set<string>; errors: Record<string, string>; setup: boolean }
+export interface Form { s: Values; saved: Values; set: (path: string, v: unknown) => void; changed: Set<string>; errors: Record<string, string>; setup: boolean }
 const FormContext = createContext<Form | null>(null);
-const useForm = () => useContext(FormContext)!;
+export const useForm = () => useContext(FormContext)!;
 
 /** A setting: name, control, change mark, and its error or explanation below. */
-function Row({ path, label, children, hint }: { path: string; label: string; children: ReactNode; hint?: ReactNode }) {
-  const { changed, errors, set, saved } = useForm(), on = changed.has(path), error = errors[path] ?? Object.entries(errors).find(([k]) => k.startsWith(`${path}.`))?.[1];
+export function Row({ path, label, children, hint }: { path: string; label: string; children: ReactNode; hint?: ReactNode }) {
+  const { changed, errors, set, saved } = useForm(), on = changed.has(path), error = errors[path] ?? Object.entries(errors).find(([k]) => k.startsWith(`${path}.`) || k.startsWith(`${path}[`))?.[1];
   return (
     <div className={cx('setting', on && 'changed', error && 'wrong')} data-path={path}>
       <span className="name">{label}</span>
@@ -57,7 +58,7 @@ function Editor({ doc }: { doc: SettingsDoc }) {
   const paths = changedPaths(base.settings, s), changed = new Set(paths);
   const [set] = useState(() => (path: string, v: unknown) => {
     setS((x) => withPath(x, path, v));
-    setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== path && !k.startsWith(`${path}.`))));
+    setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== path && !k.startsWith(`${path}.`) && !k.startsWith(`${path}[`))));
   });
   const dirty = paths.length > 0;
   useEffect(() => { unsaved.set(dirty); return () => unsaved.set(false); }, [dirty]);
@@ -122,6 +123,7 @@ function Editor({ doc }: { doc: SettingsDoc }) {
           {tab === 'video' && <VideoTab />}
           {tab === 'recording' && <RecordingTab />}
           {tab === 'vision' && <VisionTab />}
+          {tab === 'proof' && <ProofTab />}
         </div>
         <div className="save-bar" role="group" aria-label="저장">
           <span className={cx('grow cut', dirty && 'warn')} role="status">{busy ? '적용하는 중입니다. 카메라 영상을 확인하느라 10초 남짓 걸릴 수 있습니다.' : dirty ? `바꾼 설정 ${paths.length}개가 저장되지 않았습니다` : '바꾼 설정 없음'}</span>

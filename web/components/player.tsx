@@ -130,6 +130,8 @@ export function Player({ ref, stage, span, onData }: { ref?: Ref<PlayerHandle>; 
         {stage.hasLive && <Button className="to-live" on={!recorded} aria-label="라이브로 (L)" onClick={() => stage.goLive()}><i aria-hidden="true" />LIVE</Button>}
         <Button icon="clock" onClick={() => setAsking(true)} title="시각으로 이동 (G)">이동</Button>
         <Button icon="down" disabled={!recorded || !pb.segment} title={pb.segment ? `${fDateTime(pb.segment.start)} 녹화 파일 받기` : undefined} onClick={() => { if (pb.segment) saveUrl(`/api/recordings/${pb.segment.id}.mp4?download=1`, `cctv-${fStamp(pb.segment.start)}.mp4`); }}>받기</Button>
+        <Button icon="shield" disabled={!recorded || !pb.segment} title="이 녹화의 해시와 시점 증명" onClick={() => { if (pb.segment) windows.set({ kind: 'integrity', id: pb.segment.id }); }}>무결성</Button>
+        <Button onClick={() => windows.set({ kind: 'verify' })}>파일 검증</Button>
         <span className="grow" />
         <Select multiple label="인물" search placeholder="인물 전체" options={people} value={filter.people} onChange={(v) => setFilter({ ...filter, people: v })} />
         <Select multiple label="라벨" placeholder="라벨 전체" options={labels} value={filter.labels} onChange={(v) => setFilter({ ...filter, labels: v })} />

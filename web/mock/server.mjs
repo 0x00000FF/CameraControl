@@ -6,10 +6,10 @@
 // Passkey assertions are matched by credential id and challenge; signatures are not verified.
 // POST /__mock/{expire|stale|encoder|camera|wrong-codec|down|bump} provokes failures.
 import http from 'node:http';
-import { createReadStream } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { CYCLE, DOOR, FPS, H, LiveEncoder, W, figureBody, figureFace, figureX, prepare } from './media.mjs';
 
@@ -174,6 +174,7 @@ const settings = {
     video: { codec: 'h264', encoder: 'auto', vaapi_device: '/dev/dri/renderD128', bitrate_kbps: 4000, segment_seconds: 60 },
     recording: { mode: CONTINUOUS ? 'continuous' : 'motion', pre_roll_seconds: 5, post_roll_seconds: 10 },
     motion: { threshold: 0.004, hold_ms: 3000 },
+    timestamping: { enabled: true, services: [{ id: 'freetsa', name: 'freeTSA.org', kind: 'rfc3161', url: 'https://freetsa.org/tsr', enabled: true, ca_pem: null }, { id: 'ots-alice', name: 'OpenTimestamps Alice', kind: 'opentimestamps', url: 'https://alice.btc.calendar.opentimestamps.org', enabled: true, ca_pem: null }] },
     vision: { enabled: true, fps: 10, threads: 4, match_threshold: 0.4, min_face_px: 48, track_timeout_ms: 2000 },
   },
 };
@@ -192,6 +193,17 @@ const cameraControls = [
   control('exposure_time_absolute', 'Exposure Time, Absolute', 'int', 3, 2047, 1, 250, 250), control('white_balance_automatic', 'White Balance, Automatic', 'bool', 0, 1, 1, 1, 1), control('white_balance_temperature', 'White Balance Temperature', 'int', 2000, 7500, 10, 4000, 4600),
 ];
 const activity = () => { const v = (n) => cameraControls.find((c) => c.name === n); v('exposure_time_absolute').inactive = v('auto_exposure').value !== 1; v('white_balance_temperature').inactive = !!v('white_balance_automatic').value; return cameraControls; };
+const presets = [...settings.value.timestamping.services, { id: 'digicert', name: 'DigiCert', kind: 'rfc3161', url: 'http://timestamp.digicert.com', enabled: false, ca_pem: null }, { id: 'sectigo', name: 'Sectigo', kind: 'rfc3161', url: 'http://timestamp.sectigo.com', enabled: false, ca_pem: null }].map((p) => ({ ...p, enabled: false }));
+const hashes = new Map();
+function sha(x) { const { file } = clipOf(x); if (!hashes.has(file)) hashes.set(file, createHash('sha256').update(readFileSync(file)).digest('hex')); return hashes.get(file); }
+const restamped = new Map();
+function recordingOut(x) {
+  const age = Date.now() - x.e, fresh = age < 8000, failed = x.id % 7 === 3 && !restamped.has(x.id);
+  return { id: x.id, started_at: iso(x.s), ended_at: iso(x.e), bytes: clipOf(x).bytes, had_motion: x.moved, sha256: fresh ? null : sha(x), timestamps: fresh ? [] : [
+    { service_id: 'freetsa', name: 'freeTSA.org', kind: 'rfc3161', status: failed ? 'failed' : Date.now() - (restamped.get(x.id) ?? 0) < 4000 ? 'queued' : 'confirmed', time: failed ? null : iso(x.e + 3200), bitcoin_block: null, error: failed ? '서버가 응답하지 않습니다 (3회 시도).' : null },
+    { service_id: 'ots-alice', name: 'OpenTimestamps Alice', kind: 'opentimestamps', status: age > 6 * 3600_000 ? 'confirmed' : 'pending', time: age > 6 * 3600_000 ? iso(x.e + 3 * 3600_000) : null, bitcoin_block: age > 6 * 3600_000 ? 930_000 - Math.floor(age / 600_000) : null, error: null },
+  ] };
+}
 const encoders = [['vaapi', 'h264', true], ['vaapi', 'hevc', true], ['vaapi', 'av1', false, '이 GPU는 AV1 인코딩을 지원하지 않습니다.'], ['software', 'h264', true], ['software', 'hevc', true], ['software', 'av1', false, 'ffmpeg에 libsvtav1이 없습니다.']].map(([encoder, codec, available, reason = null]) => ({ encoder, codec, available, reason }));
 const roots = ['/srv/cctv', '/mnt/backup'], dirs = new Set(['/srv/cctv', '/srv/cctv/footage', '/srv/cctv/old', '/srv/cctv/old/2025', '/mnt/backup', '/mnt/backup/cctv']);
 const volumes = [{ path: '/srv/cctv', fs: 'ext4', total_bytes: 982e9, free_bytes: 611e9, writable: true }, { path: '/mnt/backup', fs: 'xfs', total_bytes: 4e12, free_bytes: 3.4e12, writable: false }];
@@ -214,6 +226,8 @@ async function settingsApi(m, parts, q, req, json, done, user) {
     log(user, 'settings.update', JSON.stringify(v.camera.name));
     return json({ ...out(), restarted: ['capture'] });
   }
+  if (what === 'timestamp-presets') return json(presets);
+  if (what === 'timestamp-test') { const b = await readJson(req); await sleep(500); const ok = !b.url.includes('bad'); return json({ ok, time: ok ? iso(Date.now()) : null, latency_ms: 412, error: ok ? null : 'TLS 인증서를 확인할 수 없습니다.' }); }
   if (what === 'cameras') return json(cameras);
   if (what === 'camera/controls') { if (m === 'PUT') { for (const [k, x] of Object.entries(await readJson(req))) { const c = cameraControls.find((y) => y.name === k); if (!c) throw bad(`없는 항목: ${k}`); c.value = x; } return done(); } return json(activity()); }
   if (what === 'encoders') return json(encoders);
@@ -354,6 +368,7 @@ async function api(req, res, url) {
     throw missing();
   }
   if (parts[0] === 'settings') return settingsApi(m, parts, q, req, json, done, user);
+  if (parts[0] === 'verify') { const x = recs.findLast((r) => Date.now() - r.e > 7 * 3600_000 && sha(r) === q.get('sha256')); if (!x) throw missing(); return json({ ...recordingOut(x), id: undefined }); }
   if (url.pathname === '/api/tracks') return json(tracks(q));
   if (url.pathname === '/api/timeline') return json(timeline(q));
   if (url.pathname === '/api/timeline/thumb.jpg') {
@@ -462,6 +477,10 @@ async function api(req, res, url) {
       const x = recs.find((r) => r.id === parseInt(parts[1]));
       if (!x) throw missing();
       const { file, bytes } = clipOf(x);
+      if (parts[2] === 'verify') { await sleep(400); const r = recordingOut(x); return json({ sha256_ok: true, timestamps: r.timestamps.map((t) => ({ ...t, valid: t.status === 'confirmed', reason: t.status === 'confirmed' ? null : t.status === 'pending' ? '아직 비트코인 블록에 들어가지 않았습니다.' : '증명이 없습니다.' })) }); }
+      if (parts[2] === 'timestamp') { restamped.set(x.id, Date.now()); return done(); }
+      if (parts[2] === 'proof.zip') { res.writeHead(200, { 'content-type': 'application/zip' }); return res.end(Buffer.from('504b0506000000000000000000000000000000000000', 'hex')); }
+      if (!parts[1].endsWith('.mp4')) return json(recordingOut(x));
       const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range ?? '');
       const a = range?.[1] ? Number(range[1]) : 0, z = range?.[2] ? Math.min(Number(range[2]), bytes - 1) : bytes - 1;
       res.writeHead(range ? 206 : 200, { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-length': z - a + 1, ...(range && { 'content-range': `bytes ${a}-${z}/${bytes}` }), ...(q.has('download') && { 'content-disposition': `attachment; filename="${x.id}.mp4"` }) });
@@ -469,7 +488,7 @@ async function api(req, res, url) {
     }
     const from = Date.parse(q.get('from')), to = Date.parse(q.get('to'));
     if (!(to > from) || to - from > DAY) throw bad('조회 범위는 24시간까지입니다.');
-    return json(recs.filter((x) => x.e > from && x.s < to).map((x) => ({ id: x.id, started_at: iso(x.s), ended_at: iso(x.e), bytes: clipOf(x).bytes, had_motion: x.moved })));
+    return json(recs.filter((x) => x.e > from && x.s < to).map(recordingOut));
   }
   throw missing();
 }

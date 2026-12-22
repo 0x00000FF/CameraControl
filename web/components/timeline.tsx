@@ -98,9 +98,10 @@ export function Timeline({ ref, stage, filter, colorBy, span, onSeek, onGoto, on
   useEvent('status', (s) => { if (wasRecording.current && !s.capture.recording) refresh(1500); wasRecording.current = s.capture.recording; });
 
   const neighbour = (dir: 1 | -1): Mark | null => {
-    const e = engine.current, l = e?.source.layer(e.view.range)?.passages ?? [], t = stage.time() ?? now();
+    const s = engine.current?.source, t = stage.time() ?? now(), l = (s?.layer({ s: t - 3_600_000, e: t + 3_600_000 }) ?? null)?.passages ?? [], all = s?.all()?.passages ?? [];
     // Playback of a passage starts slightly before it, hence the slack.
-    return (dir > 0 ? l.find((m) => m.s > t + 2100) : l.findLast((m) => m.s < t - 500)) ?? null;
+    const pick = (x: Mark[]) => (dir > 0 ? x.find((m) => m.s > t + 2100) : x.findLast((m) => m.s < t - 500));
+    return pick(l) ?? pick(all) ?? null;
   };
   useImperativeHandle(ref, () => ({
     zoomTo: (s) => engine.current?.view.zoomTo(s), zoomBy: (k) => engine.current?.view.zoomBy(k), reveal: (t) => engine.current?.view.reveal(t), neighbour,

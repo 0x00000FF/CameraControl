@@ -11,7 +11,7 @@ export const wantedPage = new Store<string | null>(null);
 export async function loadSettings() { const d = await api<SettingsDoc>('GET', 'settings'); settingsStore.set(d); return d; }
 
 type Tree = Record<string, Record<string, unknown>>;
-export const GROUPS = ['camera', 'storage', 'video', 'recording', 'motion', 'vision'] as const;
+export const GROUPS = ['camera', 'storage', 'video', 'recording', 'motion', 'vision', 'timestamping'] as const;
 /** Paths such as `camera.fps` whose values differ. */
 export function changedPaths(a: Settings, b: Settings): string[] {
   const [x, y] = [a, b] as unknown as [Tree, Tree];
