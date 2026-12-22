@@ -2,8 +2,10 @@
 
 Served by Rust, reached by browsers through HAProxy, on one origin with the Next.js pages. JSON, prefix `/api`. Times are RFC 3339 UTC with milliseconds. Auth is the `cctv_session` HttpOnly SameSite=Strict cookie. Everything but `GET /api/session`, `setup` and the sign-in calls needs it. Mutations and WebSockets check `Origin` against `server.public_url` and `allowed_origins`. The API is language neutral: it returns codes and values, the frontend words them. Errors: `{"error":{"code":"snake_case","params":{},"message":"English, for logs and API users"}}`. Every `reason` or `error` inside a response is likewise `{code, params, message}|null`, 401 when signed out, 429 with `Retry-After` when throttled.
 
+PATCH and PUT return the updated object. In a PATCH an absent field stays as it is, null clears it; `person_id: null` removes the identity from a passage.
+
 ## Session
-- `GET /api/session` → `{authenticated, setup_required, username|null, timezone, camera_name}`
+- `GET /api/session` → `{authenticated, setup_required, username|null, timezone, camera_name, passkeys_available}`
 - `POST /api/setup` `{setup_token, username, password}`: first run only; token is printed to the server log. Password min 10 chars.
 - `POST /api/session` `{username, password}` → 200 `{"status":"ok"}`, or `{"status":"second_factor","methods":["totp","recovery"]}` plus a 5 minute single-purpose `cctv_pending` cookie that opens nothing else
 - `POST /api/session/totp` `{code}` / `POST /api/session/recovery` `{code}` → `{"status":"ok"}`; needs `cctv_pending`, throttled, codes cannot be replayed
@@ -39,13 +41,13 @@ Changes need recent authentication (403 `reauth_required`) and are audited with 
 - `GET /api/integrity` → `{running, checked, total, mismatched, missing}` for the check after a reinstall; `POST` starts one
 
 ## Status
-`GET /api/status` → `{capture: CaptureStats, recording: {mode:"motion"|"continuous", pre_roll_seconds, post_roll_seconds}, motion: MotionState, vision: {enabled, ok, avg_ms}, storage: {total_bytes, free_bytes, recordings_bytes, oldest_at|null, retention_days}, uptime_s, today: {in, out, unknown_direction, unregistered}, camera: {name, width, height, fps, door: NormRect|null}}`
+`GET /api/status` → `{capture: CaptureStats, recording: {mode:"motion"|"continuous", pre_roll_seconds, post_roll_seconds, current_started_at|null}, motion: MotionState, vision: {enabled, ok, avg_ms}, storage: {total_bytes, free_bytes, recordings_bytes, oldest_at|null, retention_days}, uptime_s, today: {in, out, unknown_direction, unregistered}, camera: {name, width, height, fps, door: NormRect|null}}`
 
 ## Live
 - `WS /api/live`: first text message `{"codec":"avc1.xxxxxx"}`, then binary: init segment, then fMP4 chunks starting at a keyframe. Closed with 1012 on encoder restart; reconnect.
 - `GET /api/live/snapshot.jpg`: newest frame
 - `WS /api/events`: text messages
-  - `{"type":"tracks","captured_at","tracks":[TrackBox + {label}]}` where TrackBox is `{track_id, body, face, person_id, similarity}` and rects are `{x,y,w,h}` in 0..1
+  - `{"type":"tracks","captured_at","tracks":[TrackBox + {name|null, temp_no|null, registered, color|null}]}` where TrackBox is `{track_id, body, face, person_id, similarity}` and rects are `{x,y,w,h}` in 0..1
   - `{"type":"motion","active","score","regions"}` (on change, max 5/s)
   - `{"type":"passage","passage":Passage}`
   - `{"type":"status", ...same as /api/status}` every 2 s
@@ -92,4 +94,4 @@ An unregistered group has `name` null and a number `temp_no`, shown as 미등록
 - `GET /api/tracks?from&to` (max 10 min) → `{tracks:[{track_id, passage_id|null, person:{id, name|null, temp_no|null, registered, color|null}|null, similarity|null, points:[{t, body:NormRect|null, face:NormRect|null}]}]}`, `t` in ms after `from`, ascending. `track_id` is a string, unique across restarts. Identity is the passage's current one, so corrections, registration, merges and deletions show on old footage too. Kept as long as the footage.
 
 ## Audit
-`GET /api/audit?limit&cursor` → `{items:[{id, at, username, action, detail, ip}], next_cursor}`: logins, playback, exports, person changes, deletions.
+`GET /api/audit?limit&cursor` → `{items:[{id, at, username, action, detail, ip}], next_cursor}`: logins, playback, exports, person changes, deletions, `backup`, `recovery_key`, `retention_pause`, `retention_resume`. All action names are listed in crates/cctv-server/ERRORS.md.
