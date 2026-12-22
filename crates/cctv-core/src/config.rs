@@ -257,11 +257,15 @@ pub struct Vision {
     /// Analysis rate while motion is active.
     pub fps: u32,
     pub threads: usize,
-    /// Cosine similarity for SFace; 0.363 is the published operating point.
+    /// Cosine similarity for SFace. The published operating point of 0.363
+    /// names too many strangers for an entry log.
     pub match_threshold: f32,
     pub min_face_px: u32,
     /// A track unseen this long is finished and logged.
     pub track_timeout_ms: u64,
+    /// Where nobody is ever followed or logged, such as glass that mirrors
+    /// people or a screen that shows them. In 0..1 frame coordinates.
+    pub ignore: Vec<NormRect>,
 }
 impl Default for Vision {
     fn default() -> Self {
@@ -269,9 +273,10 @@ impl Default for Vision {
             enabled: true,
             fps: 10,
             threads: 4,
-            match_threshold: 0.40,
+            match_threshold: 0.50,
             min_face_px: 48,
             track_timeout_ms: 2000,
+            ignore: vec![],
         }
     }
 }
