@@ -1,6 +1,10 @@
 //! Finds people and faces in camera frames and reports who passed the door.
 //! See docs/ARCHITECTURE.md.
 mod engine;
+mod passage;
+mod pipeline;
+mod tracker;
+mod worker;
 
 // Public for examples/eval.rs and the integration tests only.
 #[doc(hidden)]
@@ -15,3 +19,4 @@ pub mod image;
 pub mod models;
 
 pub use engine::Engine;
+pub use worker::start;

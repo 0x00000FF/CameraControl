@@ -1,0 +1,391 @@
+//! One analysis step: detect, track, look at faces, report.
+use cctv_core::{Config, Frame, Gallery, GalleryEntry, MotionState, NormRect, TrackBox, TrackUpdate, VisionEvent};
+use chrono::{DateTime, Utc};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use crate::{
+    engine::{Engine, QUALITY_FLOOR, frame_face_crop},
+    face::Face,
+    geom::{Rect, assign},
+    identity::{Observation, dot},
+    passage::{Person, in_door},
+    tracker::{Appearance, Detection, Tracker},
+};
+
+/// Smallest body taken for a person, as a part of frame height.
+const MIN_BODY: f32 = 0.12;
+/// Bodies searched for a face in one step, longest-waiting first.
+const FACES_PER_STEP: usize = 4;
+const EMBEDS_PER_STEP: usize = 2;
+/// An object mistaken for a person is ignored after this many seconds.
+const STATIC_AFTER: f64 = 10.0;
+const ZONE_LIFETIME: f64 = 600.0;
+const MAX_ZONES: usize = 16;
+/// Added to the match threshold to join a new track to a lost one by face.
+const REJOIN_EXTRA: f32 = 0.1;
+/// Failures in a row after which live tracks are closed.
+const GIVE_UP_AFTER: u32 = 3;
+
+/// Retry timing for one model.
+struct Backoff {
+    name: &'static str,
+    failures: u32,
+    retry_at: Option<Instant>,
+}
+
+impl Backoff {
+    fn new(name: &'static str) -> Self {
+        Self { name, failures: 0, retry_at: None }
+    }
+    fn ready(&self) -> bool {
+        self.retry_at.is_none_or(|t| Instant::now() >= t)
+    }
+    /// Unwraps a result, logging a failure and postponing the next try.
+    fn check<T>(&mut self, result: anyhow::Result<T>) -> Option<T> {
+        match result {
+            Ok(v) => {
+                if self.failures > 0 {
+                    tracing::info!("{} works again", self.name);
+                }
+                (self.failures, self.retry_at) = (0, None);
+                Some(v)
+            }
+            Err(e) => {
+                let wait = Duration::from_millis(500 << self.failures.min(7));
+                self.failures += 1;
+                self.retry_at = Some(Instant::now() + wait);
+                tracing::error!("{} failed, next try in {wait:?}: {e:#}", self.name);
+                None
+            }
+        }
+    }
+}
+
+/// Seconds since start following capture time, but immune to the wall clock
+/// being set and to gaps in the video.
+#[derive(Default)]
+struct Clock {
+    last: Option<DateTime<Utc>>,
+    now: f64,
+}
+
+impl Clock {
+    fn advance(&mut self, at: DateTime<Utc>) -> f64 {
+        if let Some(last) = self.last {
+            self.now += ((at - last).num_milliseconds() as f64 / 1e3).clamp(0.001, 1.0);
+        }
+        self.last = Some(at);
+        self.now
+    }
+}
+
+/// Place of an object that keeps being detected as a person.
+struct Zone {
+    rect: Rect,
+    until: f64,
+}
+
+pub struct Pipeline {
+    engine: Arc<Engine>,
+    gallery: Gallery,
+    known: Arc<Vec<GalleryEntry>>,
+    door: Option<NormRect>,
+    threshold: f32,
+    timeout: f64,
+    min_seen: u32,
+    tracker: Tracker,
+    people: HashMap<u64, Person>,
+    searched: HashMap<u64, f64>,
+    zones: Vec<Zone>,
+    clock: Clock,
+    frame_size: (u32, u32),
+    /// Capture reports where motion is, so an empty list means nowhere.
+    regions_known: bool,
+    announced: bool,
+    detecting: Backoff,
+    finding: Backoff,
+    embedding: Backoff,
+}
+
+impl Pipeline {
+    pub fn new(engine: Arc<Engine>, cfg: &Config, gallery: Gallery) -> Self {
+        let fps = cfg.vision.fps.max(1);
+        Self {
+            engine,
+            known: gallery.load_full(),
+            gallery,
+            door: cfg.camera.door,
+            threshold: cfg.vision.match_threshold,
+            timeout: (cfg.vision.track_timeout_ms as f64 / 1e3).max(3.0 / f64::from(fps)),
+            min_seen: if fps >= 5 { 3 } else { 2 },
+            // Milliseconds keep ids unique over restarts and exact in JSON.
+            tracker: Tracker::new(Utc::now().timestamp_millis().max(1) as u64),
+            people: HashMap::new(),
+            searched: HashMap::new(),
+            zones: vec![],
+            clock: Clock::default(),
+            frame_size: (0, 0),
+            regions_known: false,
+            announced: false,
+            detecting: Backoff::new("person detection"),
+            finding: Backoff::new("face detection"),
+            embedding: Backoff::new("face embedding"),
+        }
+    }
+
+    pub fn has_tracks(&self) -> bool {
+        !self.tracker.tracks.is_empty()
+    }
+
+    pub fn step(&mut self, frame: &Arc<Frame>, motion: &MotionState) -> Vec<VisionEvent> {
+        let mut events = vec![];
+        if self.frame_size != (frame.width, frame.height) {
+            events.extend(self.flush());
+            self.zones.clear();
+            self.frame_size = (frame.width, frame.height);
+        }
+        let now = self.clock.advance(frame.captured_at);
+        if !self.detecting.ready() {
+            return events;
+        }
+        let Some(found) = self.detecting.check(self.engine.persons(frame)) else {
+            if self.detecting.failures >= GIVE_UP_AFTER {
+                events.extend(self.flush());
+            }
+            return events;
+        };
+
+        let (fw, fh) = (frame.width as f32, frame.height as f32);
+        self.regions_known |= !motion.regions.is_empty();
+        let moving = |r: &Rect| {
+            if !self.regions_known {
+                return motion.active;
+            }
+            let covered: f32 = motion.regions.iter().map(|m| Rect::from_norm(*m, fw, fh).intersection(r)).sum();
+            covered > 0.05 * r.area()
+        };
+        self.zones.retain(|z| z.until > now);
+        let mut dets = vec![];
+        for (rect, score) in found.into_iter().filter(|(r, _)| r.h >= MIN_BODY * fh && r.w > 1.0) {
+            let zone = self.zones.iter_mut().find(|z| z.rect.iou(&rect) > 0.6);
+            if let Some(z) = zone && !moving(&rect) {
+                z.until = now + ZONE_LIFETIME;
+                continue;
+            }
+            dets.push(Detection { rect, score, look: Appearance::of(frame, &rect) });
+        }
+
+        let door = self.door.map(|d| Rect::from_norm(d, fw, fh));
+        let ids = self.tracker.update(&dets, now);
+        let mut seen = vec![];
+        for (d, id) in dets.iter().zip(&ids) {
+            let Some(id) = *id else { continue };
+            let person = self.people.entry(id).or_insert_with(|| Person::new(frame, d.rect));
+            person.observe(frame, d.rect, d.score, door.map(|door| in_door(&d.rect, &door, fh)), moving(&d.rect));
+            seen.push((id, d.rect));
+        }
+
+        self.look_at_faces(frame, &seen, now);
+        self.refresh_gallery();
+        self.drop_objects(now);
+        let gone = self.tracker.expire(now, self.timeout);
+        events.extend(gone.into_iter().filter_map(|id| self.finish(id)));
+        events.extend(self.report(frame));
+        events
+    }
+
+    fn look_at_faces(&mut self, frame: &Arc<Frame>, seen: &[(u64, Rect)], now: f64) {
+        if seen.is_empty() || !self.finding.ready() {
+            return;
+        }
+        let mut turn = seen.to_vec();
+        turn.sort_by(|a, b| {
+            let waited = |id| self.searched.get(id).copied().unwrap_or(f64::NEG_INFINITY);
+            waited(&a.0).total_cmp(&waited(&b.0))
+        });
+        turn.truncate(FACES_PER_STEP);
+        turn.iter().for_each(|(id, _)| {
+            self.searched.insert(*id, now);
+        });
+        let bodies: Vec<Rect> = turn.iter().map(|t| t.1).collect();
+        let Some(faces) = self.finding.check(self.engine.faces_of(frame, &bodies)) else { return };
+
+        // Every body in view competes for a face, searched or not.
+        let mut wanted = vec![];
+        for (b, f) in assign(seen.len(), faces.len(), |b, f| face_cost(&seen[b].1, &faces[f])) {
+            let id = seen[b].0;
+            let Some(person) = self.people.get_mut(&id) else { continue };
+            person.face_now = Some(faces[f].rect);
+            let Some(c) = self.engine.candidate(frame, &faces[f]) else { continue };
+            if c.quality < QUALITY_FLOOR || !person.faces.wants(c.quality) {
+                continue;
+            }
+            // Quickly at first, then only now and then or for a better view.
+            let wait = match person.faces.len() {
+                0..3 => 0.15,
+                3..6 => 0.5,
+                _ => 2.0,
+            };
+            if now - person.embedded_at >= wait || c.quality > person.faces.best_quality() + 0.1 {
+                wanted.push((id, faces[f].rect, c));
+            }
+        }
+        wanted.sort_by_key(|(id, ..)| self.people[id].faces.len());
+        for (id, rect, c) in wanted.into_iter().take(EMBEDS_PER_STEP) {
+            if !self.embedding.ready() {
+                break;
+            }
+            let Some(embedding) = self.embedding.check(self.engine.embed(&c)) else { break };
+            let Some(person) = self.people.get_mut(&id) else { continue };
+            person.embedded_at = now;
+            person.offer_face_snapshot(frame, c.quality);
+            person.faces.push(Observation { embedding, quality: c.quality, crop: frame_face_crop(frame, rect) });
+            person.identify(&self.known, self.threshold);
+            self.rejoin(id);
+        }
+    }
+
+    /// Joins a track to one lost shortly before if the faces are the same.
+    fn rejoin(&mut self, id: u64) {
+        let (Some(track), Some(consensus)) = (self.tracker.get(id), self.people[&id].faces.consensus()) else { return };
+        let older = self.tracker.tracks.iter().find(|t| {
+            t.id != id
+                && t.misses > 0
+                && t.last_seen <= track.first_seen
+                && self.people.get(&t.id).and_then(|p| p.faces.consensus()).is_some_and(|c| {
+                    dot(&c.embedding, &consensus.embedding) >= self.threshold + REJOIN_EXTRA
+                })
+        });
+        let Some(older) = older.map(|t| t.id) else { return };
+        self.tracker.merge(older, id);
+        self.searched.remove(&id);
+        if let Some(newer) = self.people.remove(&id)
+            && let Some(p) = self.people.get_mut(&older)
+        {
+            p.absorb(newer);
+            p.identify(&self.known, self.threshold);
+        }
+    }
+
+    /// Lets a gallery change reach the people in view.
+    fn refresh_gallery(&mut self) {
+        let current = self.gallery.load_full();
+        if !Arc::ptr_eq(&current, &self.known) {
+            self.known = current;
+            self.people.values_mut().for_each(|p| p.identify(&self.known, self.threshold));
+        }
+    }
+
+    fn drop_objects(&mut self, now: f64) {
+        let objects: Vec<(u64, Rect)> = (self.tracker.tracks.iter())
+            .filter(|t| now - t.first_seen > STATIC_AFTER && self.people.get(&t.id).is_some_and(Person::is_static))
+            .map(|t| (t.id, t.rect))
+            .collect();
+        for (id, rect) in objects {
+            tracing::debug!("ignoring a motionless object at {rect:?}");
+            self.tracker.remove(id);
+            self.people.remove(&id);
+            self.searched.remove(&id);
+            if self.zones.len() == MAX_ZONES {
+                self.zones.remove(0);
+            }
+            self.zones.push(Zone { rect, until: now + ZONE_LIFETIME });
+        }
+    }
+
+    fn finish(&mut self, id: u64) -> Option<VisionEvent> {
+        self.searched.remove(&id);
+        let mut person = self.people.remove(&id)?;
+        if !person.is_real(self.min_seen) {
+            tracing::debug!("track {id} was not a person passing");
+            return None;
+        }
+        person.identify(&self.known, self.threshold);
+        Some(VisionEvent::Passage(Box::new(person.into_passage(id))))
+    }
+
+    /// Closes every live track.
+    pub fn flush(&mut self) -> Vec<VisionEvent> {
+        self.refresh_gallery();
+        let ids: Vec<u64> = self.tracker.tracks.drain(..).map(|t| t.id).collect();
+        ids.into_iter().filter_map(|id| self.finish(id)).collect()
+    }
+
+    /// Boxes for the live view; one empty update clears them at the end.
+    fn report(&mut self, frame: &Frame) -> Option<VisionEvent> {
+        let (w, h) = (frame.width as f32, frame.height as f32);
+        let tracks: Vec<TrackBox> = (self.tracker.tracks.iter())
+            .filter(|t| t.misses == 0 && t.hits >= self.min_seen)
+            .filter_map(|t| {
+                let p = self.people.get(&t.id)?;
+                Some(TrackBox {
+                    track_id: t.id,
+                    body: Some(t.rect.to_norm(w, h)),
+                    face: p.face_now.map(|f| f.to_norm(w, h)),
+                    person_id: p.identity.map(|i| i.0),
+                    similarity: p.identity.map(|i| i.1),
+                })
+            })
+            .collect();
+        let was = std::mem::replace(&mut self.announced, !tracks.is_empty());
+        let update = TrackUpdate { seq: frame.seq, captured_at: frame.captured_at, tracks };
+        (was || self.announced).then_some(VisionEvent::Tracks(update))
+    }
+}
+
+/// How badly a face fits a body, `None` when it cannot belong to it.
+fn face_cost(body: &Rect, face: &Face) -> Option<f32> {
+    let (x, y) = (face.rect.cx(), face.rect.cy());
+    let reach = Rect::new(body.x - 0.1 * body.w, body.y - 0.08 * body.h, body.w * 1.2, body.h * 1.08);
+    let depth = (y - body.y) / body.h.max(1.0);
+    // A body cut short by the frame may be little more than a head.
+    let limit = if body.h > 1.5 * body.w { 0.45 } else { 0.8 };
+    if !reach.contains(x, y) || depth > limit || face.rect.w > body.w * 1.1 {
+        return None;
+    }
+    Some((x - body.cx()).abs() / body.w.max(1.0) + depth.abs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeDelta;
+
+    #[test]
+    fn clock_ignores_jumps() {
+        let t0 = Utc::now();
+        let mut c = Clock::default();
+        assert_eq!(c.advance(t0), 0.0);
+        assert!((c.advance(t0 + TimeDelta::milliseconds(100)) - 0.1).abs() < 1e-9);
+        let back = c.advance(t0 - TimeDelta::hours(1));
+        assert!(back > 0.1 && back < 0.2);
+        assert!(c.advance(t0 + TimeDelta::hours(5)) <= back + 1.0);
+    }
+
+    #[test]
+    fn face_goes_to_the_body_under_it() {
+        let face = |x: f32, y: f32| Face { rect: Rect::new(x - 20.0, y - 25.0, 40.0, 50.0), landmarks: [[0.0; 2]; 5], score: 0.9 };
+        let (a, b) = (Rect::new(0.0, 100.0, 200.0, 600.0), Rect::new(120.0, 100.0, 200.0, 600.0));
+        let faces = [face(215.0, 150.0), face(100.0, 150.0)];
+        let mut got = assign(2, 2, |i, j| face_cost(&[a, b][i], &faces[j]));
+        got.sort();
+        assert_eq!(got, [(0, 1), (1, 0)]);
+        assert!(face_cost(&a, &face(100.0, 550.0)).is_none(), "a face at the knees is not theirs");
+    }
+
+    #[test]
+    fn backoff_grows_and_recovers() {
+        let mut b = Backoff::new("test");
+        assert!(b.ready());
+        assert!(b.check::<()>(Err(anyhow::anyhow!("x"))).is_none());
+        assert!(!b.ready());
+        let first = b.retry_at.unwrap();
+        b.check::<()>(Err(anyhow::anyhow!("x")));
+        assert!(b.retry_at.unwrap() > first);
+        assert!(b.check(Ok(1)).is_some() && b.ready() && b.failures == 0);
+    }
+}
