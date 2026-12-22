@@ -2,11 +2,10 @@
 //! See docs/ARCHITECTURE.md.
 mod engine;
 mod passage;
-mod pipeline;
 mod tracker;
 mod worker;
 
-// Public for examples/eval.rs and the integration tests only.
+// Public for examples/eval.rs, crates/cctv-bench and the integration tests only.
 #[doc(hidden)]
 pub mod face;
 #[doc(hidden)]
@@ -17,6 +16,10 @@ pub mod identity;
 pub mod image;
 #[doc(hidden)]
 pub mod models;
+#[doc(hidden)]
+pub mod offline;
+#[doc(hidden)]
+pub mod pipeline;
 
 pub use engine::Engine;
 pub use worker::start;

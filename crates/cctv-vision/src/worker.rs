@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{Engine, pipeline::Pipeline};
 
 /// Analysis rate for people who stand still.
-const CALM_FPS: u32 = 2;
+pub(crate) const CALM_FPS: u32 = 2;
 /// Without video for this long, live tracks are closed.
 const STALL: Duration = Duration::from_secs(5);
 /// How long shutdown waits for the receiver to take the last passages.

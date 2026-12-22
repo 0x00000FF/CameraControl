@@ -26,15 +26,19 @@ pub fn normalised(mut e: Embedding) -> Option<Embedding> {
     Some(e)
 }
 
+#[derive(Clone)]
 pub struct Observation {
     pub embedding: Embedding,
     pub quality: f32,
+    /// For people to look at.
     pub crop: Bgr,
+    /// What the model saw.
+    pub aligned: Bgr,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Observations {
-    items: Vec<Observation>,
+    pub items: Vec<Observation>,
 }
 
 /// What a track's faces say together.
@@ -132,7 +136,7 @@ mod tests {
         normalised(e).unwrap()
     }
     fn obs(embedding: Embedding, quality: f32) -> Observation {
-        Observation { embedding, quality, crop: Bgr::new(1, 1) }
+        Observation { embedding, quality, crop: Bgr::new(1, 1), aligned: Bgr::new(1, 1) }
     }
     fn track(items: Vec<Observation>) -> Observations {
         Observations { items }

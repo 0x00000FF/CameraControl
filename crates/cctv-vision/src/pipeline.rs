@@ -11,7 +11,7 @@ use crate::{
     engine::{Engine, QUALITY_FLOOR, frame_face_crop},
     face::Face,
     geom::{Rect, assign},
-    identity::{Observation, dot},
+    identity::{Observation, Observations, dot},
     passage::{Person, in_door},
     tracker::{Appearance, Detection, Tracker},
 };
@@ -89,7 +89,26 @@ struct Zone {
     until: f64,
 }
 
+/// What evaluation tools see of a finished track besides its passage.
+pub struct Finished {
+    pub track_id: u64,
+    /// False when the track was taken for a detector's mistake.
+    pub real: bool,
+    pub faces: Observations,
+}
+
+/// Lets an evaluation tool look inside and reuse person boxes between runs.
+#[derive(Default)]
+pub struct Probe {
+    pub finished: Vec<Finished>,
+    /// Person boxes by frame number, used instead of the model when present.
+    pub persons: HashMap<u64, Vec<(Rect, f32)>>,
+    /// Milliseconds spent on people, faces and the rest in the last step.
+    pub spent: [f32; 3],
+}
+
 pub struct Pipeline {
+    pub probe: Option<Box<Probe>>,
     engine: Arc<Engine>,
     gallery: Gallery,
     known: Arc<Vec<GalleryEntry>>,
@@ -115,6 +134,7 @@ impl Pipeline {
     pub fn new(engine: Arc<Engine>, cfg: &Config, gallery: Gallery) -> Self {
         let fps = cfg.vision.fps.max(1);
         Self {
+            probe: None,
             engine,
             known: gallery.load_full(),
             gallery,
@@ -152,12 +172,20 @@ impl Pipeline {
         if !self.detecting.ready() {
             return events;
         }
-        let Some(found) = self.detecting.check(self.engine.persons(frame)) else {
+        let began = Instant::now();
+        let seen_before = self.probe.as_ref().and_then(|p| p.persons.get(&frame.seq).cloned());
+        let found = seen_before.map_or_else(|| self.engine.persons(frame), Ok);
+        let Some(found) = self.detecting.check(found) else {
             if self.detecting.failures >= GIVE_UP_AFTER {
                 events.extend(self.flush());
             }
             return events;
         };
+
+        let detected = began.elapsed();
+        if let Some(p) = &mut self.probe {
+            p.persons.insert(frame.seq, found.clone());
+        }
 
         let (fw, fh) = (frame.width as f32, frame.height as f32);
         self.regions_known |= !motion.regions.is_empty();
@@ -189,12 +217,18 @@ impl Pipeline {
             seen.push((id, d.rect));
         }
 
+        let tracked = began.elapsed();
         self.look_at_faces(frame, &seen, now);
+        let looked = began.elapsed();
         self.refresh_gallery();
         self.drop_objects(now);
         let gone = self.tracker.expire(now, self.timeout);
         events.extend(gone.into_iter().filter_map(|id| self.finish(id)));
         events.extend(self.report(frame));
+        if let Some(p) = &mut self.probe {
+            let ms = |d: Duration| d.as_secs_f32() * 1e3;
+            p.spent = [ms(detected), ms(looked - tracked), ms(began.elapsed() - looked + tracked - detected)];
+        }
         events
     }
 
@@ -243,7 +277,7 @@ impl Pipeline {
             let Some(person) = self.people.get_mut(&id) else { continue };
             person.embedded_at = now;
             person.offer_face_snapshot(frame, c.quality);
-            person.faces.push(Observation { embedding, quality: c.quality, crop: frame_face_crop(frame, rect) });
+            person.faces.push(Observation { embedding, quality: c.quality, crop: frame_face_crop(frame, rect), aligned: c.aligned });
             person.identify(&self.known, self.threshold);
             self.rejoin(id);
         }
@@ -300,7 +334,11 @@ impl Pipeline {
     fn finish(&mut self, id: u64) -> Option<VisionEvent> {
         self.searched.remove(&id);
         let mut person = self.people.remove(&id)?;
-        if !person.is_real(self.min_seen) {
+        let real = person.is_real(self.min_seen);
+        if let Some(p) = &mut self.probe {
+            p.finished.push(Finished { track_id: id, real, faces: person.faces.clone() });
+        }
+        if !real {
             tracing::debug!("track {id} was not a person passing");
             return None;
         }
