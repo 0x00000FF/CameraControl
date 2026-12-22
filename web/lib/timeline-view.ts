@@ -1,8 +1,9 @@
+import { statusStore } from './events';
 import { canvasFont, textVersion } from './font';
 import { nameOf, tr } from './i18n';
 import { COLOR } from './overlay';
 import { DAY, lowerBound, MAX_SPAN, type Layer, type Mark, type Span, type TimelineSource } from './timeline-data';
-import { dayStart, fDate, fMinute, fMonthDay, fTime, fTimeMs, fWeekday, now, fSpan } from './time';
+import { dayStart, fDate, fMinute, fMonthDay, fTime, fTimeMs, fWeekday, ms, now, fSpan } from './time';
 import type { LabelColor } from './types';
 
 export const LABEL_HEX: Record<LabelColor, string> = {
@@ -10,6 +11,9 @@ export const LABEL_HEX: Record<LabelColor, string> = {
 };
 const MIN_SPAN = 60_000, GUTTER = 46, MAP = 12, AXIS = 20;
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200].map((s) => s * 1000);
+
+/** Nothing is missing from before the camera was set up, nor of what retention has deleted. */
+const firstFootage = () => { const t = statusStore.get()?.storage.oldest_at; return t ? ms(t) : Infinity; };
 
 export interface Hover { x: number; width: number; t: number; mark: Mark | null; gap: 'idle' | 'offline' | 'missing' | null; precise: boolean }
 export interface TimelineHooks {
@@ -195,7 +199,7 @@ export class TimelineView {
       const inside = (s: Span[]) => { const i = s[lowerBound(s, t)]; return !!i && i.s <= t; };
       const since = this.hooks.recordingSince();
       if (inside(l.offline)) gap = 'offline';
-      else if (!inside(l.recordings) && !(since !== null && t >= since)) gap = l.mode === 'motion' ? 'idle' : 'missing';
+      else if (!inside(l.recordings) && !(since !== null && t >= since)) gap = l.mode === 'motion' ? 'idle' : t < firstFootage() ? null : 'missing';
     }
     this.hooks.onHover({ x, width: this.canvas.clientWidth, t, mark: this.markAt(x), gap, precise: this.pxPerMs() > 1 / 500 });
   }
@@ -215,7 +219,7 @@ export class TimelineView {
     if (a !== b) this.view = Math.abs(a.s - b.s) < near && Math.abs(a.e - b.e) < near ? b : { s: a.s + (b.s - a.s) * 0.3, e: a.e + (b.e - a.e) * 0.3 };
     const v = this.view, px = (v.e - v.s) / W;
     const since = this.hooks.recordingSince();
-    const sig = [W, H, dpr, textVersion(), v.s, v.e, this.source.version, this.colorBy, this.live, this.hoverX, head === null ? '' : Math.round((head - v.s) / px), Math.round((t - v.s) / px), since].join();
+    const sig = [W, H, dpr, textVersion(), firstFootage(), v.s, v.e, this.source.version, this.colorBy, this.live, this.hoverX, head === null ? '' : Math.round((head - v.s) / px), Math.round((t - v.s) / px), since].join();
     if (sig === this.drawn) return;
     this.drawn = sig;
     if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); this.hatch = null; }
@@ -316,7 +320,7 @@ export class TimelineView {
 
   private footage(l: Layer, W: number, yP: number, yF: number, foot: number, bottom: number) {
     const g = this.g, v = this.view;
-    if (l.mode === 'continuous') { g.fillStyle = this.stripes(); g.fillRect(GUTTER, yF, W, foot); } // whatever is not covered below is missing
+    if (l.mode === 'continuous') { const x = Math.max(GUTTER, Math.min(W, this.xAt(firstFootage()))); g.fillStyle = this.stripes(); g.fillRect(x, yF, W - x, foot); } // whatever is not covered below is missing
     g.fillStyle = '#7d868e';
     let until = -1;
     for (let i = lowerBound(l.recordings, v.s); i < l.recordings.length && l.recordings[i]!.s < v.e; i++) {

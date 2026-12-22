@@ -6,7 +6,7 @@ import { useSession } from '@/lib/session';
 import { changes } from '@/lib/directory';
 import type { Stage } from '@/lib/stage';
 import { useStore } from '@/lib/store';
-import { fDate, fTime, fTimeMs, fWeekday, iso, now } from '@/lib/time';
+import { fDate, fTime, fTimeMs, fWeekday, iso, ms, now } from '@/lib/time';
 import { TimelineSource, type Layer, type Mark, type Span, type TimelineFilter } from '@/lib/timeline-data';
 import { TimelineView, type Hover } from '@/lib/timeline-view';
 import { DIRECTION_KEY } from '@/lib/types';
@@ -30,14 +30,10 @@ interface Props {
   onView?: (v: Span) => void;
 }
 
-const since = { at: 0 };
-/** Start of the recording being written: the server says only that there is one. */
-function recordingSince(last: number) {
-  const s = statusStore.get();
-  if (!s?.capture.recording || !s.capture.online) { since.at = 0; return null; }
-  if (!since.at) since.at = now() - 1000;
-  if (s.recording.mode === 'continuous') return last || since.at;
-  return Math.max(last, since.at - s.recording.pre_roll_seconds * 1000);
+/** Start of the recording being written, which the timeline does not list yet. */
+function recordingSince() {
+  const at = statusStore.get()?.recording.current_started_at;
+  return at ? ms(at) : null;
 }
 
 export function Timeline({ ref, stage, filter, colorBy, span, onSeek, onGoto, onData, onView }: Props) {
@@ -73,7 +69,7 @@ export function Timeline({ ref, stage, filter, colorBy, span, onSeek, onGoto, on
     const source = new TimelineSource(() => { const l = source.all(); if (l && l !== shown) { shown = l; cb.current.onData?.(l); } });
     const view = new TimelineView(canvas.current!, source, {
       playhead: stage.time,
-      recordingSince: () => recordingSince(source.newest()),
+      recordingSince,
       onSeek: (t) => cb.current.onSeek(t),
       onView: (v) => cb.current.onView?.(v),
       onHover,

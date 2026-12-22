@@ -60,8 +60,6 @@ export class TimelineSource {
     if (now() - this.overviewAt > (soon ? 8000 : 60_000)) void this.loadOverview();
     if (this.lastView.e > now() - 60_000 && this.lastView.e - this.lastView.s < 2 * DAY) void this.loadDetail(this.lastView);
   }
-  /** End of the latest finished recording. */
-  newest() { return Math.max(0, ...[this.overview, ...this.details].map((l) => l?.recordings.at(-1)?.e ?? 0)); }
   all(): Layer | null { return this.overview; }
   layer(v: Span): Layer | null {
     const end = Math.min(v.e, now() - 20_000);
