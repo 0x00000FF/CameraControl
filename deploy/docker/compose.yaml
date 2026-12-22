@@ -1,11 +1,11 @@
 # cp .env.example .env, edit it, then: docker compose up -d --build
 name: cctv
 services:
-  cctv:
+  api:
     build:
       context: ../..
-      dockerfile: deploy/docker/Dockerfile
-    image: cctv:local
+      dockerfile: deploy/docker/api.Dockerfile
+    image: cctv-api:local
     restart: unless-stopped
     init: true
     stop_grace_period: 20s
@@ -32,6 +32,27 @@ services:
         source: ${CCTV_SECRET_DIR:?set in .env}
         target: /secrets
         bind: { create_host_path: false }
+    logging:
+      driver: local
+      options: { max-size: 10m, max-file: "5" }
+
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/web.Dockerfile
+    image: cctv-web:local
+    restart: unless-stopped
+    init: true
+    depends_on: [api]
+    network_mode: host
+    environment:
+      HOSTNAME: 127.0.0.1
+      PORT: ${CCTV_WEB_PORT:-3000}
+      CCTV_API_URL: ${CCTV_API_URL:-http://127.0.0.1:8080}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     logging:
       driver: local
       options: { max-size: 10m, max-file: "5" }

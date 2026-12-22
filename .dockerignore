@@ -5,5 +5,4 @@ models
 data
 **/node_modules
 **/.next
-web/out
 .env

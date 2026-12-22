@@ -1,11 +1,4 @@
 # syntax=docker/dockerfile:1
-FROM node:24-bookworm-slim AS web
-WORKDIR /web
-COPY web/package.json web/package-lock.json ./
-RUN npm ci
-COPY web/ ./
-RUN npm run build
-
 FROM ubuntu:26.04 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential clang cmake nasm pkg-config libssl-dev curl ca-certificates rustup \
@@ -24,6 +17,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /cctv-server /usr/local/bin/
 COPY --from=build /models /usr/local/share/cctv/models
-COPY --from=web /web/out /usr/local/share/cctv/web
 ENTRYPOINT ["cctv-server"]
 CMD ["--config", "/etc/cctv/config.toml"]
