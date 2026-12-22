@@ -9,7 +9,7 @@ use axum::{
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fmt};
+use std::{borrow::Cow, collections::BTreeMap, fmt};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Code {
@@ -127,23 +127,20 @@ codes! {
     STORAGE_MISSING 0 "storage_missing" ["path"] "The storage directory {path} is not available; nothing is recorded.";
     STORAGE_FAILED 0 "storage_failed" ["path", "detail"] "The storage directory {path} cannot be used; nothing is recorded: {detail}";
     CAPTURE_FAILED 0 "capture_failed" ["detail"] "Capture does not start: {detail}";
-    STAMP_UNREACHABLE 0 "stamp_unreachable" ["detail"] "The timestamp service could not be reached or refused: {detail}";
-    STAMP_INVALID 0 "stamp_invalid" ["detail"] "The proof does not hold: {detail}";
-    STAMP_PENDING 0 "stamp_pending" [] "The proof is not in a Bitcoin block yet.";
     STAMP_MISSING 0 "stamp_missing" [] "The service has not delivered a proof yet.";
 }
 
 /// `{code, params, message}`, on its own or as an error.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Problem {
-    pub code: &'static str,
-    pub params: BTreeMap<&'static str, Value>,
+    pub code: Cow<'static, str>,
+    pub params: BTreeMap<Cow<'static, str>, Value>,
     pub message: String,
 }
 
 impl Problem {
     pub fn new(c: Code) -> Self {
-        Self { code: c.code, params: BTreeMap::new(), message: c.message.into() }
+        Self { code: c.code.into(), params: BTreeMap::new(), message: c.message.into() }
     }
     pub fn with(mut self, name: &'static str, value: impl Into<Value>) -> Self {
         let v = value.into();
@@ -153,12 +150,26 @@ impl Problem {
             v => v.to_string(),
         };
         self.message = self.message.replace(&format!("{{{name}}}"), &text);
-        self.params.insert(name, v);
+        self.params.insert(name.into(), v);
         self
     }
     /// For reasons that exist only as text.
     pub fn detail(c: Code, e: impl fmt::Display) -> Self {
         Self::new(c).with("detail", format!("{e:#}"))
+    }
+}
+
+/// Its codes are listed in ERRORS.md with `stamp_` before them, as some would
+/// otherwise mean two things.
+impl From<&cctv_attest::Reason> for Problem {
+    fn from(r: &cctv_attest::Reason) -> Self {
+        let v = json!(r);
+        let params = v["params"].as_object().cloned().unwrap_or_default();
+        Self {
+            code: format!("stamp_{}", v["code"].as_str().unwrap_or_default()).into(),
+            params: params.into_iter().map(|(k, v)| (k.into(), v)).collect(),
+            message: r.to_string(),
+        }
     }
 }
 
@@ -313,7 +324,8 @@ impl<T: DeserializeOwned + Send, S: Send + Sync> FromRequestParts<S> for Path<T>
 }
 
 /// ERRORS.md.
-pub fn reference() -> String {
+#[cfg(test)]
+fn reference() -> String {
     let mut out = String::from(
         "# Error codes\n\n\
          Generated from the table in `src/error.rs`; `UPDATE_ERRORS=1 cargo test -p cctv-server errors_md` rewrites it.\n\n\
@@ -326,6 +338,21 @@ pub fn reference() -> String {
         let status = if c.status == 0 { "-".into() } else { c.status.to_string() };
         let params = c.params.iter().map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", ");
         out += &format!("| `{}` | {status} | {params} | {} |\n", c.code, c.message);
+    }
+    out += "\n## Timestamp services\n\nFrom cctv-attest, in `timestamps[].error`, `timestamps[].reason` and the test of a service.\n\n\
+            | Code | Params | English message |\n|---|---|---|\n";
+    let source = include_str!("../../cctv-attest/src/reason.rs");
+    let list = source.split("pub enum Reason {").nth(1).and_then(|s| s.split("\n}").next()).unwrap_or_default();
+    let mut message = "";
+    for line in list.lines().map(str::trim) {
+        if let Some(m) = line.strip_prefix("#[error(\"") {
+            message = m.trim_end_matches("\")]");
+        } else if let Some(name) = line.split([' ', ',']).next().filter(|n| n.starts_with(char::is_uppercase)) {
+            let code: String = name.chars().map(|c| if c.is_uppercase() { format!("_{}", c.to_lowercase()) } else { c.into() }).collect();
+            let fields = line.split_once('{').map_or("", |f| f.1.trim_end_matches(['}', ',', ' ']));
+            let params: Vec<String> = fields.split(", ").filter_map(|f| Some(format!("`{}`", f.split_once(':')?.0.trim()))).collect();
+            out += &format!("| `stamp{code}` | {} | {} |\n", params.join(", "), message.replace("\\\"", "\"").replace(":?}", "}"));
+        }
     }
     out
 }

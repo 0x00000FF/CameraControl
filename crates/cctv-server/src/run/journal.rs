@@ -183,7 +183,10 @@ pub async fn upkeep(app: App) {
         was_ready = ready;
         if ready && Utc::now() >= reconcile_at {
             match app.store.reconcile_recordings().await {
-                Ok(()) => reconcile_at = Utc::now() + Duration::hours(6),
+                Ok(()) => {
+                    reconcile_at = Utc::now() + Duration::hours(6);
+                    app.hash.notify_one();
+                }
                 Err(e) => tracing::warn!("recordings not reconciled: {e:#}"),
             }
         }

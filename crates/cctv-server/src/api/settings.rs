@@ -8,7 +8,7 @@ use crate::{
     validate,
 };
 use axum::{Json, extract::State, http::StatusCode};
-use cctv_core::config::{Config, Settings, system_timezone};
+use cctv_core::config::{Config, Settings, TimestampService, system_timezone};
 use cctv_store::NewAudit;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -89,6 +89,7 @@ async fn apply(app: App, u: User, version: i64, new: Settings, force: bool) -> R
             Ok(v) => {
                 app.store.configure(&new);
                 app.settings.store(Arc::new((new.clone(), v)));
+                app.stamp.notify_one();
                 let mut restarted = vec![];
                 if what.capture {
                     restarted.push("capture");
@@ -219,4 +220,26 @@ pub async fn create_directory(State(app): State<App>, Recent(u): Recent, Body(b)
 
 fn shown(p: &Path) -> String {
     json!({"path": p}).to_string()
+}
+
+pub async fn timestamp_presets(_: User) -> Json<Value> {
+    Json(json!(cctv_attest::presets()))
+}
+
+/// Has a random digest stamped.
+pub async fn timestamp_test(State(app): State<App>, u: User, Body(s): Body<TimestampService>) -> ApiResult<Json<Value>> {
+    let bad = validate::service(&s).into_values().next();
+    let began = Instant::now();
+    let result = match bad {
+        Some(p) => Err(p),
+        None => {
+            let work = tokio::time::timeout(Duration::from_secs(25), app.attest.stamp(&s, &crate::util::random())).await;
+            let work = work.unwrap_or_else(|_| Err(cctv_attest::Reason::Timeout { host: s.url.clone() }));
+            work.map_err(|e| Problem::from(&e))
+        }
+    };
+    let ms = began.elapsed().as_millis() as u64;
+    app.audit(&u, "timestamp_test", json!({"url": s.url, "ok": result.is_ok()}).to_string()).await;
+    let time = result.as_ref().ok().and_then(|p| p.time).map(crate::util::rfc3339);
+    Ok(Json(json!({"ok": result.is_ok(), "time": time, "latency_ms": ms, "error": result.err()})))
 }

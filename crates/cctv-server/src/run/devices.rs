@@ -1,5 +1,6 @@
 //! The seam to the camera and the models, so that tests and fake mode can
 //! stand in for both.
+use super::evidence::Attest;
 use anyhow::Result;
 use cctv_capture::{CameraInfo, EncoderInfo};
 use cctv_core::{
@@ -49,6 +50,7 @@ pub trait Devices: Send + Sync {
     fn controls(&self, camera: &Path) -> Result<Value>;
     fn set_controls(&self, camera: &Path, values: &BTreeMap<String, i64>) -> Result<()>;
     fn encoders(&self, boot: &BootConfig) -> Vec<EncoderInfo>;
+    fn attest(&self) -> Result<Arc<dyn Attest>>;
 }
 
 pub struct Real;
@@ -95,5 +97,8 @@ impl Devices for Real {
     }
     fn encoders(&self, boot: &BootConfig) -> Vec<EncoderInfo> {
         cctv_capture::probe_encoders(boot)
+    }
+    fn attest(&self) -> Result<Arc<dyn Attest>> {
+        super::evidence::real()
     }
 }

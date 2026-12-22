@@ -9,6 +9,7 @@ license.workspace = true
 fake-devices = []
 
 [dependencies]
+cctv-attest.workspace = true
 cctv-core.workspace = true
 cctv-capture.workspace = true
 cctv-store.workspace = true

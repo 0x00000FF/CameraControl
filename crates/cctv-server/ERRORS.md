@@ -93,7 +93,46 @@ Every `error`, `error.fields.*` and `reason` is `{code, params, message}`. A cod
 | `storage_missing` | - | `path` | The storage directory {path} is not available; nothing is recorded. |
 | `storage_failed` | - | `path`, `detail` | The storage directory {path} cannot be used; nothing is recorded: {detail} |
 | `capture_failed` | - | `detail` | Capture does not start: {detail} |
-| `stamp_unreachable` | - | `detail` | The timestamp service could not be reached or refused: {detail} |
-| `stamp_invalid` | - | `detail` | The proof does not hold: {detail} |
-| `stamp_pending` | - |  | The proof is not in a Bitcoin block yet. |
 | `stamp_missing` | - |  | The service has not delivered a proof yet. |
+
+## Timestamp services
+
+From cctv-attest, in `timestamps[].error`, `timestamps[].reason` and the test of a service.
+
+| Code | Params | English message |
+|---|---|---|
+| `stamp_invalid_url` | `detail` | the service URL is not valid: {detail} |
+| `stamp_unsupported_scheme` | `scheme` | only http and https URLs are supported, not {scheme} |
+| `stamp_credentials_in_url` |  | the service URL must not contain a user name or password |
+| `stamp_invalid_ca_pem` | `detail` | the CA certificate is not usable: {detail} |
+| `stamp_wrong_service_kind` |  | the operation does not apply to this kind of service |
+| `stamp_address_refused` | `host` | {host} is a loopback, link-local, metadata or otherwise refused address |
+| `stamp_dns_failed` | `host` | could not resolve {host} |
+| `stamp_timeout` | `host` | no answer from {host} in time |
+| `stamp_connection_failed` | `host`, `detail` | could not connect to {host}: {detail} |
+| `stamp_http_status` | `host`, `status` | {host} answered with HTTP status {status} |
+| `stamp_redirect_refused` | `host`, `status` | {host} redirects elsewhere (HTTP {status}); redirects are not followed |
+| `stamp_rate_limited` | `host`, `retry_after_s` | {host} asks for fewer requests |
+| `stamp_response_too_large` | `host`, `limit_bytes` | the answer from {host} is larger than {limit_bytes} bytes |
+| `stamp_internal` | `detail` | internal error: {detail} |
+| `stamp_malformed` | `detail` | the proof is malformed: {detail} |
+| `stamp_digest_mismatch` |  | the proof is for a different digest |
+| `stamp_rejected` | `status`, `failure`, `text` | the timestamp authority refused the request: {status} {failure} {text} |
+| `stamp_nonce_mismatch` |  | the token does not contain the nonce of the request |
+| `stamp_unsupported_algorithm` | `oid` | algorithm {oid} is not supported |
+| `stamp_signer_certificate_missing` |  | the token does not contain the certificate of its signer |
+| `stamp_signature_invalid` |  | the signature of the timestamp token is wrong |
+| `stamp_content_digest_mismatch` |  | the signed message digest does not match the token content |
+| `stamp_certificate_id_mismatch` |  | the certificates named in the signature are not the ones of the signer |
+| `stamp_not_timestamping_certificate` |  | the signer's certificate is not reserved for time stamping |
+| `stamp_untrusted_chain` | `issuer` | no trusted root for the certificate issued by "{issuer}" |
+| `stamp_certificate_not_valid_at_time` | `time` | a certificate was not valid at the time of the stamp ({time}) |
+| `stamp_chain_invalid` | `detail` | the certificate chain is not acceptable: {detail} |
+| `stamp_pending_attestation` | `calendar` | waiting for {calendar} to commit to the Bitcoin block chain |
+| `stamp_no_bitcoin_attestation` |  | the proof contains no Bitcoin attestation |
+| `stamp_unsupported_operation` | `op` | the proof uses operation {op}, which is not supported |
+| `stamp_unknown_calendar` | `calendar` | the proof names an unknown calendar: {calendar} |
+| `stamp_bitcoin_unchecked` | `height` | the proof points to Bitcoin block {height}, which has not been checked yet |
+| `stamp_explorers_disagree` | `height` | block explorers disagree about Bitcoin block {height} |
+| `stamp_block_header_invalid` | `height` | the header given for Bitcoin block {height} is not genuine |
+| `stamp_merkle_root_mismatch` | `height` | the proof does not lead to the merkle root of Bitcoin block {height} |

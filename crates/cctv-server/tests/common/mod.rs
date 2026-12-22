@@ -31,6 +31,8 @@ pub struct Rig {
     pub boot: BootConfig,
     pub app: App,
     pub addr: SocketAddr,
+    /// The timestamp services.
+    pub attest: Arc<cctv_server::run::evidence::FakeAttest>,
     task: JoinHandle<anyhow::Result<()>>,
 }
 
@@ -62,10 +64,12 @@ impl Rig {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         // No outages but for tests that make them.
-        let server = build(boot.clone(), Arc::new(Fake::new(20, 0)), CancellationToken::new()).unwrap();
+        let fake = Fake::new(20, 0);
+        let attest = fake.attest.clone();
+        let server = build(boot.clone(), Arc::new(fake), CancellationToken::new()).unwrap();
         let app = server.app.clone();
         let task = tokio::spawn(server.run(listener));
-        let r = Self { tmp, boot, app, addr, task };
+        let r = Self { tmp, boot, app, addr, attest, task };
         r.until("the store is ready", async || r.app.store.is_ready()).await;
         r
     }

@@ -30,6 +30,7 @@ pub struct AppState {
     pub boot: BootConfig,
     pub store: Store,
     pub devices: Arc<dyn Devices>,
+    pub attest: Arc<dyn run::evidence::Attest>,
     /// In effect, with their version.
     pub settings: ArcSwap<(Settings, i64)>,
     pub hub: Hub,
@@ -38,6 +39,9 @@ pub struct AppState {
     pub passages: mpsc::UnboundedSender<passages::Job>,
     pub auth: auth::Auth,
     pub status: api::status::Cache,
+    /// Wakes the hasher and the stamper.
+    pub hash: Notify,
+    pub stamp: Notify,
     /// Wakes reconciliation.
     pub reconcile: Notify,
     pub started: Instant,
@@ -88,6 +92,7 @@ pub fn build(boot: BootConfig, devices: Arc<dyn Devices>, stop: CancellationToke
         store: Store::open(&boot)?,
         auth: auth::Auth::new(&boot),
         boot,
+        attest: devices.attest()?,
         devices,
         settings: ArcSwap::from_pointee((Settings::default(), 0)),
         hub: Hub::default(),
@@ -95,6 +100,8 @@ pub fn build(boot: BootConfig, devices: Arc<dyn Devices>, stop: CancellationToke
         tracks: Default::default(),
         passages: passages_tx,
         status: Default::default(),
+        hash: Notify::new(),
+        stamp: Notify::new(),
         reconcile: Notify::new(),
         started: Instant::now(),
         stop,
@@ -133,6 +140,8 @@ pub async fn run(self, listener: TcpListener) -> Result<()> {
     let journal = tokio::spawn(run::journal::run(app.clone()));
     tokio::spawn(run::journal::previews(app.clone()));
     tokio::spawn(run::journal::upkeep(app.clone()));
+    tokio::spawn(run::evidence::hasher(app.clone()));
+    tokio::spawn(run::evidence::stamper(app.clone()));
     tokio::spawn(api::status::broadcast(app.clone()));
     tokio::spawn(api::live::broadcast_motion(app.clone()));
     let flusher = app.clone();

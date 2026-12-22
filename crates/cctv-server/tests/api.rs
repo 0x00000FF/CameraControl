@@ -173,6 +173,92 @@ async fn recordings() {
 }
 
 #[tokio::test]
+async fn digests_and_timestamps() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (r, c) = rig().await;
+    let service = |id: &str, kind: &str| json!({"id": id, "name": id, "kind": kind, "url": "https://tsa.example/", "enabled": true});
+    let (_, v) = c.post("/api/settings/timestamp-test", service("a", "rfc3161")).await;
+    assert_eq!((&v["ok"], v["time"].is_string(), &v["error"]), (&json!(true), true, &Value::Null));
+    let (_, v) = c.post("/api/settings/timestamp-test", json!({"id": "a", "name": "a", "kind": "rfc3161", "url": "x", "enabled": true})).await;
+    assert_eq!((&v["ok"], &v["error"]["code"]), (&json!(false), &json!("invalid_url")));
+    assert!(!c.get("/api/settings/timestamp-presets").await.1.as_array().unwrap().is_empty());
+
+    // Before it is on, recordings are hashed only.
+    let index = async |at: DateTime<Utc>| {
+        let s = footage(&r, at, 60);
+        r.app.store.index_segment(&s).await.unwrap();
+        r.app.hash.notify_one();
+        let (id, _) = r.app.store.recording_at(at + Duration::seconds(30)).await.unwrap();
+        (id, s.path)
+    };
+    let get = async |c: &Client, id: i64| c.get(&format!("/api/recordings/{id}")).await.1;
+    let (old, _) = index(ago(60)).await;
+    r.until("it is hashed", async || get(&c, old).await["sha256"].is_string()).await;
+    assert_eq!(get(&c, old).await["timestamps"], json!([]));
+    assert_eq!(code(&c.post(&format!("/api/recordings/{old}/timestamp"), json!({})).await.1), "timestamping_off");
+    let (s, v) = c
+        .configure("", |s| {
+            s["timestamping"] = json!({"enabled": true, "services": [service("tsa", "rfc3161"), service("ots", "opentimestamps")]});
+        })
+        .await;
+    assert_eq!((s, &v["restarted"]), (200, &json!([])), "{v}");
+
+    // The services are away, and the server restarts meanwhile.
+    r.attest.down.store(true, Relaxed);
+    let (id, path) = index(Utc::now()).await;
+    r.until("both were asked", async || {
+        let t = get(&c, id).await["timestamps"].clone();
+        t.as_array().is_some_and(|t| t.len() == 2 && t.iter().all(|s| s["error"]["code"] == "stamp_dns_failed"))
+    })
+    .await;
+    assert_eq!(get(&c, id).await["timestamps"][0]["status"], "queued");
+    let r = r.restart().await;
+    let c = r.sign_in().await;
+    // Rather than wait for the next try.
+    let mut db = <sqlx::PgConnection as sqlx::Connection>::connect(&r.boot.database.url).await.unwrap();
+    let hurry = "UPDATE stamps SET next_at = now() WHERE next_at IS NOT NULL";
+    sqlx::query(hurry).execute(&mut db).await.unwrap();
+    r.app.stamp.notify_one();
+    let status = async |id: i64, k: &str| {
+        let v = get(&c, id).await;
+        v["timestamps"].as_array().unwrap().iter().find(|s| s["service_id"] == k).map(|s| s["status"].clone()).unwrap_or_default()
+    };
+    r.until("both have answered", async || status(id, "tsa").await == "confirmed" && status(id, "ots").await == "pending").await;
+    let (_, v) = c.post(&format!("/api/recordings/{id}/verify"), json!({})).await;
+    assert_eq!(v["sha256_ok"], true);
+    let of = |k: &str| v["timestamps"].as_array().unwrap().iter().find(|s| s["service_id"] == k).unwrap().clone();
+    assert_eq!((&of("tsa")["valid"], &of("ots")["reason"]["code"]), (&json!(true), &json!("stamp_pending_attestation")));
+    sqlx::query(hurry).execute(&mut db).await.unwrap();
+    r.app.stamp.notify_one();
+    r.until("the block is there", async || status(id, "ots").await == "confirmed").await;
+    // The older one only when asked for.
+    assert_eq!(c.post(&format!("/api/recordings/{old}/timestamp"), json!({})).await.0, 200);
+    r.until("the old one is stamped", async || status(old, "tsa").await == "confirmed").await;
+    let zip = c.fetch(&format!("/api/recordings/{id}/proof.zip")).await;
+    assert_eq!((zip.status, &zip.body[..2], zip.header("content-type")), (200, &b"PK"[..], "application/zip"));
+
+    // Somebody changes the file.
+    let sha = get(&c, id).await["sha256"].as_str().unwrap().to_owned();
+    std::fs::write(&path, b"other footage").unwrap();
+    assert_eq!(c.post("/api/integrity", json!({})).await.1["total"], 2);
+    r.until("all are read again", async || c.get("/api/integrity").await.1["running"] == false).await;
+    assert_eq!(c.get("/api/integrity").await.1["mismatched"], 1);
+    let v = get(&c, id).await;
+    assert_eq!((&v["sha256_ok"], &v["sha256"]), (&json!(false), &json!(sha)));
+    assert_eq!(c.post(&format!("/api/recordings/{id}/verify"), json!({})).await.1["sha256_ok"], false);
+    assert!(c.get("/api/audit").await.1.to_string().contains("integrity_failure"));
+
+    // After retention the digest still tells whose the exported copy is.
+    r.app.store.maintain(Utc::now() + Duration::days(31)).await.unwrap();
+    let c = r.sign_in().await;
+    assert_eq!(c.get(&format!("/api/recordings/{id}")).await.0, 404);
+    let (s, v) = c.get(&format!("/api/verify?sha256={}", sha.to_uppercase())).await;
+    assert_eq!((s, &v["id"], v["timestamps"].as_array().unwrap().len()), (200, &Value::Null, 2));
+    assert_eq!(c.get(&format!("/api/verify?sha256={}", "0".repeat(64))).await.0, 404);
+    assert_eq!(c.get("/api/verify?sha256=xyz").await.0, 400);
+}
+
+#[tokio::test]
 async fn timeline() {
     let (r, c) = rig().await;
     let s = &r.app.store;
@@ -305,8 +391,8 @@ async fn live_and_recorded() {
     // That finished the recording, which begins before the motion did.
     let at = format!("/api/recordings/at?t={}", time(started));
     r.until("the recording is indexed", async || c.get(&at).await.0 == 200).await;
-    let (_, v) = c.get(&at).await;
-    assert!(v["offset_s"].as_f64().unwrap() > 3.0, "no pre-roll: {v}");
+    let before = format!("/api/recordings/at?t={}", time(started - Duration::seconds(3)));
+    assert_eq!(c.get(&before).await.0, 200, "no pre-roll");
     let preview = format!("/api/timeline/thumb.jpg?t={}", time(started));
     assert_eq!(c.fetch(&preview).await.status, 200);
     let (_, v) = c.get(&format!("/api/tracks?from={}&to={}", time(started), time(started + Duration::seconds(8)))).await;

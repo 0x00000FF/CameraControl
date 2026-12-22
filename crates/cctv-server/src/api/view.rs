@@ -1,6 +1,7 @@
 //! What the API shows of the store's rows. Shapes as in docs/API.md.
 use crate::util::{rfc3339, tidy};
-use cctv_store::{AuditEntry, FaceRow, Label, PasskeyRow, PassageRow, PersonRow, RecordingRow};
+use crate::run::evidence::stamp_view;
+use cctv_store::{AuditEntry, Evidence, FaceRow, Integrity, Label, PasskeyRow, PassageRow, PersonRow, RecordingRow, Stamp};
 use serde_json::{Value, json};
 
 pub fn label(l: &Label) -> Value {
@@ -54,13 +55,39 @@ pub fn face(f: &FaceRow) -> Value {
     tidy(json!({"id": f.id, "quality": f.quality, "created_at": rfc3339(f.created_at), "url": face_url(f.id)}))
 }
 
-pub fn recording(r: &RecordingRow) -> Value {
+pub fn recording(r: &RecordingRow, stamps: &[Stamp]) -> Value {
     json!({
         "id": r.id,
         "started_at": rfc3339(r.started_at),
         "ended_at": rfc3339(r.ended_at),
         "bytes": r.bytes,
         "had_motion": r.had_motion,
+        "sha256": r.sha256.as_ref().map(|h| data_encoding::HEXLOWER.encode(h)),
+        "sha256_ok": r.integrity().and_then(intact),
+        "timestamps": stamps.iter().filter(|s| Some(s.evidence_id) == r.evidence_id).map(stamp_view).collect::<Vec<_>>(),
+    })
+}
+
+/// Result of the last reading; null when the file is still to be read again.
+fn intact(i: Integrity) -> Option<bool> {
+    match i {
+        Integrity::Ok => Some(true),
+        Integrity::Mismatch => Some(false),
+        Integrity::Missing | Integrity::Unchecked => None,
+    }
+}
+
+/// The same for footage that may be gone.
+pub fn evidence(e: &Evidence, stamps: &[Stamp]) -> Value {
+    json!({
+        "id": e.recording_id,
+        "started_at": rfc3339(e.started_at),
+        "ended_at": rfc3339(e.ended_at),
+        "bytes": e.bytes,
+        "had_motion": e.had_motion,
+        "sha256": data_encoding::HEXLOWER.encode(&e.sha256),
+        "sha256_ok": intact(e.integrity),
+        "timestamps": stamps.iter().map(stamp_view).collect::<Vec<_>>(),
     })
 }
 

@@ -1,7 +1,10 @@
 //! Synthetic camera and recognition. Everything follows from the clock, so
 //! footage, boxes and passages agree: in every cycle one person crosses the
 //! picture, and now and then the camera fails for a while.
-use super::devices::{Capture, Devices, Frames, Recognizer};
+use super::{
+    devices::{Capture, Devices, Frames, Recognizer},
+    evidence::{Attest, FakeAttest},
+};
 use anyhow::{Context, Result, bail, ensure};
 use bytes::{Bytes, BytesMut};
 use cctv_capture::{CameraFormat, CameraInfo, EncoderInfo};
@@ -45,6 +48,7 @@ pub struct Fake {
     pub cycle: i64,
     /// Every so many seconds the camera fails for the last 15 of them.
     pub outage_every: i64,
+    pub attest: Arc<FakeAttest>,
     controls: Mutex<BTreeMap<String, i64>>,
 }
 
@@ -154,7 +158,7 @@ fn nv12(img: &RgbImage) -> Vec<u8> {
 impl Fake {
     pub fn new(cycle: i64, outage_every: i64) -> Self {
         let controls = BTreeMap::from([("brightness".into(), 128), ("white_balance_automatic".into(), 1)]);
-        Self { cycle: cycle.max(20), outage_every, controls: Mutex::new(controls) }
+        Self { cycle: cycle.max(20), outage_every, attest: Default::default(), controls: Mutex::new(controls) }
     }
     fn clock(&self) -> Clock {
         Clock { cycle: self.cycle, outage_every: self.outage_every }
@@ -225,6 +229,10 @@ impl Devices for Fake {
             }
         }
         Ok(())
+    }
+
+    fn attest(&self) -> Result<Arc<dyn Attest>> {
+        Ok(self.attest.clone())
     }
 
     fn encoders(&self, _: &BootConfig) -> Vec<EncoderInfo> {

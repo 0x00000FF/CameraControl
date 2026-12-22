@@ -33,7 +33,7 @@ pub async fn run(app: App, mut rx: mpsc::Receiver<SegmentClosed>) {
 async fn flush(app: &App, waiting: &mut VecDeque<SegmentClosed>) {
     while let Some(s) = waiting.front() {
         match tokio::time::timeout(Duration::from_secs(10), app.store.index_segment(s)).await {
-            Ok(Ok(())) => {}
+            Ok(Ok(())) => app.hash.notify_one(),
             Ok(Err(Error::Unavailable(_))) | Err(_) => return,
             Ok(Err(e)) => {
                 tracing::error!(path = %s.path.display(), "recording not indexed: {e:#}");
