@@ -374,7 +374,7 @@ fn repair(part: &Path, set: &Settings) -> Result<Option<SegmentClosed>> {
     let closed = |path, seconds: f64, bytes| SegmentClosed {
         path,
         started_at,
-        ended_at: started_at + Duration::from_secs_f64(seconds),
+        ended_at: started_at + Duration::from_micros((seconds * 1e6).round() as u64),
         bytes,
         // Not stored in the file; assume the footage matters.
         had_motion: true,
