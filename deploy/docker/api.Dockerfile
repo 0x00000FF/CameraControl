@@ -13,7 +13,7 @@ RUN --mount=type=cache,target=/root/.cargo/registry --mount=type=cache,target=/s
 
 FROM ubuntu:26.04
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ffmpeg mesa-va-drivers ca-certificates tzdata \
+      ffmpeg mesa-va-drivers ca-certificates tzdata postgresql-client-18 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /cctv-server /usr/local/bin/
 COPY --from=build /models /usr/local/share/cctv/models
