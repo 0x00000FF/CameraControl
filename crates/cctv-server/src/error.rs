@@ -366,7 +366,23 @@ fn reference() -> String {
     let source = include_str!("../../cctv-attest/src/reason.rs");
     let list = source.split("pub enum Reason {").nth(1).and_then(|s| s.split("\n}").next()).unwrap_or_default();
     let mut message = "";
+    // rustfmt may spread a variant's fields over several lines: join them.
+    let mut joined = Vec::new();
+    let mut open: Option<String> = None;
     for line in list.lines().map(str::trim) {
+        match open.as_mut() {
+            Some(v) => {
+                v.push(' ');
+                v.push_str(line);
+                if line.starts_with('}') {
+                    joined.push(open.take().unwrap_or_default().replace(", }", " }"));
+                }
+            }
+            None if line.ends_with('{') && !line.starts_with("#[") => open = Some(line.to_owned()),
+            None => joined.push(line.to_owned()),
+        }
+    }
+    for line in joined.iter().map(String::as_str) {
         if let Some(m) = line.strip_prefix("#[error(\"") {
             message = m.trim_end_matches("\")]");
         } else if let Some(name) = line.split([' ', ',']).next().filter(|n| n.starts_with(char::is_uppercase)) {
