@@ -11,10 +11,10 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 # The target cache is shared by every checkout built on this machine, and
 # cargo goes by modification times: a checkout older than the last build would
-# otherwise get that build's binary. Make the sources newer than any cache.
-RUN find crates -type f -exec touch {} +
+# otherwise get that build's binary. Make the sources newer than any cache, in
+# the same step: as one of its own it could be cached, and so be older again.
 RUN --mount=type=cache,target=/root/.cargo/registry --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p cctv-server && cp target/release/cctv-server /cctv-server
+    find crates -type f -exec touch {} + && cargo build --release --locked -p cctv-server && cp target/release/cctv-server /cctv-server
 
 FROM ubuntu:26.04
 RUN apt-get update && apt-get install -y --no-install-recommends \
