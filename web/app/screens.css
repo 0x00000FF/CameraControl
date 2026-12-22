@@ -31,7 +31,7 @@
 /* Tables: columns shared by head and rows */
 .table .row, .people-table .row, .unknown-table .row, .audit-table .row { display: grid; }
 .table .row { grid-template-columns: 168px 54px 26px minmax(90px, 1.2fr) minmax(80px, 1fr) 76px 58px 44px 52px minmax(60px, 1.6fr); }
-.people-table .row { grid-template-columns: 32px minmax(110px, 1.6fr) minmax(90px, 1fr) 38px 46px 98px 74px; } .unknown-table .row { grid-template-columns: 32px minmax(100px, 1fr) minmax(60px, .8fr) 46px 98px 88px; } .audit-table .row { grid-template-columns: 136px 70px 140px minmax(80px, 1fr) 96px; }
+.people-table .row { grid-template-columns: 32px minmax(110px, 1.6fr) minmax(90px, 1fr) 38px 46px 98px 74px; } .unknown-table .row { grid-template-columns: 32px minmax(100px, 1fr) minmax(60px, .8fr) 46px 98px 88px; } .audit-table .row { grid-template-columns: 136px 70px 176px minmax(80px, 1fr) 96px; }
 .head > :nth-child(n) { overflow: hidden; } .marks .now { color: #8cc1ff; }
 .table .head > :nth-child(7), .table .head > :nth-child(8), .table .head > :nth-child(9), .people-table .head > :nth-child(4), .people-table .head > :nth-child(5), .unknown-table .head > :nth-child(4) { text-align: right; }
 
@@ -104,3 +104,7 @@
 .integrity { width: 500px; } .integrity h3 { color: var(--dim); } .integrity .actions { padding: 0; } .hash { display: flex; gap: 4px; align-items: start; } .hash code { flex: 1; overflow-wrap: anywhere; background: #0d0e0f; border: 1px solid var(--line); padding: 3px 6px; user-select: all; } .hash-form { display: flex; gap: 4px; align-items: start; } .result { display: grid; gap: 7px; border-top: 1px solid var(--line); padding-top: 8px; }
 .stamps { border: 1px solid var(--line); } .stamps li { display: flex; flex-wrap: wrap; gap: 0 8px; padding: 3px 7px; border-bottom: 1px solid var(--line); } .stamps li:last-child { border: 0; } .stamps p { width: 100%; }
 .services li { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-bottom: 1px solid #1d2022; } .services .check { min-width: 0; overflow-wrap: anywhere; }
+
+/* Backup and retention */
+.retention { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; padding: 3px 5px 3px 9px; background: #2a2010; color: #f5c877; border-bottom: 1px solid #5c4413; } .retention > p { flex: 1 1 420px; } .retention .buttons { display: flex; gap: 4px; } .modal .kv { border: 1px solid var(--line); }
+.progress { padding: 4px 8px; } .progress svg { display: block; background: var(--ctl); } .progress rect { fill: var(--blue); } .hash code.big { font-size: 15px; letter-spacing: .04em; padding: 8px 10px; text-align: center; }

@@ -2,7 +2,7 @@
 import { reasonText, tr, useT } from '@/lib/i18n';
 import { useMemo, useState } from 'react';
 import { encode } from 'uqr';
-import { api, saveUrl } from '@/lib/api';
+import { api, saveText } from '@/lib/api';
 import { useQuery } from '@/lib/query';
 import { useSession } from '@/lib/session';
 import { fDate, fDateTime, ms, now } from '@/lib/time';
@@ -82,11 +82,7 @@ export async function copy(text: string) {
 function RecoveryCodes({ codes, onClose }: { codes: string[]; onClose: () => void }) {
   const tx = useT();
   const { session } = useSession(), [kept, setKept] = useState(false);
-  const save = () => {
-    const url = URL.createObjectURL(new Blob([tx('codes_file', { user: session?.username ?? '', time: fDateTime(now()), codes: codes.join('\n') })], { type: 'text/plain' }));
-    saveUrl(url, 'cctv-recovery-codes.txt');
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  };
+  const save = () => saveText(tx('codes_file', { user: session?.username ?? '', time: fDateTime(now()), codes: codes.join('\n') }), 'cctv-recovery-codes.txt');
   // No way out but the button: these are never shown again.
   return (
     <Modal title={tx('recovery_code')} className="codes" submit={tx('close')} invalid={!kept} onSubmit={onClose} extra={<><Button icon="copy" onClick={() => void copy(codes.join('\n'))}>{tx('copy')}</Button><Button icon="down" onClick={save}>{tx('save_file')}</Button></>}>

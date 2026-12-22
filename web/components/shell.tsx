@@ -14,6 +14,7 @@ import { DIRECTION_KEY, type Motion, type Passage } from '@/lib/types';
 import { AuthWindows, PasswordModal } from './auth';
 import { openPerson, windows } from './people-bits';
 import { IntegrityModal, VerifyModal } from './integrity';
+import { RetentionBar } from './backup';
 import { LanguageMenu } from './language';
 import { PassageDetail } from './passage-detail';
 import { FaceSearchModal, LabelsModal, PersonWindow } from './person';
@@ -57,7 +58,7 @@ function Console({ children }: { children: ReactNode }) {
         <LanguageMenu />
         <Menu label={tx('account')} icon="user" items={[{ label: tx('change_password'), icon: 'key', run: () => setPassword(true) }, { label: tx('account_security'), icon: 'shield', run: () => router.push('/system') }, { label: tx('sign_out'), icon: 'exit', run: () => { signOut().catch(toastError); } }]}><span className="who-name cut">{session?.username ?? ''}</span></Menu>
       </header>
-      <Alarms />
+      <div className="bars"><Alarms />{phase === 'ready' && <RetentionBar />}</div>
       {/* Kept while signed out, so a new sign-in resumes the page; never shown to someone else. A new timezone redraws every time shown. */}
       <main key={`${owner ?? ''} ${session?.timezone ?? ''}`}>{owner !== null && children}</main>
       <StatusStrip />

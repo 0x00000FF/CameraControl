@@ -117,6 +117,9 @@ export interface CameraControl { name: string; label: string; type: 'int' | 'boo
 export interface EncoderInfo { encoder: 'vaapi' | 'software'; codec: Codec; available: boolean; reason: Reason | null }
 export interface Volume { path: string; fs: string; total_bytes: number; free_bytes: number; writable: boolean }
 export interface Directory { name: string; path: string; writable: boolean }
+export interface Backups { items: { name: string; at: string; bytes: number; ok: boolean }[]; last_error: Reason | null }
+export interface Retention { paused: boolean; reason: 'reinstalled' | 'manual' | null; would_delete: { recordings: number; passages: number; bytes: number; oldest_at: string | null } }
+export interface IntegrityCheck { running: boolean; checked: number; total: number; mismatched: number; missing: number }
 export interface AuditItem { id: number; at: string; username: string | null; action: string; detail: string | null; ip: string | null }
 export interface Page<T> { items: T[]; next_cursor: string | null }
 

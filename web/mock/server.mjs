@@ -76,7 +76,7 @@ for (let t = boot - DAYS * DAY; t < boot - 30_000; t += 3 * MIN + rnd() * 14 * M
 }
 function log(username, action, detail, ip = '100.92.14.7') { audit.unshift({ id: nextAudit++, at: iso(Date.now()), username, action, detail, ip }); }
 for (let i = 0; i < 260; i++) {
-  audit.unshift({ id: nextAudit++, at: iso(boot - (260 - i) * 47 * MIN), username: 'admin', ip: pick(['100.92.14.7', '192.168.0.23', '127.0.0.1']), ...pick([{ action: 'login', detail: '' }, { action: 'recording.play', detail: `녹화 #${29_000_000 + i}` }, { action: 'login_failed', detail: 'wrong password' }, { action: 'passages.export', detail: 'CSV 412건' }, { action: 'person.register', detail: '미등록 #3 → 윤채원' }, { action: 'passage.delete', detail: `출입 기록 #${i}` }]) });
+  audit.unshift({ id: nextAudit++, at: iso(boot - (260 - i) * 47 * MIN), username: 'admin', ip: pick(['100.92.14.7', '192.168.0.23', '127.0.0.1']), ...pick([{ action: 'login', detail: '' }, { action: 'recording_play', detail: `녹화 #${29_000_000 + i}` }, { action: 'login_failed', detail: 'wrong password' }, { action: 'passage_export', detail: 'CSV 412건' }, { action: 'person_register', detail: '미등록 #3 → 윤채원' }, { action: 'passage_delete', detail: `출입 기록 #${i}` }]) });
 }
 
 const SEG0 = boot - DAYS * DAY;
@@ -193,6 +193,13 @@ const cameraControls = [
   control('exposure_time_absolute', 'Exposure Time, Absolute', 'int', 3, 2047, 1, 250, 250), control('white_balance_automatic', 'White Balance, Automatic', 'bool', 0, 1, 1, 1, 1), control('white_balance_temperature', 'White Balance Temperature', 'int', 2000, 7500, 10, 4000, 4600),
 ];
 const activity = () => { const v = (n) => cameraControls.find((c) => c.name === n); v('exposure_time_absolute').inactive = v('auto_exposure').value !== 1; v('white_balance_temperature').inactive = !!v('white_balance_automatic').value; return cameraControls; };
+const kept = { paused: !!process.env.MOCK_PAUSED, reason: process.env.MOCK_PAUSED ? 'reinstalled' : null, failed: false, items: Array.from({ length: 7 }, (_, i) => ({ name: `cctv-${7 - i}.dump`, at: iso(boot - (7 - i) * DAY + 3 * 3600_000), bytes: 41_000_000 + i * 900_000, ok: i !== 2 })) };
+const integrity = { from: 0, total: 0 };
+const integrityOut = () => { const checked = integrity.from ? Math.min(integrity.total, Math.floor((Date.now() - integrity.from) / 4)) : 0; return { running: checked < integrity.total, checked, total: integrity.total, mismatched: checked > 900 ? 1 : 0, missing: checked > 1200 ? 2 : 0 }; };
+function retentionOut() {
+  const line = Date.now() - settings.value.storage.retention_days * DAY, old = recs.filter((r) => r.e < line);
+  return { paused: kept.paused, reason: kept.paused ? kept.reason : null, would_delete: { recordings: old.length, passages: passages.filter((p) => Date.parse(p.ended_at) < line).length, bytes: old.reduce((a, r) => a + clipOf(r).bytes, 0), oldest_at: old.length ? iso(old[0].s) : null } };
+}
 const presets = [...settings.value.timestamping.services, { id: 'digicert', name: 'DigiCert', kind: 'rfc3161', url: 'http://timestamp.digicert.com', enabled: false, ca_pem: null }, { id: 'sectigo', name: 'Sectigo', kind: 'rfc3161', url: 'http://timestamp.sectigo.com', enabled: false, ca_pem: null }].map((p) => ({ ...p, enabled: false }));
 const hashes = new Map();
 function sha(x) { const { file } = clipOf(x); if (!hashes.has(file)) hashes.set(file, createHash('sha256').update(readFileSync(file)).digest('hex')); return hashes.get(file); }
@@ -223,7 +230,7 @@ async function settingsApi(m, parts, q, req, json, done, user) {
     await sleep(600);
     if (!settings.value.camera.device && v.camera.device) state.online = true;
     settings.value = v; settings.version++;
-    log(user, 'settings.update', JSON.stringify(v.camera.name));
+    log(user, 'settings_update', JSON.stringify(v.camera.name));
     return json({ ...out(), restarted: ['capture'] });
   }
   if (what === 'timestamp-presets') return json(presets);
@@ -235,7 +242,7 @@ async function settingsApi(m, parts, q, req, json, done, user) {
   if (what === 'storage/directories') {
     const p = m === 'POST' ? (await readJson(req)).path : q.get('path');
     if (!roots.some((r) => p === r || p.startsWith(`${r}/`))) throw new Fail(403, 'outside_roots', 'outside roots');
-    if (m === 'POST') { if (dirs.has(p)) throw new Fail(409, 'exists', 'exists'); dirs.add(p); return done(); }
+    if (m === 'POST') { if (dirs.has(p)) throw new Fail(409, 'directory_exists', 'The directory already exists.'); dirs.add(p); return done(); }
     return json([...dirs].filter((d) => d.startsWith(`${p}/`) && !d.slice(p.length + 1).includes('/')).map((d) => ({ name: d.split('/').at(-1), path: d, writable: d.startsWith('/srv') })));
   }
   throw missing();
@@ -259,7 +266,7 @@ function status() {
   };
 }
 
-class Fail extends Error { constructor(status, code, message, headers) { super(message); Object.assign(this, { status, code, headers }); } }
+class Fail extends Error { constructor(status, code, message, headers, params) { super(message); Object.assign(this, { status, code, headers, params }); } }
 const bad = (m) => new Fail(400, 'invalid_request', m), missing = () => new Fail(404, 'not_found', 'not found');
 async function readBody(req) { const b = []; for await (const c of req) b.push(c); return Buffer.concat(b); }
 const readJson = async (req) => { try { return JSON.parse((await readBody(req)).toString() || '{}'); } catch { throw bad('invalid request'); } };
@@ -303,7 +310,7 @@ async function api(req, res, url) {
     return done();
   }
   if (route === 'POST session' && parts[1] === 'passkey') {
-    if (passkeyReason) throw new Fail(409, 'passkeys_unavailable', passkeyReason);
+    if (passkeyReason) throw new Fail(409, passkeyReason.code ?? 'passkeys_no_https', passkeyReason.message ?? 'Passkeys need HTTPS.');
     if (parts[2] === 'options') return json(requestOptions());
     knownPasskey(await readJson(req));
     return signIn();
@@ -334,7 +341,7 @@ async function api(req, res, url) {
     const b = await readJson(req);
     if (b.current_password !== state.password) throw new Fail(403, 'invalid_credentials', 'bad credentials');
     if ((b.new_password ?? '').length < 10) throw new Fail(400, 'weak_password', 'too short');
-    state.password = b.new_password; log(user, 'password.change', ''); return done();
+    state.password = b.new_password; log(user, 'password_change', ''); return done();
   }
   if (parts[0] === 'security') {
     const s = sessions.get(cookieOf(req)), what = parts[1];
@@ -348,27 +355,35 @@ async function api(req, res, url) {
       s.fresh = Date.now(); return done();
     }
     if (Date.now() - s.fresh > 10 * MIN) throw new Fail(403, 'reauth_required', 'reauth required');
+    if (what === 'recovery-key') { log(user, 'recovery_key', ''); return json({ recovery_key: 'K7QF-2M9X-RT4B-HW8N-C3ZD-6VPL-YJ5E-A1GS-UF7K-9QXM-D2TB-N4RH-W8C6' }); }
     if (what === 'totp') {
-      if (m === 'DELETE') { security.secret = null; security.recovery = []; log(user, 'totp.disable', ''); return done(); }
+      if (m === 'DELETE') { security.secret = null; security.recovery = []; log(user, 'totp_disable', ''); return done(); }
       if (parts[2] === 'begin') { security.pendingSecret = Array.from(randomBytes(32), (b) => B32[b & 31]).join(''); return json({ secret: security.pendingSecret, otpauth_uri: `otpauth://totp/CCTV:${encodeURIComponent(user)}?secret=${security.pendingSecret}&issuer=CCTV&algorithm=SHA1&digits=6&period=30` }); }
       const b = await readJson(req);
       if (!security.pendingSecret || !codeOk(security.pendingSecret, b.code)) throw new Fail(422, 'invalid_code', 'bad code');
-      security.secret = security.pendingSecret; security.pendingSecret = null; log(user, 'totp.enable', '');
+      security.secret = security.pendingSecret; security.pendingSecret = null; log(user, 'totp_enable', '');
       return json({ recovery_codes: newRecovery() });
     }
     if (what === 'recovery-codes') return json({ recovery_codes: newRecovery() });
     if (what === 'passkeys') {
-      if (parts[2] === 'options') { if (passkeyReason) throw new Fail(409, 'passkeys_unavailable', passkeyReason); const c = challenge(); return json({ challenge_id: c, options: { publicKey: { challenge: c, rp: { id: 'localhost', name: 'CCTV' }, user: { id: Buffer.from(user).toString('base64url'), name: user, displayName: user }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' }, excludeCredentials: security.passkeys.map((k) => ({ type: 'public-key', id: k.cred })), timeout: 60000, attestation: 'none' } } }); }
+      if (parts[2] === 'options') { if (passkeyReason) throw new Fail(409, passkeyReason.code ?? 'passkeys_no_https', passkeyReason.message ?? 'Passkeys need HTTPS.'); const c = challenge(); return json({ challenge_id: c, options: { publicKey: { challenge: c, rp: { id: 'localhost', name: 'CCTV' }, user: { id: Buffer.from(user).toString('base64url'), name: user, displayName: user }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' }, excludeCredentials: security.passkeys.map((k) => ({ type: 'public-key', id: k.cred })), timeout: 60000, attestation: 'none' } } }); }
       const i = security.passkeys.findIndex((k) => k.id === Number(parts[2]));
       if (m === 'DELETE') { security.passkeys.splice(i, 1); return done(); }
       const b = await readJson(req);
       if (m === 'PATCH') { security.passkeys[i].name = b.name; return done(); }
       const k = { id: nextPasskey++, name: b.name, created_at: iso(Date.now()), last_used_at: null, cred: b.credential.id };
-      security.passkeys.push(k); log(user, 'passkey.add', b.name); return json({ ...k, cred: undefined });
+      security.passkeys.push(k); log(user, 'passkey_add', b.name); return json({ ...k, cred: undefined });
     }
     throw missing();
   }
   if (parts[0] === 'settings') return settingsApi(m, parts, q, req, json, done, user);
+  if (parts[0] === 'backups') { if (m === 'POST') { await sleep(900); kept.items.push({ name: `cctv-${Date.now()}.dump`, at: iso(Date.now()), bytes: 48_100_000, ok: true }); kept.items = kept.items.slice(-7); return done(); } return json({ items: kept.items, last_error: null }); }
+  if (parts[0] === 'integrity') { if (m === 'POST') { integrity.from = Date.now(); integrity.total = recs.length; return done(); } return json(integrityOut()); }
+  if (parts[0] === 'retention') {
+    if (m === 'GET') return json(retentionOut());
+    if (parts[1] === 'resume' && Date.now() - sessions.get(cookieOf(req)).fresh > 10 * MIN) throw new Fail(403, 'reauth_required', 'reauth required');
+    kept.paused = parts[1] === 'pause'; kept.reason = 'manual'; return done();
+  }
   if (parts[0] === 'verify') { const x = recs.findLast((r) => Date.now() - r.e > 7 * 3600_000 && sha(r) === q.get('sha256')); if (!x) throw missing(); return json({ ...recordingOut(x), id: undefined }); }
   if (url.pathname === '/api/tracks') return json(tracks(q));
   if (url.pathname === '/api/timeline') return json(timeline(q));
@@ -396,7 +411,7 @@ async function api(req, res, url) {
   if (route === 'GET status') return json(status());
   if (url.pathname === '/api/live/snapshot.jpg') return jpeg(media.shots[Math.floor(Date.now() / 1000) % media.shots.length]);
   if (url.pathname === '/api/passages.csv') {
-    log(user, 'passages.export', '');
+    log(user, 'passage_export', '');
     res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="passages.csv"' });
     return res.end('\ufeffid,started_at,direction,person\n' + filtered(q).map((x) => [x.id, x.started_at, x.direction, people.get(x.person_id)?.name ?? ''].join(',')).join('\n'));
   }
@@ -408,13 +423,13 @@ async function api(req, res, url) {
     if (!x) throw missing();
     if (parts[2] === 'face.jpg') { if (x.face_quality === null) throw missing(); return jpeg(x.face); }
     if (parts[2] === 'snapshot.jpg') return jpeg(media.shots[x.shot]);
-    if (m === 'DELETE') { passages.splice(passages.indexOf(x), 1); log(user, 'passage.delete', `#${x.id}`); return done(); }
+    if (m === 'DELETE') { passages.splice(passages.indexOf(x), 1); log(user, 'passage_delete', `#${x.id}`); return done(); }
     if (m === 'PATCH') {
       const b = await readJson(req);
       if (b.person_id !== undefined && !people.has(b.person_id)) throw bad('invalid request');
       if (b.learn && people.get(b.person_id ?? x.person_id)?.registered) addFace(b.person_id ?? x.person_id, x.face);
       for (const k of ['person_id', 'direction', 'note']) if (b[k] !== undefined) x[k] = b[k];
-      log(user, 'passage.update', `#${x.id}`);
+      log(user, 'passage_update', `#${x.id}`);
     }
     return json(passageOut(x));
   }
@@ -427,7 +442,7 @@ async function api(req, res, url) {
         if (b.consent !== true) throw new Fail(422, 'consent_required', 'consent required');
         const n = nextPerson++;
         people.set(n, { id: n, label_ids: [], name: b.name, temp_no: null, registered: true, note: b.note ?? '', consent_at: iso(Date.now()), created_at: iso(Date.now()) });
-        log(user, 'person.create', b.name);
+        log(user, 'person_create', b.name);
         return json(personOut(n));
       }
       const r = q.get('registered'), s = q.get('q') ?? '', lids = q.getAll('label_id').map(Number);
@@ -440,20 +455,20 @@ async function api(req, res, url) {
       const b = await readJson(req);
       if (b.consent !== true) throw new Fail(422, 'consent_required', 'consent required');
       Object.assign(p, { registered: true, temp_no: null, name: b.name, note: b.note ?? '', consent_at: iso(Date.now()) });
-      log(user, 'person.register', b.name); return json(personOut(id));
+      log(user, 'person_register', b.name); return json(personOut(id));
     }
     if (parts[2] === 'merge') {
       const b = await readJson(req);
       if (!people.has(b.into_id) || b.into_id === id) throw bad('invalid request');
       for (const x of passages) if (x.person_id === id) x.person_id = b.into_id;
       for (const f of faces.values()) if (f.person === id) f.person = b.into_id;
-      people.delete(id); log(user, 'person.merge', `${p.name}`); return json(personOut(b.into_id));
+      people.delete(id); log(user, 'person_merge', `${p.name}`); return json(personOut(b.into_id));
     }
     if (parts[2] === 'faces') {
       if (m === 'DELETE') { faces.delete(Number(parts[3])); return done(); }
       if (m === 'POST') {
         const b = await readBody(req), name = /filename="([^"]*)"/.exec(b.toString('latin1'))?.[1] ?? '';
-        for (const [k, msg] of [['no_face', 'no face'], ['multiple_faces', 'several faces'], ['low_quality', 'low quality']]) if (name.includes(k)) throw new Fail(422, k, msg);
+        for (const [k, msg] of [['no_face', 'no face'], ['multiple_faces', 'several faces'], ['low_quality', 'low quality']]) if (name.includes(k)) throw new Fail(422, k, msg, {}, { count: 2, quality: 31, min: 50 });
         const f = addFace(id, b.subarray(b.indexOf('\r\n\r\n') + 4, b.lastIndexOf('\r\n--')));
         return json({ id: f.id, quality: f.quality, created_at: f.created_at, url: `/api/faces/${f.id}.jpg` });
       }
@@ -463,7 +478,7 @@ async function api(req, res, url) {
       people.delete(id);
       for (const f of [...faces.values()]) if (f.person === id) faces.delete(f.id);
       for (const x of passages) if (x.person_id === id) Object.assign(x, { person_id: null, similarity: null, face_quality: null });
-      log(user, 'person.delete', p.name); return done();
+      log(user, 'person_delete', p.name); return done();
     }
     if (m === 'PATCH') { const b = await readJson(req); for (const k of ['name', 'note']) if (b[k] !== undefined) p[k] = b[k]; }
     return json(personOut(id));

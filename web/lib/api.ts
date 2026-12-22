@@ -78,6 +78,11 @@ export async function download(path: string, query: Query, filename: string) {
   saveUrl(url, filename);
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
+export function saveText(text: string, filename: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  saveUrl(url, filename);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 export function saveUrl(url: string, filename: string) {
   const a = document.createElement('a');
   a.href = url;
