@@ -7,7 +7,7 @@ use crate::{
     paths::{self, Report, Use},
     problem::{Problem, problem},
     run::{Progress, Runner, State, now_ms},
-    systemd, token,
+    systemd, tls, token,
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -273,9 +273,9 @@ impl Wizard {
         lock(&self.saved).choices.clone()
     }
 
-    /// The address to sign in at: the one in use now, if it can carry passkeys.
+    /// The address to sign in at: the one in use now.
     fn address(&self, origin: Option<&str>) -> String {
-        address(origin, self.host.front.port())
+        address(origin).unwrap_or_else(|| tls::default_url(&self.host))
     }
 
     /// `origin` is that of the page asking.
@@ -907,36 +907,35 @@ impl Wizard {
     }
 }
 
-fn address(origin: Option<&str>, port: u16) -> String {
-    let is_name = |o: &&str| {
-        let name = o
-            .strip_prefix("https://")
-            .and_then(|h| h.split(':').next())
-            .unwrap_or("");
-        name.contains('.') && name.parse::<std::net::IpAddr>().is_err() && !name.starts_with('[')
-    };
-    origin
-        .filter(is_name)
-        .map_or_else(|| format!("http://localhost:{port}"), str::to_owned)
+/// The front serves nothing but HTTPS; anything else is not from there.
+fn address(origin: Option<&str>) -> Option<String> {
+    let rest = origin?.strip_prefix("https://")?;
+    let plain = |c: char| c.is_ascii_alphanumeric() || ".-:[]".contains(c);
+    (!rest.is_empty() && rest.chars().all(plain)).then(|| format!("https://{rest}"))
 }
 
 #[cfg(test)]
 mod tests {
+    use super::address;
+
     #[test]
-    fn address() {
-        let a = |o| super::address(o, 8000);
-        assert_eq!(
-            a(Some("https://cctv.tail1.ts.net")),
-            "https://cctv.tail1.ts.net"
-        );
-        for o in [
-            None,
-            Some("http://cctv.tail1.ts.net"),
-            Some("https://192.168.0.4"),
-            Some("https://[::1]:8443"),
-            Some("https://localhost"),
+    fn addresses() {
+        for good in [
+            "https://cctv.tail1.ts.net",
+            "https://192.168.0.4",
+            "https://[::1]:8443",
+            "https://localhost",
         ] {
-            assert_eq!(a(o), "http://localhost:8000", "{o:?}");
+            assert_eq!(address(Some(good)).as_deref(), Some(good));
+        }
+        for bad in [
+            None,
+            Some("null"),
+            Some("http://cctv.tail1.ts.net"),
+            Some("https://"),
+            Some("https://a/\"b"),
+        ] {
+            assert_eq!(address(bad), None, "{bad:?}");
         }
     }
 }

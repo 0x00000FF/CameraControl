@@ -9,5 +9,6 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
 
 # Has Compose and Buildx, which build and start the rest.
 FROM docker:29-cli
+RUN apk add --no-cache curl
 COPY --from=build /cctv-installer /usr/local/bin/
 ENTRYPOINT ["cctv-installer"]

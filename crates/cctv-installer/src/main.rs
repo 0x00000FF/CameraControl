@@ -10,6 +10,8 @@ mod problem;
 mod run;
 mod server;
 mod systemd;
+
+mod tls;
 mod token;
 mod wizard;
 
@@ -27,7 +29,8 @@ usage: cctv-installer [options]      started by compose.yaml or cctv-installer.s
   --state DIR              keeps the wizard's state over a restart
   --root DIR               where the host's file tree is (default /)
   --repo DIR               source directory; found through Docker for compose
-  --front ADDR             address:port of HAProxy (default 127.0.0.1:8000)
+  --front ADDR             address:port of HAProxy (default 127.0.0.1:443)
+  --certs DIR              where cert.sh keeps the certificate (default /certs)
   --api-port PORT          first choice for the API server (default 8080)
   --allow-volatile         accept directories in memory (tmpfs); for tests";
 
@@ -45,7 +48,8 @@ fn parse() -> Result<Args> {
             repo: PathBuf::new(),
             project: "cctv".into(),
             container: None,
-            front: SocketAddr::from(([127, 0, 0, 1], 8000)),
+            front: SocketAddr::from(([127, 0, 0, 1], 443)),
+            certs: "/certs".into(),
             api_port: 8080,
             uid: None,
             gid: None,
@@ -74,6 +78,7 @@ fn parse() -> Result<Args> {
             "--root" => a.host.root = value()?.into(),
             "--repo" => a.host.repo = value()?.into(),
             "--front" => a.host.front = value()?.parse().context("--front must be address:port")?,
+            "--certs" => a.host.certs = value()?.into(),
             "--api-port" => {
                 a.host.api_port = value()?.parse().context("--api-port must be a number")?
             }
@@ -131,10 +136,19 @@ async fn start() -> Result<()> {
     std::fs::set_permissions(&args.socket, std::fs::Permissions::from_mode(0o666))?;
 
     match token {
-        Some(t) => println!(
-            "\n  Open http://localhost:{} and enter the installation token\n  웹 브라우저에서 열고 설치 토큰을 입력하세요 / ブラウザーで開き、トークンを入力してください\n\n      {t}\n",
-            wizard.host.front.port()
-        ),
+        Some(t) => {
+            let cert = tls::Cert::read(&wizard.host.certs);
+            println!(
+                "\n  Open {} and enter the installation token\n  웹 브라우저에서 열고 설치 토큰을 입력하세요 / ブラウザーで開き、トークンを入力してください\n\n      {t}\n",
+                tls::default_url(&wizard.host)
+            );
+            if cert.source == "self-signed" {
+                println!(
+                    "  The certificate is self-signed, so the browser warns. Compare its SHA-256 fingerprint before going on\n  자체 서명 인증서라서 브라우저가 경고합니다. SHA-256 지문을 비교하세요 / 自己署名証明書のため警告が出ます。SHA-256 フィンガープリントを確認してください\n\n      {}\n",
+                    cert.sha256
+                );
+            }
+        }
         None => {
             println!("Continuing; the installation token printed at the first start stays valid.")
         }

@@ -119,7 +119,7 @@ function Result({ state, stored, onStored }: { state: State; stored: boolean; on
       <h3>{t('commands')} <span className="dim">{t('commands_in', { path: state.host.repo })}</span></h3>
       <dl>{commands.map(([name, text]) => <Row key={name} name={t(name)}><Copyable text={text} /></Row>)}</dl>
       <h3>{t('next_steps')}</h3>
-      <ul className="hints">{c.existing && <li>{t('n_retention')}</li>}<li>{t('n_camera')}</li><li>{t('n_totp')}</li>{state.address.startsWith('http://localhost') && <li>{t('n_remote')}</li>}</ul>
+      <ul className="hints">{c.existing && <li>{t('n_retention')}</li>}<li>{t('n_camera')}</li><li>{t('n_totp')}</li>{state.address.startsWith('https://localhost') && <li>{t('n_remote')}</li>}</ul>
     </Pane>
   );
 }

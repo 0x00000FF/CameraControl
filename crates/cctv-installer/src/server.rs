@@ -208,8 +208,7 @@ async fn sign_in(
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
 }
 
-/// Where the page was opened. A proxy with HTTPS, such as `tailscale serve`,
-/// keeps the name in Host and says so.
+/// Where the page was opened. HAProxy keeps the name in Host.
 fn page(h: &HeaderMap) -> Option<String> {
     let scheme = if text(h, "x-forwarded-proto") == Some("https") {
         "https"
@@ -371,11 +370,11 @@ mod tests {
         let mut h = crate::host::tests::host(t.path());
         h.name = "Recorder".into();
         for good in [
-            "localhost:8000",
+            "localhost:8443",
             "127.0.0.1",
-            "[::1]:8000",
-            "192.168.0.4:8000",
-            "recorder:8000",
+            "[::1]:8443",
+            "192.168.0.4:8443",
+            "recorder:8443",
             "recorder.tail1.ts.net",
         ] {
             assert!(is_own_name(&h, good), "{good}");
@@ -383,7 +382,7 @@ mod tests {
         for bad in [
             "",
             "evil.example",
-            "localhost.evil.example:8000",
+            "localhost.evil.example:8443",
             "ts.net.evil.example",
         ] {
             assert!(!is_own_name(&h, bad), "{bad}");

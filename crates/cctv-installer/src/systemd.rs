@@ -8,6 +8,7 @@ use crate::{
     paths::DB_MARKER,
     problem::{Problem, problem},
     run::Runner,
+    tls,
     wizard::{Record, Wizard},
 };
 use anyhow::{Context, Result};
@@ -182,6 +183,9 @@ pub async fn act(w: &Wizard, id: &str, r: &Record) -> Result<(), Problem> {
                 "--public-url",
                 &r.public_url,
             ]);
+            for u in tls::own_urls(host) {
+                c.args(["--origin", &u]);
+            }
             run.command(id, c).await
         }
         "restore" => {

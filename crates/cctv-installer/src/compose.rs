@@ -6,6 +6,7 @@ use crate::{
     host::Host,
     paths::{DB_MARKER, DbMarker, POSTGRES},
     problem::{Problem, problem},
+    tls,
     wizard::{OVERRIDE, Record, Wizard},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -158,7 +159,7 @@ pub fn override_file(host: &Host, r: &Record, config_hash: &str) -> String {
 }
 
 /// Fills the template, or an earlier file, whose other values stay.
-pub fn config_file(text: &str, r: &Record, front_port: u16) -> Result<String> {
+pub fn config_file(text: &str, r: &Record, own_urls: &[String]) -> Result<String> {
     use toml_edit::{Array, DocumentMut, value};
     let mut doc: DocumentMut = text.parse().context("reading the configuration")?;
     let mut roots: Vec<String> = doc["storage_roots"]
@@ -175,11 +176,9 @@ pub fn config_file(text: &str, r: &Record, front_port: u16) -> Result<String> {
     }
     doc["storage_roots"] = value(roots.iter().collect::<Array>());
     doc["server"]["listen"] = value(format!("127.0.0.1:{}", r.api_port));
-    let local = format!("http://localhost:{front_port}");
     doc["server"]["public_url"] = value(r.public_url.as_str());
-    let others = [local, format!("http://127.0.0.1:{front_port}")];
     doc["server"]["allowed_origins"] = value(
-        others
+        own_urls
             .iter()
             .filter(|o| **o != r.public_url)
             .collect::<Array>(),
@@ -198,7 +197,11 @@ pub fn generate(host: &Host, r: &Record) -> Result<()> {
         .read_generated("deploy/docker/config.toml")
         .context("deploy/docker/config.toml is missing")?;
     let before = host.read_generated(CONFIG);
-    let config = config_file(before.as_deref().unwrap_or(&template), r, host.front.port())?;
+    let config = config_file(
+        before.as_deref().unwrap_or(&template),
+        r,
+        &tls::own_urls(host),
+    )?;
     if before.as_ref() != Some(&config) {
         host.write_generated(CONFIG, &config)?;
     }
@@ -406,7 +409,7 @@ pub async fn healthy(w: &Wizard, limit: Duration) -> Result<(), Problem> {
     let started = std::time::Instant::now();
     loop {
         let status =
-            tokio::time::timeout(Duration::from_secs(5), get(w.host.front, "/api/session")).await;
+            tokio::time::timeout(Duration::from_secs(8), get(w.host.front, "/api/session")).await;
         let what = match status {
             Ok(Ok(200)) => return Ok(()),
             Ok(Ok(s)) => format!("HTTP {s}"),
@@ -416,7 +419,7 @@ pub async fn healthy(w: &Wizard, limit: Duration) -> Result<(), Problem> {
         if started.elapsed() > limit {
             return Err(problem(
                 "no_answer",
-                format!("http://{}/api/session: {what}", w.host.front),
+                format!("https://{}/api/session: {what}", w.host.front),
             )
             .with("detail", what));
         }
@@ -424,23 +427,28 @@ pub async fn healthy(w: &Wizard, limit: Duration) -> Result<(), Problem> {
     }
 }
 
-async fn get(at: std::net::SocketAddr, path: &str) -> std::io::Result<u16> {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let mut s = tokio::net::TcpStream::connect(at).await?;
-    s.write_all(
-        format!(
-            "GET {path} HTTP/1.1\r\nHost: localhost:{}\r\nConnection: close\r\n\r\n",
-            at.port()
-        )
-        .as_bytes(),
-    )
-    .await?;
-    let mut head = [0; 12];
-    s.read_exact(&mut head).await?;
-    let status = str::from_utf8(&head)
-        .ok()
-        .and_then(|h| h.get(9..12)?.parse().ok());
-    status.ok_or_else(|| std::io::Error::other("not an HTTP answer"))
+/// The certificate is made out to another name, and may be self-signed; on
+/// the way through loopback it proves nothing anyway.
+async fn get(at: std::net::SocketAddr, path: &str) -> Result<u16> {
+    let mut c = Command::new("curl");
+    c.args([
+        "-sk",
+        "--max-time",
+        "5",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{http_code}",
+    ]);
+    c.args(["--noproxy", "*", "--connect-to", &format!("::{at}")]);
+    c.arg(format!("https://localhost{path}")).kill_on_drop(true);
+    let out = c.output().await.context("running curl")?;
+    let status = String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse()
+        .unwrap_or(0);
+    ensure!(status != 0, "no answer");
+    Ok(status)
 }
 
 /// Removes this container for good, and with it the access to Docker. A second
@@ -488,7 +496,7 @@ mod tests {
             gid: 1000,
             api_port: 8080,
             mounts: vec!["/home/me/my $footage: \"1\"".into()],
-            public_url: "http://localhost:8000".into(),
+            public_url: "https://localhost".into(),
             ..Default::default()
         }
     }
@@ -533,11 +541,17 @@ mod tests {
     fn configures() {
         let template = include_str!("../../../deploy/docker/config.toml");
         let mut r = record();
-        let first = config_file(template, &r, 8000).unwrap();
-        assert_eq!(config_file(&first, &r, 8000).unwrap(), first, "repeatable");
+        let own = [
+            "https://cctv.tail.ts.net",
+            "https://localhost",
+            "https://127.0.0.1",
+        ];
+        let own = own.map(String::from);
+        let first = config_file(template, &r, &own).unwrap();
+        assert_eq!(config_file(&first, &r, &own).unwrap(), first, "repeatable");
         r.public_url = "https://cctv.tail.ts.net".into();
         let c: toml_edit::DocumentMut =
-            config_file(&first.replace("[models]", "[models] # mine"), &r, 8000)
+            config_file(&first.replace("[models]", "[models] # mine"), &r, &own)
                 .unwrap()
                 .parse()
                 .unwrap();

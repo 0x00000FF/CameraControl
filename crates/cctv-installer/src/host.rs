@@ -43,6 +43,8 @@ pub struct Host {
     pub container: Option<(String, String)>,
     /// Address of HAProxy, which users open.
     pub front: std::net::SocketAddr,
+    /// Where the certificate and what is known about it lie.
+    pub certs: PathBuf,
     pub api_port: u16,
     pub uid: Option<u32>,
     pub gid: Option<u32>,
@@ -406,7 +408,8 @@ pub mod tests {
             repo: "/code".into(),
             project: "cctv".into(),
             container: None,
-            front: ([127, 0, 0, 1], 8000).into(),
+            front: ([127, 0, 0, 1], 443).into(),
+            certs: "/nowhere".into(),
             api_port: 8080,
             uid: None,
             gid: None,
