@@ -10,6 +10,8 @@ browser → HAProxy ┬ /install, pages → web (Next.js)
 
 Steps, in this order, with back/next and a step list:
 
+The wizard is itself reached over HTTPS on port 443 from the first start: the certificate is set up before the wizard opens (the Tailscale name when tailscaled is present and logged in, else self-signed with its fingerprint printed next to the token). The address the wizard is opened at becomes `public_url`; the done step shows it.
+
 1. **Landing**: product name, language, the choice between **new installation** and **reinstall with existing data** (each with a line on what it does), and the field for the installation token, all on the one page. The choice can be changed by coming back. A right token opens the wizard session and shows the host check: camera, video encoder, free space, earlier installation. Blocking problems say how to fix them. A wrong token shows an error in place.
 2. **License**: full MIT text from LICENSE; next only after agreeing.
 3. **Data directory**: where recordings and snapshots go. Directory picker with disks and free space, new folder, write test.
