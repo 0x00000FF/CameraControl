@@ -8,3 +8,6 @@ node_modules
 *.db-*
 /data
 /models
+# Written by the installer for this host.
+/compose.override.yaml
+/deploy/local/

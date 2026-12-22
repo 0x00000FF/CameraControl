@@ -6,3 +6,5 @@ data
 **/node_modules
 **/.next
 .env
+compose.override.yaml
+deploy/local

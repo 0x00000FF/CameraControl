@@ -1,0 +1,130 @@
+# `docker compose up -d` starts everything. On a fresh system that is the web
+# front and the installer; open http://localhost:8000 and enter the token from
+# `docker compose logs installer`. The installer writes compose.override.yaml,
+# which adds the database and the API server and leaves the installer out.
+# Camera, storage directory, video format and so on are set in the admin screen.
+# Builds use the host's network: it works where the firewall or DNS setup keeps
+# containers on Docker's own networks from the internet.
+name: cctv
+services:
+  haproxy:
+    image: haproxy:3.2-alpine
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      CCTV_BIND: 127.0.0.1:8000
+      CCTV_API: 127.0.0.1:8080
+      CCTV_WEB: 127.0.0.1:3000
+      CCTV_INSTALLER: unix@/run/cctv/installer.sock
+    volumes:
+      - ./deploy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - installer-socket:/run/cctv:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: &logging
+      driver: local
+      options: { max-size: 10m, max-file: "5" }
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/docker/web.Dockerfile
+      network: host
+    image: cctv-web:local
+    restart: unless-stopped
+    init: true
+    network_mode: host
+    environment:
+      HOSTNAME: 127.0.0.1
+      PORT: "3000"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  # Root on the host in effect, through the Docker socket and the file tree.
+  # Listens on no port, only on a socket for HAProxy, and removes itself once
+  # the system is installed.
+  installer:
+    build:
+      context: .
+      dockerfile: deploy/docker/installer.Dockerfile
+      network: host
+    image: cctv-installer:local
+    restart: unless-stopped
+    init: true
+    network_mode: host
+    command: ["--root", "/host", "--front", "127.0.0.1:8000", "--api-port", "8080"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # rslave: disks plugged in meanwhile become visible too.
+      - /:/host:rslave
+      - installer-socket:/run/cctv
+    logging: *logging
+
+  db:
+    # Taken away by compose.override.yaml, as for api.
+    profiles: [after-installation]
+    image: postgres:18
+    restart: unless-stopped
+    # No TCP at all: only containers sharing the socket volume can connect.
+    network_mode: none
+    # Without the marker the disk is not mounted; an empty database must not
+    # be started in its place.
+    entrypoint:
+      - bash
+      - -c
+      - |
+        [ -e /var/lib/postgresql/.cctv-database ] || { echo "the database directory is not mounted" >&2; sleep 5; exit 1; }
+        exec docker-entrypoint.sh "$$@"
+      - --
+    command: ["postgres", "-c", "listen_addresses="]
+    environment: { POSTGRES_USER: cctv, POSTGRES_DB: cctv, POSTGRES_HOST_AUTH_METHOD: trust }
+    stop_grace_period: 60s
+    volumes:
+      - pg-socket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "cctv"]
+      interval: 5s
+    logging: *logging
+
+  api:
+    profiles: [after-installation]
+    build:
+      context: .
+      dockerfile: deploy/docker/api.Dockerfile
+      network: host
+    image: cctv-api:local
+    labels: { cctv.product: cctv }
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    # Host network: the server keeps listening on loopback only, and Docker
+    # publishes no port that would bypass the host firewall.
+    network_mode: host
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # /dev is mounted whole so a replugged camera is seen again; the cgroup
+    # rules allow only video4linux (81) and DRM (226).
+    device_cgroup_rules: ["c 81:* rw", "c 226:* rw"]
+    depends_on:
+      db: { condition: service_healthy }
+    volumes:
+      - pg-socket:/var/run/postgresql
+      - /dev:/dev
+      - secrets:/secrets
+      # Same paths inside and outside, so the admin screen shows real ones.
+      # rslave: disks mounted later become visible too.
+      - /srv:/srv:rslave
+      - /mnt:/mnt:rslave
+      - /media:/media:rslave
+    logging: *logging
+
+volumes:
+  installer-socket:
+  pg-socket:
+  secrets:
