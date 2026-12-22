@@ -35,12 +35,20 @@ pub fn inspect_directory(dir: &Path) -> anyhow::Result<(Option<String>, Footage)
 fn footage(d: &DataDir) -> anyhow::Result<Footage> {
     let mut out = Footage::default();
     let mut newest: Option<(DateTime<Utc>, String)> = None;
-    for rel in d.walk(recordings::DIR)?.into_iter().filter(|p| p.ends_with(".mp4")) {
-        let Ok(meta) = fs::metadata(d.root().join(&rel)) else { continue };
+    for rel in d
+        .walk(recordings::DIR)?
+        .into_iter()
+        .filter(|p| p.ends_with(".mp4"))
+    {
+        let Ok(meta) = fs::metadata(d.root().join(&rel)) else {
+            continue;
+        };
         out.count += 1;
         out.bytes += meta.len();
         // Names are enough here; opening every file would take long.
-        let Some(t) = recordings::start_from_name(&rel) else { continue };
+        let Some(t) = recordings::start_from_name(&rel) else {
+            continue;
+        };
         out.oldest_at = Some(out.oldest_at.map_or(t, |o| o.min(t)));
         if newest.as_ref().is_none_or(|n| t > n.0) {
             newest = Some((t, rel));
@@ -56,16 +64,24 @@ fn footage(d: &DataDir) -> anyhow::Result<Footage> {
 pub async fn inspect_database(url: &str) -> Result<Option<Summary>> {
     let bad = || Error::Internal(anyhow!("not a valid PostgreSQL URL"));
     let o = sqlx::postgres::PgConnectOptions::from_str(&pg::readable(url)).map_err(|_| bad())?;
-    let o = o.application_name("cctv-server inspect").disable_statement_logging();
+    let o = o
+        .application_name("cctv-server inspect")
+        .disable_statement_logging();
     let connect = o.connect();
     let late = |_| Error::Unavailable("no answer".into());
-    let mut c = tokio::time::timeout(std::time::Duration::from_secs(10), connect).await.map_err(late)??;
+    let mut c = tokio::time::timeout(std::time::Duration::from_secs(10), connect)
+        .await
+        .map_err(late)??;
     let mut tx = c.begin().await?;
-    query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY").execute(&mut *tx).await?;
+    query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *tx)
+        .await?;
     match pg::state(&mut tx).await? {
         DatabaseState::Empty => Ok(None),
         DatabaseState::Other => Err(Error::Conflict("database_foreign")),
-        DatabaseState::Ours(v) => Ok(Some(summary(&mut tx, v.last().copied().unwrap_or(0)).await?)),
+        DatabaseState::Ours(v) => Ok(Some(
+            summary(&mut tx, v.last().copied().unwrap_or(0)).await?,
+        )),
     }
 }
 
@@ -107,30 +123,45 @@ impl Store {
     pub async fn look(&self) -> Result<Found> {
         let mut c = self.0.pool.acquire().await?;
         match pg::state(&mut c).await? {
-            DatabaseState::Empty => return Ok(Found { empty: true, settings: Settings::default(), version: 0 }),
+            DatabaseState::Empty => {
+                return Ok(Found {
+                    empty: true,
+                    settings: Settings::default(),
+                    version: 0,
+                });
+            }
             DatabaseState::Other => return Err(Error::Conflict("database_foreign")),
             DatabaseState::Ours(v) if v.last().is_some_and(|v| *v > pg::supported_schema()) => {
                 return Err(Error::Conflict("database_newer"));
             }
             DatabaseState::Ours(_) => {}
         }
-        let row: Option<(Json<Settings>, i64)> =
-            query_as("SELECT value, version FROM settings").fetch_optional(&mut *c).await?;
+        let row: Option<(Json<Settings>, i64)> = query_as("SELECT value, version FROM settings")
+            .fetch_optional(&mut *c)
+            .await?;
         let (settings, version) = row.map(|(s, v)| (s.0, v)).unwrap_or_default();
-        Ok(Found { empty: false, settings, version })
+        Ok(Found {
+            empty: false,
+            settings,
+            version,
+        })
     }
 
     /// Before `init`: user name as stored, and password hash.
     pub async fn look_up_user(&self, name: &str) -> Result<Option<(String, String)>> {
-        Ok(query_as("SELECT username, password_hash FROM users WHERE lower(username) = lower($1)")
-            .bind(name)
-            .fetch_optional(&self.0.pool)
-            .await?)
+        Ok(
+            query_as("SELECT username, password_hash FROM users WHERE lower(username) = lower($1)")
+                .bind(name)
+                .fetch_optional(&self.0.pool)
+                .await?,
+        )
     }
 
     /// Before `init`: whether there is any user.
     pub async fn look_for_users(&self) -> Result<bool> {
-        Ok(query_scalar("SELECT EXISTS (SELECT 1 FROM users)").fetch_one(&self.0.pool).await?)
+        Ok(query_scalar("SELECT EXISTS (SELECT 1 FROM users)")
+            .fetch_one(&self.0.pool)
+            .await?)
     }
 
     /// Takes over a database that is not empty, instead of `init`, and leaves
@@ -145,7 +176,11 @@ impl Store {
                 Ok((d.clone(), d.marker()?, footage(&d)?))
             })
             .await?;
-        let real = dir.root().to_str().context("the storage path is not UTF-8")?.to_owned();
+        let real = dir
+            .root()
+            .to_str()
+            .context("the storage path is not UTF-8")?
+            .to_owned();
         let mut c = i.pool.acquire().await?;
         let DatabaseState::Ours(applied) = pg::state(&mut c).await? else {
             return Err(Error::Conflict("database_foreign"));
@@ -160,19 +195,31 @@ impl Store {
         }
 
         // Which key it will be.
-        let check: Option<Vec<u8>> =
-            query_scalar("SELECT value FROM meta WHERE key = 'key_check'").fetch_optional(&mut *c).await?;
+        let check: Option<Vec<u8>> = query_scalar("SELECT value FROM meta WHERE key = 'key_check'")
+            .fetch_optional(&mut *c)
+            .await?;
         let fits = |k: &RecoveryKey| check.as_ref().is_some_and(|v| opens(&k.cipher(), v));
         let path = i.key_file.clone();
         let present = self.blocking(move |_| crypto::read_key(&path)).await?;
-        let (mut encrypted, mut install) = (if known.encrypted > 0 { Encrypted::Kept } else { Encrypted::None }, None);
+        let (mut encrypted, mut install) = (
+            if known.encrypted > 0 {
+                Encrypted::Kept
+            } else {
+                Encrypted::None
+            },
+            None,
+        );
         match (a.key, &present) {
             (Some(k), _) if fits(k) => install = Some(k.clone()),
             // With nothing encrypted any key will do, also none.
-            (Some(_), _) if known.encrypted > 0 => return Err(Error::Conflict("recovery_key_wrong")),
+            (Some(_), _) if known.encrypted > 0 => {
+                return Err(Error::Conflict("recovery_key_wrong"));
+            }
             (None, Some(k)) if fits(k) => {}
             (None, _) if known.encrypted > 0 && a.drop_encrypted => encrypted = Encrypted::Erased,
-            (None, _) if known.encrypted > 0 => return Err(Error::Conflict("recovery_key_required")),
+            (None, _) if known.encrypted > 0 => {
+                return Err(Error::Conflict("recovery_key_required"));
+            }
             _ => {}
         }
 
@@ -184,7 +231,8 @@ impl Store {
             && present.as_ref() != Some(&k)
         {
             let path = i.key_file.clone();
-            self.blocking(move |_| crypto::install_key(&path, &k)).await?;
+            self.blocking(move |_| crypto::install_key(&path, &k))
+                .await?;
         }
         if applied.last().is_some_and(|v| *v < pg::supported_schema()) {
             self.backup_into(&dir).await?;
@@ -199,11 +247,17 @@ impl Store {
                 .bind(m)
                 .execute(&mut *tx)
                 .await?;
-            query("UPDATE locations SET path = $1 WHERE marker = $2").bind(&real).bind(m).execute(&mut *tx).await?;
+            query("UPDATE locations SET path = $1 WHERE marker = $2")
+                .bind(&real)
+                .bind(m)
+                .execute(&mut *tx)
+                .await?;
         }
         // What the old system was about to delete waits for the end of the
         // pause, except faces; recordings among it are indexed again.
-        query("DELETE FROM trash WHERE path LIKE 'recordings/%'").execute(&mut *tx).await?;
+        query("DELETE FROM trash WHERE path LIKE 'recordings/%'")
+            .execute(&mut *tx)
+            .await?;
         query("UPDATE trash SET not_before = 'infinity' WHERE NOT starts_with(path, $1)")
             .bind(format!("{}/", people::DIR))
             .execute(&mut *tx)
@@ -223,7 +277,12 @@ impl Store {
             .bind(footage.newest_at.filter(|t| *t <= Utc::now()).map(ms))
             .execute(&mut *tx)
             .await?;
-        let audit = NewAudit { username: None, action: "adopt", detail: "reinstalled with existing data".into(), ip: None };
+        let audit = NewAudit {
+            username: None,
+            action: "adopt",
+            detail: "reinstalled with existing data".into(),
+            ip: None,
+        };
         write_settings(&mut tx, a.version, a.settings, audit).await?;
         tx.commit().await?;
         drop(c);
@@ -232,7 +291,11 @@ impl Store {
         self.init().await?;
         self.configure(a.settings);
         self.use_directory(a.data_dir).await?;
-        Ok(Adopted { encrypted, damaged: self.count_damaged().await?, new_key: !had_key })
+        Ok(Adopted {
+            encrypted,
+            damaged: self.count_damaged().await?,
+            new_key: !had_key,
+        })
     }
 
     async fn count_damaged(&self) -> Result<u64> {
@@ -241,23 +304,36 @@ impl Store {
         let mut bad = 0;
         type Row = (i64, Vec<u8>, Vec<u8>);
         for (q, slot) in [
-            ("SELECT id, nonce, embedding FROM faces", crypto::Slot::Face as fn(i64) -> _),
-            ("SELECT user_id, nonce, secret FROM totp", crypto::Slot::Totp),
+            (
+                "SELECT id, nonce, embedding FROM faces",
+                crypto::Slot::Face as fn(i64) -> _,
+            ),
+            (
+                "SELECT user_id, nonce, secret FROM totp",
+                crypto::Slot::Totp,
+            ),
             (
                 "SELECT id, face_nonce, face_embedding FROM passages WHERE face_embedding IS NOT NULL",
                 crypto::Slot::Passage,
             ),
         ] {
             let rows: Vec<Row> = query_as(q).fetch_all(db).await?;
-            bad += rows.iter().filter(|(id, n, s)| cipher.open(slot(*id), n, s).is_err()).count() as u64;
+            bad += rows
+                .iter()
+                .filter(|(id, n, s)| cipher.open(slot(*id), n, s).is_err())
+                .count() as u64;
         }
         Ok(bad)
     }
 
     /// The key in use, for safekeeping by the administrator.
     pub async fn recovery_key(&self) -> Result<RecoveryKey> {
-        let check: Vec<u8> = query_scalar("SELECT value FROM meta WHERE key = 'key_check'").fetch_one(self.db()?).await?;
-        let key = self.blocking(|i| crypto::read_key(&i.key_file)?.context("the key file is gone")).await?;
+        let check: Vec<u8> = query_scalar("SELECT value FROM meta WHERE key = 'key_check'")
+            .fetch_one(self.db()?)
+            .await?;
+        let key = self
+            .blocking(|i| crypto::read_key(&i.key_file)?.context("the key file is gone"))
+            .await?;
         if !opens(&key.cipher(), &check) {
             return Err(anyhow!("the key file was exchanged since the server started").into());
         }
@@ -274,17 +350,23 @@ async fn erase_encrypted(c: &mut PgConnection) -> Result<()> {
     .fetch_all(&mut *c)
     .await?;
     let (kept, gone): (Vec<_>, Vec<_>) = crops.into_iter().partition(|f| f.2);
-    let files = |v: Vec<(i64, String, bool)>| v.into_iter().map(|(l, p, _)| (l, p)).collect::<Vec<_>>();
+    let files =
+        |v: Vec<(i64, String, bool)>| v.into_iter().map(|(l, p, _)| (l, p)).collect::<Vec<_>>();
     trash(c, &files(gone)).await?;
     // Pictures of registered people wait for the end of the pause.
     let kept = files(kept);
     trash(c, &kept).await?;
     let paths: Vec<String> = kept.into_iter().map(|f| f.1).collect();
-    query("UPDATE trash SET not_before = 'infinity' WHERE path = ANY($1)").bind(paths).execute(&mut *c).await?;
+    query("UPDATE trash SET not_before = 'infinity' WHERE path = ANY($1)")
+        .bind(paths)
+        .execute(&mut *c)
+        .await?;
     query("UPDATE passages SET face_nonce = NULL, face_embedding = NULL, face_model = NULL WHERE face_embedding IS NOT NULL")
         .execute(&mut *c)
         .await?;
     query("DELETE FROM totp").execute(&mut *c).await?;
-    query("DELETE FROM meta WHERE key = 'key_check'").execute(c).await?;
+    query("DELETE FROM meta WHERE key = 'key_check'")
+        .execute(c)
+        .await?;
     Ok(())
 }

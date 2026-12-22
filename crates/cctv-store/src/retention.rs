@@ -20,7 +20,11 @@ const BATCH: i64 = 200;
 /// before a move, the same limit could never be met and would delete
 /// everything.
 pub(crate) fn wanted_free(min_free: u64, total: u64) -> u64 {
-    if min_free < total { min_free } else { total / 10 }
+    if min_free < total {
+        min_free
+    } else {
+        total / 10
+    }
 }
 
 impl Store {
@@ -59,7 +63,10 @@ impl Store {
                 tracing::warn!("{q}: {e}");
             }
         }
-        tracing::info!(count = ids.len(), "erased the faces of unregistered visitors");
+        tracing::info!(
+            count = ids.len(),
+            "erased the faces of unregistered visitors"
+        );
         Ok(ids.len())
     }
 
@@ -72,7 +79,10 @@ impl Store {
     /// `maintain` with free space given instead of measured, for tests.
     #[doc(hidden)]
     pub async fn maintain_with_free(&self, now: DateTime<Utc>, free: Option<u64>) -> Result<()> {
-        query("DELETE FROM sessions WHERE expires_at <= $1").bind(now).execute(self.db()?).await?;
+        query("DELETE FROM sessions WHERE expires_at <= $1")
+            .bind(now)
+            .execute(self.db()?)
+            .await?;
         self.erase_expired(now).await?;
         if self.hold().await?.is_some() {
             // Finishes only that and what users have deleted. That the pause
@@ -89,7 +99,8 @@ impl Store {
                 let mut disks: BTreeMap<u64, (u64, Vec<Arc<Location>>)> = BTreeMap::new();
                 for l in measured {
                     let d = l.dir.disk()?;
-                    let need = wanted_free(min_free, d.total).saturating_sub(free.unwrap_or(d.free));
+                    let need =
+                        wanted_free(min_free, d.total).saturating_sub(free.unwrap_or(d.free));
                     let dev = std::fs::metadata(l.dir.root())?.dev();
                     disks.entry(dev).or_insert((need, vec![])).1.push(l);
                 }
@@ -154,17 +165,25 @@ impl Store {
             self.empty_trash().await?;
         }
         let mut tx = self.db()?.begin().await?;
-        query("SET LOCAL idle_in_transaction_session_timeout = 0").execute(&mut *tx).await?;
+        query("SET LOCAL idle_in_transaction_session_timeout = 0")
+            .execute(&mut *tx)
+            .await?;
         if !may_delete(&mut tx).await? {
             return Ok(());
         }
-        for q in ["DELETE FROM motion WHERE ended_at < $1", "DELETE FROM outages WHERE ended_at < $1"] {
+        for q in [
+            "DELETE FROM motion WHERE ended_at < $1",
+            "DELETE FROM outages WHERE ended_at < $1",
+        ] {
             query(q).bind(cutoff).execute(&mut *tx).await?;
         }
         let locations = locations.to_vec();
         self.blocking(move |_| {
             for l in &locations {
-                for (_, rel) in preview_hours(&l.dir)?.iter().take_while(|h| h.0 + Duration::hours(1) <= cutoff) {
+                for (_, rel) in preview_hours(&l.dir)?
+                    .iter()
+                    .take_while(|h| h.0 + Duration::hours(1) <= cutoff)
+                {
                     delete_hour(&l.dir, rel)?;
                 }
             }
@@ -182,11 +201,15 @@ impl Store {
         if need == 0 {
             return Ok(());
         }
-        tracing::warn!(bytes = need, "a disk has less free space than storage.min_free_gb; deleting the oldest footage");
+        tracing::warn!(
+            bytes = need,
+            "a disk has less free space than storage.min_free_gb; deleting the oldest footage"
+        );
         let this_hour = hour_floor(Utc::now())?;
         let mut freed = 0u64;
         let ids: Vec<i64> = locations.iter().map(|l| l.id).collect();
-        let dirs: Arc<HashMap<i64, Arc<Location>>> = Arc::new(locations.iter().map(|l| (l.id, l.clone())).collect());
+        let dirs: Arc<HashMap<i64, Arc<Location>>> =
+            Arc::new(locations.iter().map(|l| (l.id, l.clone())).collect());
         while freed < need {
             let recordings: Vec<(i64, DateTime<Utc>, i64, String)> = query_as(
                 "SELECT id, started_at, location_id, path FROM recordings WHERE location_id = ANY($2)
@@ -211,7 +234,9 @@ impl Store {
                 Previews(FileRef),
             }
             // Where a list was cut off, later items of the others have to wait.
-            let full = |n: usize, last: Option<DateTime<Utc>>| (n as i64 == BATCH).then_some(last).flatten();
+            let full = |n: usize, last: Option<DateTime<Utc>>| {
+                (n as i64 == BATCH).then_some(last).flatten()
+            };
             let horizon = [
                 full(recordings.len(), recordings.last().map(|r| r.1)),
                 full(passages.len(), passages.last().map(|p| p.1)),
@@ -224,17 +249,33 @@ impl Store {
                 .blocking(move |_| {
                     let mut out = vec![];
                     for l in all.values() {
-                        out.extend(preview_hours(&l.dir)?.into_iter().map(|(t, rel)| (t, (l.id, rel))));
+                        out.extend(
+                            preview_hours(&l.dir)?
+                                .into_iter()
+                                .map(|(t, rel)| (t, (l.id, rel))),
+                        );
                     }
                     Ok(out)
                 })
                 .await?;
             let mut items: Vec<(DateTime<Utc>, Item)> = vec![];
-            items.extend(recordings.into_iter().map(|(id, t, l, p)| (t, Item::Recording(id, (l, p)))));
             items.extend(
-                passages.into_iter().map(|(id, t, l, a, b)| (t, Item::Passage(id, a.into_iter().chain(b).map(|p| (l, p)).collect()))),
+                recordings
+                    .into_iter()
+                    .map(|(id, t, l, p)| (t, Item::Recording(id, (l, p)))),
             );
-            items.extend(hours.into_iter().filter(|h| h.0 < this_hour).map(|(t, p)| (t, Item::Previews(p))));
+            items.extend(passages.into_iter().map(|(id, t, l, a, b)| {
+                (
+                    t,
+                    Item::Passage(id, a.into_iter().chain(b).map(|p| (l, p)).collect()),
+                )
+            }));
+            items.extend(
+                hours
+                    .into_iter()
+                    .filter(|h| h.0 < this_hour)
+                    .map(|(t, p)| (t, Item::Previews(p))),
+            );
             items.retain(|i| horizon.is_none_or(|h| i.0 <= h));
             items.sort_by_key(|i| i.0);
             if items.is_empty() {
@@ -252,7 +293,11 @@ impl Store {
             let (now_freed, recs, pass) = self
                 .blocking(move |_| {
                     let size = |(l, p): &FileRef| {
-                        all[l].dir.resolve(p).and_then(|p| Ok(std::fs::metadata(p)?.len())).unwrap_or(0)
+                        all[l]
+                            .dir
+                            .resolve(p)
+                            .and_then(|p| Ok(std::fs::metadata(p)?.len()))
+                            .unwrap_or(0)
                     };
                     let (mut freed, mut recs, mut pass) = (start, vec![], vec![]);
                     for (_, item) in items {
@@ -275,15 +320,21 @@ impl Store {
                 })
                 .await?;
             freed = now_freed;
-            let mut gone: Vec<FileRef> = query_as("DELETE FROM recordings WHERE id = ANY($1) RETURNING location_id, path")
-                .bind(&recs)
-                .fetch_all(&mut *tx)
-                .await?;
+            let mut gone: Vec<FileRef> =
+                query_as("DELETE FROM recordings WHERE id = ANY($1) RETURNING location_id, path")
+                    .bind(&recs)
+                    .fetch_all(&mut *tx)
+                    .await?;
             gone.extend(drop_images(&mut tx, &pass).await?);
             trash(&mut tx, &gone).await?;
             tx.commit().await?;
             self.empty_trash().await?;
-            tracing::info!(recordings = recs.len(), passages = pass.len(), freed, "deleted old footage");
+            tracing::info!(
+                recordings = recs.len(),
+                passages = pass.len(),
+                freed,
+                "deleted old footage"
+            );
         }
         Ok(())
     }
@@ -299,7 +350,10 @@ async fn drop_images(c: &mut sqlx::PgConnection, ids: &[i64]) -> Result<Vec<File
     .bind(ids)
     .fetch_all(c)
     .await?;
-    Ok(rows.into_iter().flat_map(|(l, a, b)| a.into_iter().chain(b).map(move |p| (l, p))).collect())
+    Ok(rows
+        .into_iter()
+        .flat_map(|(l, a, b)| a.into_iter().chain(b).map(move |p| (l, p)))
+        .collect())
 }
 
 impl files::DataDir {

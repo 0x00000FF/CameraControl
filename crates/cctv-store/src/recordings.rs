@@ -1,4 +1,6 @@
-use crate::{Error, FileRef, Integrity, Result, Store, locations::Location, ms, not_found_if_missing};
+use crate::{
+    Error, FileRef, Integrity, Result, Store, locations::Location, ms, not_found_if_missing,
+};
 use anyhow::{Context, Result as AnyResult, ensure};
 use cctv_core::SegmentClosed;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -48,14 +50,18 @@ pub struct RecordingStats {
 pub(crate) fn day_of(rel: &str) -> Option<NaiveDate> {
     let parts: Vec<&str> = rel.split('/').collect();
     parts.windows(3).find_map(|w| {
-        (w[0].len() == 4).then(|| NaiveDate::from_ymd_opt(w[0].parse().ok()?, w[1].parse().ok()?, w[2].parse().ok()?))?
+        (w[0].len() == 4).then(|| {
+            NaiveDate::from_ymd_opt(w[0].parse().ok()?, w[1].parse().ok()?, w[2].parse().ok()?)
+        })?
     })
 }
 
 pub(crate) fn start_from_name(rel: &str) -> Option<DateTime<Utc>> {
     let stem = Path::new(rel).file_name()?.to_str()?.strip_suffix(".mp4")?;
     let stem = stem.split('_').next()?;
-    DateTime::parse_from_str(stem, NAME).ok().map(|t| t.to_utc())
+    DateTime::parse_from_str(stem, NAME)
+        .ok()
+        .map(|t| t.to_utc())
 }
 
 /// Duration from the movie header, without reading the footage.
@@ -73,7 +79,10 @@ fn mp4_times(f: &File) -> AnyResult<(Option<DateTime<Utc>>, Duration)> {
             0 => (size - at, 8),
             n => (n.into(), 8),
         };
-        ensure!(len >= head && at.checked_add(len).is_some_and(|e| e <= size), "damaged box");
+        ensure!(
+            len >= head && at.checked_add(len).is_some_and(|e| e <= size),
+            "damaged box"
+        );
         Ok((kind, head, len))
     };
     let find = |mut at: u64, end: u64, want: &[u8; 4]| -> AnyResult<(u64, u64)> {
@@ -92,11 +101,28 @@ fn mp4_times(f: &File) -> AnyResult<(Option<DateTime<Utc>>, Duration)> {
     f.read_exact_at(&mut b, at)?;
     let u32_at = |i: usize| u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as u64;
     // Seconds since 1904.
-    let created = if b[0] == 1 { (u32_at(4) << 32) | u32_at(8) } else { u32_at(4) };
-    let created = created.checked_sub(2_082_844_800).filter(|s| *s > 0).and_then(|s| DateTime::from_timestamp(s as i64, 0));
-    let (scale, duration) = if b[0] == 1 { (u32_at(20), (u32_at(24) << 32) | u32_at(28)) } else { (u32_at(12), u32_at(16)) };
-    ensure!(scale > 0 && duration > 0 && duration / scale < 86_400, "implausible duration");
-    Ok((created, Duration::milliseconds((duration * 1000 / scale) as i64)))
+    let created = if b[0] == 1 {
+        (u32_at(4) << 32) | u32_at(8)
+    } else {
+        u32_at(4)
+    };
+    let created = created
+        .checked_sub(2_082_844_800)
+        .filter(|s| *s > 0)
+        .and_then(|s| DateTime::from_timestamp(s as i64, 0));
+    let (scale, duration) = if b[0] == 1 {
+        (u32_at(20), (u32_at(24) << 32) | u32_at(28))
+    } else {
+        (u32_at(12), u32_at(16))
+    };
+    ensure!(
+        scale > 0 && duration > 0 && duration / scale < 86_400,
+        "implausible duration"
+    );
+    Ok((
+        created,
+        Duration::milliseconds((duration * 1000 / scale) as i64),
+    ))
 }
 
 /// Start and length of a finished recording, from the file. Its name has the
@@ -125,8 +151,12 @@ impl Store {
         let (location, rel) = self
             .blocking(move |i| {
                 let all = i.locations.load();
-                let l = all.values().find(|l| path.starts_with(l.dir.root().join(DIR)));
-                let l = l.with_context(|| format!("{} is not in a recordings directory", path.display()))?;
+                let l = all
+                    .values()
+                    .find(|l| path.starts_with(l.dir.root().join(DIR)));
+                let l = l.with_context(|| {
+                    format!("{} is not in a recordings directory", path.display())
+                })?;
                 Ok((l.id, l.dir.relative(&path)?))
             })
             .await?;
@@ -154,7 +184,9 @@ impl Store {
         for l in self.present().await? {
             broken += self.reconcile(&l).await?;
         }
-        self.0.broken.store(broken, std::sync::atomic::Ordering::Relaxed);
+        self.0
+            .broken
+            .store(broken, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     }
 
@@ -171,14 +203,23 @@ impl Store {
             // Its day in whatever time zone names the directories.
             let mut dir = l.dir.root().join(DIR);
             for _ in 0..3 {
-                let names = std::fs::read_dir(&dir)?.flatten().filter_map(|e| e.file_name().into_string().ok());
-                match names.filter(|n| n.bytes().all(|b| b.is_ascii_digit())).max() {
+                let names = std::fs::read_dir(&dir)?
+                    .flatten()
+                    .filter_map(|e| e.file_name().into_string().ok());
+                match names
+                    .filter(|n| n.bytes().all(|b| b.is_ascii_digit()))
+                    .max()
+                {
                     Some(n) => dir.push(n),
                     None => return Ok(None),
                 }
             }
-            let names = std::fs::read_dir(&dir)?.flatten().filter_map(|e| e.file_name().into_string().ok());
-            Ok(names.filter_map(|n| start_from_name(n.strip_suffix(".part")?)).max())
+            let names = std::fs::read_dir(&dir)?
+                .flatten()
+                .filter_map(|e| e.file_name().into_string().ok());
+            Ok(names
+                .filter_map(|n| start_from_name(n.strip_suffix(".part")?))
+                .max())
         })
         .await
     }
@@ -187,7 +228,12 @@ impl Store {
         // Query first, then look at the disk: a recording finished in between
         // is found on disk, and the insert below leaves its entry alone.
         let set = async |q: &'static str| -> Result<HashSet<String>> {
-            Ok(query_scalar(q).bind(l.id).fetch_all(self.db()?).await?.into_iter().collect())
+            Ok(query_scalar(q)
+                .bind(l.id)
+                .fetch_all(self.db()?)
+                .await?
+                .into_iter()
+                .collect())
         };
         let known = set("SELECT path FROM recordings WHERE location_id = $1").await?;
         let at = l.clone();
@@ -195,7 +241,11 @@ impl Store {
             .blocking(move |_| {
                 let files = at.dir.walk(DIR)?;
                 // Afterwards, in case it went away during the walk.
-                ensure!(at.is_present(), "{} is not mounted any more", at.dir.root().display());
+                ensure!(
+                    at.is_present(),
+                    "{} is not mounted any more",
+                    at.dir.root().display()
+                );
                 Ok(files)
             })
             .await?;
@@ -205,7 +255,10 @@ impl Store {
 
         let gone: Vec<&String> = known.difference(&on_disk).collect();
         if !gone.is_empty() {
-            tracing::warn!(count = gone.len(), "indexed recordings are missing on disk; removing them from the index");
+            tracing::warn!(
+                count = gone.len(),
+                "indexed recordings are missing on disk; removing them from the index"
+            );
             query(
                 "WITH gone AS (DELETE FROM recordings WHERE location_id = $1 AND path = ANY($2) RETURNING path)
                  UPDATE evidence SET state = 'missing' WHERE location_id = $1 AND path IN (SELECT path FROM gone)",
@@ -255,7 +308,11 @@ impl Store {
     }
 
     /// Recordings that overlap the range, oldest first.
-    pub async fn recordings(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<RecordingRow>> {
+    pub async fn recordings(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<RecordingRow>> {
         Ok(query_as(AssertSqlSafe(format!(
             "{RECORDING} WHERE r.span && tstzrange($1, $2, '[)') ORDER BY r.started_at, r.id"
         )))
@@ -266,17 +323,20 @@ impl Store {
     }
 
     pub async fn recording(&self, id: i64) -> Result<(RecordingRow, PathBuf)> {
-        let row: RecordingRow =
-            query_as(AssertSqlSafe(format!("{RECORDING} WHERE r.id = $1")))
-                .bind(id)
-                .fetch_one(self.db()?)
-                .await?;
-        let (location, rel): FileRef = query_as("SELECT location_id, path FROM recordings WHERE id = $1")
+        let row: RecordingRow = query_as(AssertSqlSafe(format!("{RECORDING} WHERE r.id = $1")))
             .bind(id)
             .fetch_one(self.db()?)
             .await?;
+        let (location, rel): FileRef =
+            query_as("SELECT location_id, path FROM recordings WHERE id = $1")
+                .bind(id)
+                .fetch_one(self.db()?)
+                .await?;
         let l = self.location(location).await?;
-        let path = self.blocking(move |_| l.dir.resolve(&rel)).await.map_err(not_found_if_missing)?;
+        let path = self
+            .blocking(move |_| l.dir.resolve(&rel))
+            .await
+            .map_err(not_found_if_missing)?;
         Ok((row, path))
     }
 
@@ -321,7 +381,9 @@ impl Store {
             .bind(now)
             .fetch_one(self.db()?)
             .await?;
-            let Some(span) = first.map(|t| now - t).filter(|s| *s >= Duration::hours(1)) else { continue };
+            let Some(span) = first.map(|t| now - t).filter(|s| *s >= Duration::hours(1)) else {
+                continue;
+            };
             let rate = bytes as f64 / span.num_seconds() as f64;
             most = Some(most.map_or(rate, |m| m.max(rate)));
         }
@@ -337,9 +399,15 @@ mod tests {
     fn names() {
         let t = start_from_name("recordings/2026/12/22/2026-12-22T21-03-00.123+0900.mp4").unwrap();
         assert_eq!(t.to_rfc3339(), "2026-12-22T12:03:00.123+00:00");
-        assert_eq!(start_from_name("a/2026-12-22T21-03-00.123+0900_2.mp4"), Some(t));
+        assert_eq!(
+            start_from_name("a/2026-12-22T21-03-00.123+0900_2.mp4"),
+            Some(t)
+        );
         assert_eq!(start_from_name("a/x.mp4"), None);
-        assert_eq!(day_of("snapshots/passages/2026/12/22/x.jpg"), NaiveDate::from_ymd_opt(2026, 12, 22));
+        assert_eq!(
+            day_of("snapshots/passages/2026/12/22/x.jpg"),
+            NaiveDate::from_ymd_opt(2026, 12, 22)
+        );
         assert_eq!(day_of("snapshots/faces/x.jpg"), None);
     }
 }

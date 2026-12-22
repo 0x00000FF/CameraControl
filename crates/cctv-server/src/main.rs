@@ -44,9 +44,13 @@ fn parse() -> Result<(Option<PathBuf>, Command, Subject)> {
             Some("--config") => config = Some(value()?.into()),
             Some("--data-dir") => subject.data_dir = Some(value()?.into()),
             Some("--backup") => subject.backup = Some(value()?.into()),
-            Some("--database") => subject.database = Some(value()?.into_string().ok().context(USAGE)?),
+            Some("--database") => {
+                subject.database = Some(value()?.into_string().ok().context(USAGE)?)
+            }
             Some("--check-config") => command = Command::Check,
-            Some("reset-auth") => command = Command::ResetAuth(value()?.into_string().ok().context(USAGE)?),
+            Some("reset-auth") => {
+                command = Command::ResetAuth(value()?.into_string().ok().context(USAGE)?)
+            }
             Some("provision") => command = Command::Provision,
             Some("adopt") => command = Command::Adopt,
             Some("restore") => command = Command::Restore,
@@ -75,10 +79,19 @@ async fn for_installer(
 ) -> Result<serde_json::Value, provision::Failure> {
     let read = || {
         let stdin = std::io::stdin();
-        if stdin.is_terminal() { Ok(String::new()) } else { std::io::read_to_string(stdin) }
+        if stdin.is_terminal() {
+            Ok(String::new())
+        } else {
+            std::io::read_to_string(stdin)
+        }
     };
     let input = |r: std::io::Result<String>| {
-        r.map_err(|_| provision::failure(&Problem::detail(codes::INVALID_REQUEST, "the input is not text")))
+        r.map_err(|_| {
+            provision::failure(&Problem::detail(
+                codes::INVALID_REQUEST,
+                "the input is not text",
+            ))
+        })
     };
     if let Command::Inspect = command {
         return reinstall::inspect(subject, &input(read())?).await;
@@ -95,20 +108,34 @@ async fn for_installer(
 fn check(c: &BootConfig) -> Result<()> {
     let key_dir = c.key_file.parent().context("key_file has no directory")?;
     ensure!(c.key_file.is_absolute(), "key_file must be absolute");
-    ensure!(key_dir.is_dir(), "the directory of key_file, {}, does not exist", key_dir.display());
+    ensure!(
+        key_dir.is_dir(),
+        "the directory of key_file, {}, does not exist",
+        key_dir.display()
+    );
     if c.key_file.exists() {
-        std::fs::File::open(&c.key_file).with_context(|| format!("reading {}", c.key_file.display()))?;
+        std::fs::File::open(&c.key_file)
+            .with_context(|| format!("reading {}", c.key_file.display()))?;
     }
     for r in c.storage_roots.iter().filter(|r| !r.is_dir()) {
         eprintln!("warning: storage root {} does not exist", r.display());
     }
     if !c.models.dir.is_dir() {
-        eprintln!("warning: no models in {}; recognition will be off", c.models.dir.display());
+        eprintln!(
+            "warning: no models in {}; recognition will be off",
+            c.models.dir.display()
+        );
     }
     for u in c.server.public_url.iter().chain(&c.server.allowed_origins) {
         let u = url::Url::parse(u).with_context(|| format!("{u:?} is not a URL"))?;
-        ensure!(matches!(u.scheme(), "http" | "https") && u.has_host(), "{u} is not a web address");
-        ensure!(u.path() == "/" && u.query().is_none(), "{u} must not have a path");
+        ensure!(
+            matches!(u.scheme(), "http" | "https") && u.has_host(),
+            "{u} is not a web address"
+        );
+        ensure!(
+            u.path() == "/" && u.query().is_none(),
+            "{u} must not have a path"
+        );
     }
     Ok(())
 }
@@ -122,7 +149,10 @@ fn read_password() -> Result<String> {
     }
     stdin.lock().read_line(&mut line)?;
     let p = line.trim_end_matches(['\r', '\n']).to_owned();
-    ensure!(p.chars().count() >= 10, "the password needs at least 10 characters");
+    ensure!(
+        p.chars().count() >= 10,
+        "the password needs at least 10 characters"
+    );
     Ok(p)
 }
 
@@ -130,7 +160,8 @@ fn read_password() -> Result<String> {
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,sqlx=warn,ort=warn".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "info,sqlx=warn,ort=warn".into()),
         )
         .with_writer(std::io::stderr)
         .with_ansi(std::io::stderr().is_terminal())
@@ -144,7 +175,10 @@ async fn main() -> Result<()> {
     let devices: Arc<dyn Devices> = Arc::new(cctv_server::run::fake::Fake::default());
     #[cfg(not(feature = "fake-devices"))]
     let devices: Arc<dyn Devices> = Arc::new(cctv_server::run::devices::Real);
-    if matches!(command, Command::Provision | Command::Adopt | Command::Restore | Command::Inspect) {
+    if matches!(
+        command,
+        Command::Provision | Command::Adopt | Command::Restore | Command::Inspect
+    ) {
         let result = for_installer(command, boot, subject, &*devices).await;
         let (answer, code) = result.map_or_else(|e| e, |v| (v, 0));
         println!("{answer}");
@@ -159,7 +193,9 @@ async fn main() -> Result<()> {
         Command::ResetAuth(user) => {
             let hash = password::hash(read_password()?).await;
             match Store::reset_auth(&boot, &user, &hash).await {
-                Ok(()) => println!("Password changed; second factor, passkeys and sessions of {user} removed."),
+                Ok(()) => println!(
+                    "Password changed; second factor, passkeys and sessions of {user} removed."
+                ),
                 Err(cctv_store::Error::NotFound) => bail!("no user {user}"),
                 Err(e) => return Err(e.into()),
             }
@@ -171,11 +207,15 @@ async fn main() -> Result<()> {
     #[cfg(feature = "fake-devices")]
     tracing::warn!("built with fake-devices: camera and recognition are synthetic");
 
-    let listener =
-        TcpListener::bind(boot.server.listen).await.with_context(|| format!("listening on {}", boot.server.listen))?;
+    let listener = TcpListener::bind(boot.server.listen)
+        .await
+        .with_context(|| format!("listening on {}", boot.server.listen))?;
     tracing::info!("listening on {}", boot.server.listen);
     let stop = CancellationToken::new();
-    let (mut term, mut int) = (signal(SignalKind::terminate())?, signal(SignalKind::interrupt())?);
+    let (mut term, mut int) = (
+        signal(SignalKind::terminate())?,
+        signal(SignalKind::interrupt())?,
+    );
     let on_signal = stop.clone();
     tokio::spawn(async move {
         tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }

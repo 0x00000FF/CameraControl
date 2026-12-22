@@ -1,11 +1,11 @@
 //! Encryption of face embeddings and TOTP secrets at rest.
 use anyhow::{Context, Result, bail, ensure};
 use cctv_core::{EMBEDDING_DIM, Embedding};
-use sha2::{Digest, Sha256};
 use chacha20poly1305::{
     KeyInit, XChaCha20Poly1305, XNonce,
     aead::{Aead, Payload},
 };
+use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{Read, Write},
@@ -56,7 +56,10 @@ impl RecoveryKey {
     pub fn parse(text: &str) -> Option<Self> {
         let mut all = Zeroizing::new([0u8; KEY_LEN + SUM_LEN]);
         let mut n = 0;
-        for c in text.chars().filter(|c| !c.is_whitespace() && !matches!(c, '-' | '–' | '_')) {
+        for c in text
+            .chars()
+            .filter(|c| !c.is_whitespace() && !matches!(c, '-' | '–' | '_'))
+        {
             let c = match c.to_ascii_uppercase() {
                 'O' => '0',
                 'I' | 'L' => '1',
@@ -134,7 +137,13 @@ impl Cipher {
         getrandom::fill(&mut nonce).map_err(|e| anyhow::anyhow!("system randomness: {e}"))?;
         let sealed = self
             .0
-            .encrypt(&XNonce::from(nonce), Payload { msg: plain, aad: &slot.aad() })
+            .encrypt(
+                &XNonce::from(nonce),
+                Payload {
+                    msg: plain,
+                    aad: &slot.aad(),
+                },
+            )
             .map_err(|_| anyhow::anyhow!("encryption failed"))?;
         Ok((nonce, sealed))
     }
@@ -142,7 +151,13 @@ impl Cipher {
     pub fn open(&self, slot: Slot, nonce: &[u8], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
         let nonce: [u8; NONCE_LEN] = nonce.try_into().context("bad nonce length")?;
         self.0
-            .decrypt(&XNonce::from(nonce), Payload { msg: sealed, aad: &slot.aad() })
+            .decrypt(
+                &XNonce::from(nonce),
+                Payload {
+                    msg: sealed,
+                    aad: &slot.aad(),
+                },
+            )
             .map(Zeroizing::new)
             .map_err(|_| anyhow::anyhow!("{slot:?} does not decrypt"))
     }
@@ -188,10 +203,18 @@ pub(crate) fn read_key(path: &Path) -> Result<Option<RecoveryKey>> {
 /// The file appears complete or not at all, and never replaces another.
 fn write_key(path: &Path, key: &RecoveryKey) -> Result<()> {
     let dir = path.parent().context("key file has no parent directory")?;
-    ensure!(dir.is_dir(), "directory {} for the key file does not exist", dir.display());
+    ensure!(
+        dir.is_dir(),
+        "directory {} for the key file does not exist",
+        dir.display()
+    );
     let tmp = dir.join(format!(".key-{}", crate::files::random_name()?));
     let written = (|| -> Result<()> {
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)?;
         f.write_all(&key.0[..])?;
         f.sync_all()?;
         fs::hard_link(&tmp, path)?;
@@ -207,7 +230,10 @@ fn write_key(path: &Path, key: &RecoveryKey) -> Result<()> {
 pub(crate) fn install_key(path: &Path, key: &RecoveryKey) -> Result<()> {
     if path.exists() {
         let mut aside = path.as_os_str().to_owned();
-        aside.push(format!(".replaced-{}", chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ")));
+        aside.push(format!(
+            ".replaced-{}",
+            chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ")
+        ));
         fs::rename(path, &aside)?;
         tracing::warn!(path = %Path::new(&aside).display(), "set another key aside");
     }
@@ -224,7 +250,11 @@ mod tests {
         let t = k.text();
         assert_eq!((t.len(), t.split('-').count()), (69, 14));
         assert_eq!(RecoveryKey::parse(&t), Some(k.clone()));
-        let sloppy = t.to_lowercase().replace('-', " ").replace('0', "o").replace('1', "l");
+        let sloppy = t
+            .to_lowercase()
+            .replace('-', " ")
+            .replace('0', "o")
+            .replace('1', "l");
         assert_eq!(RecoveryKey::parse(&sloppy), Some(k));
         for i in 0..t.len() {
             let mut b = t.as_bytes().to_vec();
@@ -232,7 +262,10 @@ mod tests {
                 continue;
             }
             b[i] = if b[i] == b'7' { b'8' } else { b'7' };
-            assert!(RecoveryKey::parse(std::str::from_utf8(&b).unwrap()).is_none(), "{i}");
+            assert!(
+                RecoveryKey::parse(std::str::from_utf8(&b).unwrap()).is_none(),
+                "{i}"
+            );
         }
         for bad in ["", "ABCD", &t[..68], &format!("{}0", *t), "u"] {
             assert!(RecoveryKey::parse(bad).is_none());
@@ -247,6 +280,10 @@ mod tests {
         assert_eq!(c.open_embedding(Slot::Face(1), &n, &s).unwrap(), e);
         assert!(c.open(Slot::Face(2), &n, &s).is_err());
         assert!(c.open(Slot::Passage(1), &n, &s).is_err());
-        assert!(Cipher::from_key(&[8; 32]).open(Slot::Face(1), &n, &s).is_err());
+        assert!(
+            Cipher::from_key(&[8; 32])
+                .open(Slot::Face(1), &n, &s)
+                .is_err()
+        );
     }
 }

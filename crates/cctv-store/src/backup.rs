@@ -62,7 +62,9 @@ impl Summary {
 }
 
 pub(crate) fn opens(c: &Cipher, check: &[u8]) -> bool {
-    check.split_at_checked(NONCE_LEN).is_some_and(|(n, s)| c.open(Slot::Check, n, s).is_ok())
+    check
+        .split_at_checked(NONCE_LEN)
+        .is_some_and(|(n, s)| c.open(Slot::Check, n, s).is_ok())
 }
 
 pub(crate) fn hex(b: &[u8]) -> String {
@@ -71,7 +73,10 @@ pub(crate) fn hex(b: &[u8]) -> String {
 fn from_hex(s: &str) -> Option<Vec<u8>> {
     let digits = s.as_bytes().as_chunks::<2>();
     let byte = |p: &[u8; 2]| u8::from_str_radix(std::str::from_utf8(p).ok()?, 16).ok();
-    digits.1.is_empty().then(|| digits.0.iter().map(byte).collect())?
+    digits
+        .1
+        .is_empty()
+        .then(|| digits.0.iter().map(byte).collect())?
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -100,7 +105,9 @@ pub struct Backup {
 /// Reads tables that every version has.
 pub(crate) async fn summary(c: &mut PgConnection, schema: i64) -> Result<Summary> {
     let (recordings, from, to): (i64, _, _) =
-        query_as("SELECT count(*), min(started_at), max(ended_at) FROM recordings").fetch_one(&mut *c).await?;
+        query_as("SELECT count(*), min(started_at), max(ended_at) FROM recordings")
+            .fetch_one(&mut *c)
+            .await?;
     let (passages, registered, unregistered, encrypted): (i64, i64, i64, i64) = query_as(
         "SELECT (SELECT count(*) FROM passages), (SELECT count(*) FROM people WHERE registered),
                 (SELECT count(*) FROM people WHERE NOT registered AND erased_at IS NULL),
@@ -109,8 +116,9 @@ pub(crate) async fn summary(c: &mut PgConnection, schema: i64) -> Result<Summary
     )
     .fetch_one(&mut *c)
     .await?;
-    let check: Option<Vec<u8>> =
-        query_scalar("SELECT value FROM meta WHERE key = 'key_check'").fetch_optional(&mut *c).await?;
+    let check: Option<Vec<u8>> = query_scalar("SELECT value FROM meta WHERE key = 'key_check'")
+        .fetch_optional(&mut *c)
+        .await?;
     Ok(Summary {
         schema,
         recordings,
@@ -119,10 +127,16 @@ pub(crate) async fn summary(c: &mut PgConnection, schema: i64) -> Result<Summary
         unregistered,
         from,
         to,
-        last_seen_at: query_scalar("SELECT at FROM heartbeat").fetch_optional(&mut *c).await?,
-        administrators: query_scalar("SELECT username FROM users ORDER BY id").fetch_all(&mut *c).await?,
+        last_seen_at: query_scalar("SELECT at FROM heartbeat")
+            .fetch_optional(&mut *c)
+            .await?,
+        administrators: query_scalar("SELECT username FROM users ORDER BY id")
+            .fetch_all(&mut *c)
+            .await?,
         encrypted,
-        markers: query_scalar("SELECT marker FROM locations ORDER BY id").fetch_all(&mut *c).await?,
+        markers: query_scalar("SELECT marker FROM locations ORDER BY id")
+            .fetch_all(&mut *c)
+            .await?,
         key_check: check.map(|v| hex(&v)),
     })
 }
@@ -151,18 +165,29 @@ fn description(dump: &Path) -> PathBuf {
 pub fn read_backup(path: &Path) -> AnyResult<Backup> {
     let meta = fs::metadata(path)?;
     ensure!(meta.is_file(), "not a file");
-    let manifest: Option<Manifest> = fs::read(description(path)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    let manifest: Option<Manifest> = fs::read(description(path))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok());
     // Reading them all takes a while; remember the outcome.
     static KNOWN: Mutex<Option<HashMap<(PathBuf, u64, i64, i64), String>>> = Mutex::new(None);
     let id = (path.to_owned(), meta.len(), meta.mtime(), meta.mtime_nsec());
     let ok = match &manifest {
         Some(m) if m.format == 1 && m.bytes == meta.len() => {
-            let known = KNOWN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().get(&id).cloned();
+            let known = KNOWN
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_or_insert_default()
+                .get(&id)
+                .cloned();
             let found = match known {
                 Some(d) => d,
                 None => {
                     let d = digest_of(path)?.1;
-                    KNOWN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id, d.clone());
+                    KNOWN
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .get_or_insert_default()
+                        .insert(id, d.clone());
                     d
                 }
             };
@@ -171,9 +196,15 @@ pub fn read_backup(path: &Path) -> AnyResult<Backup> {
         _ => false,
     };
     Ok(Backup {
-        name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        name: path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
         path: path.to_owned(),
-        at: manifest.as_ref().map_or_else(|| meta.modified().map_or(DateTime::UNIX_EPOCH, Into::into), |m| m.at),
+        at: manifest.as_ref().map_or_else(
+            || meta.modified().map_or(DateTime::UNIX_EPOCH, Into::into),
+            |m| m.at,
+        ),
         bytes: meta.len(),
         ok,
         manifest,
@@ -190,7 +221,11 @@ pub fn list_backups(data_dir: &Path) -> AnyResult<Vec<Backup>> {
     let mut out = vec![];
     for e in entries {
         let p = e?.path();
-        if p.extension().is_some_and(|x| x == "dump") && !p.file_name().is_some_and(|n| n.as_encoded_bytes()[0] == b'.') {
+        if p.extension().is_some_and(|x| x == "dump")
+            && !p
+                .file_name()
+                .is_some_and(|n| n.as_encoded_bytes()[0] == b'.')
+        {
             out.extend(read_backup(&p));
         }
     }
@@ -199,7 +234,11 @@ pub fn list_backups(data_dir: &Path) -> AnyResult<Vec<Backup>> {
 }
 
 fn write_synced(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
     f.write_all(data)?;
     f.sync_all()
 }
@@ -230,17 +269,25 @@ impl Store {
                 let dir = dir.resolve(DIR)?;
                 // Left by a crash.
                 for e in fs::read_dir(&dir)?.flatten() {
-                    let old = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|t| t > LIMIT * 2));
+                    let old = e
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .is_ok_and(|t| t.elapsed().is_ok_and(|t| t > LIMIT * 2));
                     if old && e.file_name().as_encoded_bytes().starts_with(b".tmp-") {
                         let _ = fs::remove_file(e.path());
                     }
                 }
-                Ok((dir.clone(), dir.join(format!(".tmp-{name}")), dir.join(name)))
+                Ok((
+                    dir.clone(),
+                    dir.join(format!(".tmp-{name}")),
+                    dir.join(name),
+                ))
             })
             .await?
         };
         let made = tokio::time::timeout(LIMIT, self.dump(at, &tmp)).await;
-        let made = made.unwrap_or_else(|_| Err(anyhow!("the backup took longer than an hour").into()));
+        let made =
+            made.unwrap_or_else(|_| Err(anyhow!("the backup took longer than an hour").into()));
         let t = tmp.clone();
         let result = match made {
             Ok(m) => {
@@ -273,20 +320,32 @@ impl Store {
     async fn dump(&self, at: DateTime<Utc>, tmp: &Path) -> Result<Manifest> {
         // The description and the dump show the same moment.
         let mut tx = self.0.pool.begin().await?;
-        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY").execute(&mut *tx).await?;
-        query("SET LOCAL idle_in_transaction_session_timeout = 0").execute(&mut *tx).await?;
+        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        query("SET LOCAL idle_in_transaction_session_timeout = 0")
+            .execute(&mut *tx)
+            .await?;
         let DatabaseState::Ours(applied) = pg::state(&mut tx).await? else {
             return Err(anyhow!("nothing to back up").into());
         };
         let summary = summary(&mut tx, applied.last().copied().unwrap_or(0)).await?;
-        let snapshot: String = query_scalar("SELECT pg_export_snapshot()").fetch_one(&mut *tx).await?;
+        let snapshot: String = query_scalar("SELECT pg_export_snapshot()")
+            .fetch_one(&mut *tx)
+            .await?;
 
         let write = async {
             let mut cmd = pg::program("pg_dump", Some(&self.0.url))?;
-            cmd.args(["--format=custom", "--no-owner", "--no-privileges"]).arg(format!("--snapshot={snapshot}"));
+            cmd.args(["--format=custom", "--no-owner", "--no-privileges"])
+                .arg(format!("--snapshot={snapshot}"));
             let mut child = pg::start("pg_dump", cmd.stdout(Stdio::piped()))?;
             let mut out = child.stdout.take().context("no output")?;
-            let mut f = tokio::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(tmp).await?;
+            let mut f = tokio::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(tmp)
+                .await?;
             let (mut h, mut buf, mut bytes) = (Sha256::new(), vec![0; 1 << 18], 0u64);
             loop {
                 let n = out.read(&mut buf).await?;
@@ -302,10 +361,17 @@ impl Store {
             f.sync_all().await?;
 
             let mut cmd = pg::program("pg_restore", None)?;
-            cmd.arg("--list").stdin(fs::File::open(tmp)?).stdout(Stdio::piped());
+            cmd.arg("--list")
+                .stdin(fs::File::open(tmp)?)
+                .stdout(Stdio::piped());
             let mut child = pg::start("pg_restore", &mut cmd)?;
             let mut list = String::new();
-            child.stdout.take().context("no output")?.read_to_string(&mut list).await?;
+            child
+                .stdout
+                .take()
+                .context("no output")?
+                .read_to_string(&mut list)
+                .await?;
             pg::finish("pg_restore", child).await?;
             for table in ["recordings", "passages", "people", "users", "settings"] {
                 let row = |l: &str| l.contains(&format!(" TABLE DATA public {table} "));
@@ -315,12 +381,23 @@ impl Store {
         };
         let (bytes, sha256) = write.await?;
         tx.commit().await?;
-        Ok(Manifest { format: 1, at, app_version: env!("CARGO_PKG_VERSION").into(), bytes, sha256, summary })
+        Ok(Manifest {
+            format: 1,
+            at,
+            app_version: env!("CARGO_PKG_VERSION").into(),
+            bytes,
+            sha256,
+            summary,
+        })
     }
 
     /// Keeps the last ones. After a reinstall, also all from before it.
     async fn prune_backups(&self, d: &DataDir) -> Result<()> {
-        let spared = if self.is_ready() { self.hold().await?.map(|h| h.since) } else { Some(Utc::now()) };
+        let spared = if self.is_ready() {
+            self.hold().await?.map(|h| h.since)
+        } else {
+            Some(Utc::now())
+        };
         let d = d.clone();
         self.blocking(move |_| {
             let all = list_backups(d.root())?;
@@ -346,7 +423,9 @@ impl Store {
         let p = path.to_owned();
         let b = self.blocking(move |_| Ok(read_backup(&p))).await?;
         let b = b.map_err(|_| Error::Conflict("backup_not_found"))?;
-        let Some(m) = b.manifest.filter(|_| b.ok) else { return Err(Error::Conflict("backup_damaged")) };
+        let Some(m) = b.manifest.filter(|_| b.ok) else {
+            return Err(Error::Conflict("backup_damaged"));
+        };
         if m.summary.is_newer() {
             return Err(Error::Conflict("database_newer"));
         }
@@ -356,7 +435,9 @@ impl Store {
             DatabaseState::Other => return Err(Error::Conflict("database_not_empty")),
             DatabaseState::Ours(_) => {
                 let from: Option<Vec<u8>> =
-                    query_scalar("SELECT value FROM meta WHERE key = 'restored_from'").fetch_optional(&mut *c).await?;
+                    query_scalar("SELECT value FROM meta WHERE key = 'restored_from'")
+                        .fetch_optional(&mut *c)
+                        .await?;
                 return if from.as_deref() == Some(m.sha256.as_bytes()) {
                     Ok(false)
                 } else {
@@ -365,21 +446,33 @@ impl Store {
             }
         }
         drop(c);
-        tokio::time::timeout(LIMIT, self.pour(path, &m)).await.context("restoring took longer than an hour")??;
+        tokio::time::timeout(LIMIT, self.pour(path, &m))
+            .await
+            .context("restoring took longer than an hour")??;
         let mut c = self.0.pool.acquire().await?;
         let found = summary(&mut c, m.summary.schema).await?;
         if found != m.summary {
-            return Err(anyhow!("the restored database differs from the backup's description").into());
+            return Err(
+                anyhow!("the restored database differs from the backup's description").into(),
+            );
         }
         Ok(true)
     }
 
     async fn pour(&self, path: &Path, m: &Manifest) -> AnyResult<()> {
         let mut cmd = pg::program("pg_restore", None)?;
-        cmd.args(["--no-owner", "--no-privileges", "--file=-"]).stdin(fs::File::open(path)?).stdout(Stdio::piped());
+        cmd.args(["--no-owner", "--no-privileges", "--file=-"])
+            .stdin(fs::File::open(path)?)
+            .stdout(Stdio::piped());
         let mut source = pg::start("pg_restore", &mut cmd)?;
         let mut cmd = pg::program("psql", Some(&self.0.url))?;
-        cmd.args(["--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1", "--file=-"]).stdin(Stdio::piped());
+        cmd.args([
+            "--no-psqlrc",
+            "--quiet",
+            "--set=ON_ERROR_STOP=1",
+            "--file=-",
+        ])
+        .stdin(Stdio::piped());
         let mut target = pg::start("psql", &mut cmd)?;
         let mut from = source.stdout.take().context("no output")?;
         let mut to = target.stdin.take().context("no input")?;

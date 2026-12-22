@@ -44,9 +44,18 @@ struct Rule {
 
 fn rule(k: &Key) -> Rule {
     match k {
-        Key::Ip(_) => Rule { free: 5, longest: 900 },
-        Key::Account(_) => Rule { free: 20, longest: 30 },
-        Key::Device(_) => Rule { free: 10, longest: 300 },
+        Key::Ip(_) => Rule {
+            free: 5,
+            longest: 900,
+        },
+        Key::Account(_) => Rule {
+            free: 20,
+            longest: 30,
+        },
+        Key::Device(_) => Rule {
+            free: 10,
+            longest: 300,
+        },
     }
 }
 
@@ -85,12 +94,20 @@ impl Throttle {
         if map.len() > MAX_KEYS {
             map.retain(|_, e| now.duration_since(e.last) < FORGET && e.failures > 1);
         }
-        let wait = keys.iter().filter_map(|k| map.get(k)).map(|e| e.blocked_until.saturating_duration_since(now)).max();
+        let wait = keys
+            .iter()
+            .filter_map(|k| map.get(k))
+            .map(|e| e.blocked_until.saturating_duration_since(now))
+            .max();
         if let Some(w) = wait.filter(|w| !w.is_zero()) {
             return Err(w.as_secs() + 1);
         }
         for k in &keys {
-            let e = map.entry(k.clone()).or_insert(Entry { failures: 0, last: now, blocked_until: now });
+            let e = map.entry(k.clone()).or_insert(Entry {
+                failures: 0,
+                last: now,
+                blocked_until: now,
+            });
             if now.duration_since(e.last) > FORGET {
                 e.failures = 0;
             }
@@ -98,7 +115,10 @@ impl Throttle {
             e.last = now;
             let r = rule(k);
             if e.failures >= r.free {
-                let delay = 1u64.checked_shl(e.failures - r.free + 1).unwrap_or(u64::MAX).min(r.longest);
+                let delay = 1u64
+                    .checked_shl(e.failures - r.free + 1)
+                    .unwrap_or(u64::MAX)
+                    .min(r.longest);
                 e.blocked_until = now + Duration::from_secs(delay);
             }
         }
@@ -153,8 +173,15 @@ mod tests {
         }
         let wait = t.begin(ip(5000), "Admin", None).map(|_| ()).unwrap_err();
         assert!(wait <= 31, "{wait}");
-        assert!(t.begin(ip(5000), "admin", Some("browser".into())).is_ok(), "a known browser");
-        assert!(t.begin(std::net::Ipv4Addr::LOCALHOST.into(), "admin", None).is_ok(), "the host itself");
+        assert!(
+            t.begin(ip(5000), "admin", Some("browser".into())).is_ok(),
+            "a known browser"
+        );
+        assert!(
+            t.begin(std::net::Ipv4Addr::LOCALHOST.into(), "admin", None)
+                .is_ok(),
+            "the host itself"
+        );
     }
 
     #[test]

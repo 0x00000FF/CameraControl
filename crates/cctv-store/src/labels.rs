@@ -2,7 +2,9 @@ use crate::{Error, Result, Store};
 use sqlx::{FromRow, PgConnection, query, query_as};
 use std::collections::HashMap;
 
-pub const LABEL_COLORS: [&str; 8] = ["red", "amber", "green", "teal", "blue", "violet", "pink", "gray"];
+pub const LABEL_COLORS: [&str; 8] = [
+    "red", "amber", "green", "teal", "blue", "violet", "pink", "gray",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 pub struct Label {
@@ -29,7 +31,10 @@ impl Store {
         )
         .fetch_all(self.db()?)
         .await?;
-        Ok(rows.into_iter().map(|(id, name, color, n)| (Label { id, name, color }, n)).collect())
+        Ok(rows
+            .into_iter()
+            .map(|(id, name, color, n)| (Label { id, name, color }, n))
+            .collect())
     }
 
     pub async fn create_label(&self, name: &str, color: &str) -> Result<Label> {
@@ -41,7 +46,12 @@ impl Store {
             .map_err(name_taken)
     }
 
-    pub async fn update_label(&self, id: i64, name: Option<&str>, color: Option<&str>) -> Result<Label> {
+    pub async fn update_label(
+        &self,
+        id: i64,
+        name: Option<&str>,
+        color: Option<&str>,
+    ) -> Result<Label> {
         let mut p = self.people_tx().await?;
         let label = query_as(
             "UPDATE labels SET name = coalesce($2, name), color = coalesce($3, color) WHERE id = $1 RETURNING *",
@@ -58,7 +68,13 @@ impl Store {
 
     pub async fn delete_label(&self, id: i64) -> Result<()> {
         let mut p = self.people_tx().await?;
-        if query("DELETE FROM labels WHERE id = $1").bind(id).execute(&mut *p.tx).await?.rows_affected() == 0 {
+        if query("DELETE FROM labels WHERE id = $1")
+            .bind(id)
+            .execute(&mut *p.tx)
+            .await?
+            .rows_affected()
+            == 0
+        {
             return Err(Error::NotFound);
         }
         p.commit().await
@@ -71,7 +87,10 @@ impl Store {
             .bind(person_id)
             .fetch_one(&mut *p.tx)
             .await?;
-        query("DELETE FROM person_labels WHERE person_id = $1").bind(person_id).execute(&mut *p.tx).await?;
+        query("DELETE FROM person_labels WHERE person_id = $1")
+            .bind(person_id)
+            .execute(&mut *p.tx)
+            .await?;
         query("INSERT INTO person_labels(person_id, label_id) SELECT $1, l FROM (SELECT DISTINCT unnest($2::bigint[]) l) x")
             .bind(person_id)
             .bind(label_ids)
@@ -86,7 +105,10 @@ impl Store {
 }
 
 /// Labels of several people, in id order.
-pub(crate) async fn labels_of(c: &mut PgConnection, people: &[i64]) -> Result<HashMap<i64, Vec<Label>>> {
+pub(crate) async fn labels_of(
+    c: &mut PgConnection,
+    people: &[i64],
+) -> Result<HashMap<i64, Vec<Label>>> {
     let rows: Vec<(i64, i64, String, String)> = query_as(
         "SELECT pl.person_id, l.id, l.name, l.color FROM person_labels pl JOIN labels l ON l.id = pl.label_id
          WHERE pl.person_id = ANY($1) ORDER BY l.id",
@@ -96,7 +118,9 @@ pub(crate) async fn labels_of(c: &mut PgConnection, people: &[i64]) -> Result<Ha
     .await?;
     let mut out: HashMap<i64, Vec<Label>> = HashMap::new();
     for (person, id, name, color) in rows {
-        out.entry(person).or_default().push(Label { id, name, color });
+        out.entry(person)
+            .or_default()
+            .push(Label { id, name, color });
     }
     Ok(out)
 }

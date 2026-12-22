@@ -1,11 +1,16 @@
 //! sd_notify(3). Silent when not started by systemd.
 use std::{
-    os::{linux::net::SocketAddrExt, unix::net::{SocketAddr, UnixDatagram}},
+    os::{
+        linux::net::SocketAddrExt,
+        unix::net::{SocketAddr, UnixDatagram},
+    },
     time::Duration,
 };
 
 pub fn notify(state: &str) {
-    let Some(path) = std::env::var_os("NOTIFY_SOCKET") else { return };
+    let Some(path) = std::env::var_os("NOTIFY_SOCKET") else {
+        return;
+    };
     let sent = (|| {
         let bytes = path.as_encoded_bytes();
         let addr = match bytes.strip_prefix(b"@") {
@@ -29,9 +34,14 @@ fn watchdog_interval() -> Option<Duration> {
 /// database is left out on purpose: restarting would not bring it back, but
 /// would interrupt the recording.
 pub async fn watchdog() {
-    let Some(limit) = watchdog_interval() else { return };
+    let Some(limit) = watchdog_interval() else {
+        return;
+    };
     loop {
-        if tokio::time::timeout(limit / 4, tokio::task::spawn_blocking(|| ())).await.is_ok() {
+        if tokio::time::timeout(limit / 4, tokio::task::spawn_blocking(|| ()))
+            .await
+            .is_ok()
+        {
             notify("WATCHDOG=1");
         } else {
             tracing::error!("blocking threads are stuck");

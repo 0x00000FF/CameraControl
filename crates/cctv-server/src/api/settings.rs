@@ -39,7 +39,12 @@ fn field(name: &str, p: Problem) -> ApiError {
     ApiError::fields(Fields::from([(name.to_owned(), p)]))
 }
 
-pub async fn update(State(app): State<App>, Recent(u): Recent, q: Params, Body(b): Body<Change>) -> ApiResult<Json<Value>> {
+pub async fn update(
+    State(app): State<App>,
+    Recent(u): Recent,
+    q: Params,
+    Body(b): Body<Change>,
+) -> ApiResult<Json<Value>> {
     let new: Settings = serde_path_to_error::deserialize(b.settings).map_err(|e| {
         let path = e.path().to_string().replace('[', ".").replace(']', "");
         field(&path, Problem::detail(codes::INVALID_VALUE, e.inner()))
@@ -50,7 +55,13 @@ pub async fn update(State(app): State<App>, Recent(u): Recent, q: Params, Body(b
     work.await.map_err(ApiError::internal)?.map(Json)
 }
 
-async fn apply(app: App, u: User, version: i64, new: Settings, force: bool) -> Result<Value, ApiError> {
+async fn apply(
+    app: App,
+    u: User,
+    version: i64,
+    new: Settings,
+    force: bool,
+) -> Result<Value, ApiError> {
     let mut running = app.supervisor.running.lock().await;
     let current = app.settings.load_full();
     let (old, now) = (&current.0, current.1);
@@ -58,7 +69,9 @@ async fn apply(app: App, u: User, version: i64, new: Settings, force: bool) -> R
         return Err(codes::VERSION_CONFLICT.into());
     }
     let (a, o, n) = (app.clone(), old.clone(), new.clone());
-    let bad = tokio::task::spawn_blocking(move || validate::settings(&*a.devices, a.store.roots(), &o, &n));
+    let bad = tokio::task::spawn_blocking(move || {
+        validate::settings(&*a.devices, a.store.roots(), &o, &n)
+    });
     let bad = bad.await.map_err(ApiError::internal)?;
     if !bad.is_empty() {
         return Err(ApiError::fields(bad));
@@ -66,25 +79,42 @@ async fn apply(app: App, u: User, version: i64, new: Settings, force: bool) -> R
 
     let what = affected(old, &new);
     let moved = new.storage.data_dir != old.storage.data_dir;
-    if moved && let Some(dir) = &new.storage.data_dir
+    if moved
+        && let Some(dir) = &new.storage.data_dir
         && let Err(e) = app.store.use_directory(dir).await
     {
         reselect(&app, old).await;
         let e = ApiError::from(e);
         let outage = e.problem().code == codes::DATABASE_UNAVAILABLE.code;
-        return Err(if outage { e } else { field("storage.data_dir", e.into_problem()) });
+        return Err(if outage {
+            e
+        } else {
+            field("storage.data_dir", e.into_problem())
+        });
     }
     running.switch(&app, &new, what).await;
     // Without a disk nothing can start, which says nothing about the camera.
-    let testable = Config::assemble(&app.boot, &new).is_some() && app.supervisor.storage_error().is_none();
+    let testable =
+        Config::assemble(&app.boot, &new).is_some() && app.supervisor.storage_error().is_none();
     let mut failed = None;
     if what.prove && !force && testable && !running.proves_itself(&app).await {
-        let why = app.supervisor.capture_error().and_then(|p| p.params.get("detail")?.as_str().map(str::to_owned));
-        failed = Some(ApiError::from(codes::CAMERA_FAILED).with("detail", why.unwrap_or_else(|| "No picture within 10 s.".into())));
+        let why = app
+            .supervisor
+            .capture_error()
+            .and_then(|p| p.params.get("detail")?.as_str().map(str::to_owned));
+        failed = Some(ApiError::from(codes::CAMERA_FAILED).with(
+            "detail",
+            why.unwrap_or_else(|| "No picture within 10 s.".into()),
+        ));
     }
     if failed.is_none() {
         let detail = validate::changes(old, &new).to_string();
-        let audit = NewAudit { username: Some(u.name.clone()), action: "settings_update", detail, ip: Some(u.ip.to_string()) };
+        let audit = NewAudit {
+            username: Some(u.name.clone()),
+            action: "settings_update",
+            detail,
+            ip: Some(u.ip.to_string()),
+        };
         match app.store.save_settings(version, &new, audit).await {
             Ok(v) => {
                 app.store.configure(&new);
@@ -123,9 +153,14 @@ async fn reselect(app: &App, old: &Settings) {
     }
 }
 
-async fn blocking<T: Send + 'static>(app: &App, f: impl FnOnce(&App) -> T + Send + 'static) -> Result<T, ApiError> {
+async fn blocking<T: Send + 'static>(
+    app: &App,
+    f: impl FnOnce(&App) -> T + Send + 'static,
+) -> Result<T, ApiError> {
     let app = app.clone();
-    tokio::task::spawn_blocking(move || f(&app)).await.map_err(ApiError::internal)
+    tokio::task::spawn_blocking(move || f(&app))
+        .await
+        .map_err(ApiError::internal)
 }
 
 pub async fn cameras(State(app): State<App>, _: User) -> ApiResult<Json<Value>> {
@@ -138,7 +173,12 @@ async fn camera(app: &App, q: &Params) -> Result<PathBuf, ApiError> {
     let Some(d) = q.get("device").map(PathBuf::from) else {
         return chosen.ok_or_else(|| codes::UNKNOWN_CAMERA.into());
     };
-    if Some(&d) == chosen.as_ref() || blocking(app, |a| a.devices.cameras()).await?.iter().any(|c| c.device == d) {
+    if Some(&d) == chosen.as_ref()
+        || blocking(app, |a| a.devices.cameras())
+            .await?
+            .iter()
+            .any(|c| c.device == d)
+    {
         return Ok(d);
     }
     Err(codes::UNKNOWN_CAMERA.into())
@@ -147,7 +187,9 @@ async fn camera(app: &App, q: &Params) -> Result<PathBuf, ApiError> {
 pub async fn controls(State(app): State<App>, _: User, q: Params) -> ApiResult<Json<Value>> {
     let d = camera(&app, &q).await?;
     let c = blocking(&app, move |a| a.devices.controls(&d)).await?;
-    Ok(Json(c.map_err(|e| ApiError::detail(codes::CAMERA_UNAVAILABLE, e))?))
+    Ok(Json(c.map_err(|e| {
+        ApiError::detail(codes::CAMERA_UNAVAILABLE, e)
+    })?))
 }
 
 pub async fn set_controls(
@@ -163,7 +205,9 @@ pub async fn set_controls(
     done.map_err(|e| ApiError::detail(codes::CONTROL_FAILED, e))?;
     app.audit(&u, "camera_controls", detail).await;
     let c = blocking(&app, move |a| a.devices.controls(&d)).await?;
-    Ok(Json(c.map_err(|e| ApiError::detail(codes::CAMERA_UNAVAILABLE, e))?))
+    Ok(Json(c.map_err(|e| {
+        ApiError::detail(codes::CAMERA_UNAVAILABLE, e)
+    })?))
 }
 
 #[derive(Default)]
@@ -192,9 +236,7 @@ pub async fn encoders(State(app): State<App>, _: User) -> ApiResult<Json<Value>>
 
 pub async fn volumes(State(app): State<App>, _: User) -> ApiResult<Json<Value>> {
     let all = blocking(&app, |a| a.store.roots().volumes()).await?;
-    let show = |v: &cctv_store::Volume| {
-        json!({"path": v.path, "fs": v.fs, "total_bytes": v.total, "free_bytes": v.free, "writable": v.writable})
-    };
+    let show = |v: &cctv_store::Volume| json!({"path": v.path, "fs": v.fs, "total_bytes": v.total, "free_bytes": v.free, "writable": v.writable});
     Ok(Json(all.iter().map(show).collect()))
 }
 
@@ -203,7 +245,10 @@ fn directory(d: &cctv_store::Directory) -> Value {
 }
 
 pub async fn directories(State(app): State<App>, _: User, q: Params) -> ApiResult<Json<Value>> {
-    let path = PathBuf::from(q.get("path").ok_or_else(|| ApiError::invalid("path is missing"))?);
+    let path = PathBuf::from(
+        q.get("path")
+            .ok_or_else(|| ApiError::invalid("path is missing"))?,
+    );
     let all = blocking(&app, move |a| a.store.roots().list(&path)).await??;
     Ok(Json(all.iter().map(directory).collect()))
 }
@@ -213,7 +258,11 @@ pub struct NewDirectory {
     path: PathBuf,
 }
 
-pub async fn create_directory(State(app): State<App>, Recent(u): Recent, Body(b): Body<NewDirectory>) -> ApiResult<Json<Value>> {
+pub async fn create_directory(
+    State(app): State<App>,
+    Recent(u): Recent,
+    Body(b): Body<NewDirectory>,
+) -> ApiResult<Json<Value>> {
     let path = b.path.clone();
     let d = blocking(&app, move |a| a.store.roots().create(&path)).await??;
     app.audit(&u, "directory_create", shown(&d.path)).await;
@@ -229,19 +278,42 @@ pub async fn timestamp_presets(_: User) -> Json<Value> {
 }
 
 /// Has a random digest stamped.
-pub async fn timestamp_test(State(app): State<App>, u: User, Body(s): Body<TimestampService>) -> ApiResult<Json<Value>> {
+pub async fn timestamp_test(
+    State(app): State<App>,
+    u: User,
+    Body(s): Body<TimestampService>,
+) -> ApiResult<Json<Value>> {
     let bad = validate::service(&s).into_values().next();
     let began = Instant::now();
     let result = match bad {
         Some(p) => Err(p),
         None => {
-            let work = tokio::time::timeout(Duration::from_secs(25), app.attest.stamp(&s, &crate::util::random())).await;
-            let work = work.unwrap_or_else(|_| Err(cctv_attest::Reason::Timeout { host: s.url.clone() }));
+            let work = tokio::time::timeout(
+                Duration::from_secs(25),
+                app.attest.stamp(&s, &crate::util::random()),
+            )
+            .await;
+            let work = work.unwrap_or_else(|_| {
+                Err(cctv_attest::Reason::Timeout {
+                    host: s.url.clone(),
+                })
+            });
             work.map_err(|e| Problem::from(&e))
         }
     };
     let ms = began.elapsed().as_millis() as u64;
-    app.audit(&u, "timestamp_test", json!({"url": s.url, "ok": result.is_ok()}).to_string()).await;
-    let time = result.as_ref().ok().and_then(|p| p.time).map(crate::util::rfc3339);
-    Ok(Json(json!({"ok": result.is_ok(), "time": time, "latency_ms": ms, "error": result.err()})))
+    app.audit(
+        &u,
+        "timestamp_test",
+        json!({"url": s.url, "ok": result.is_ok()}).to_string(),
+    )
+    .await;
+    let time = result
+        .as_ref()
+        .ok()
+        .and_then(|p| p.time)
+        .map(crate::util::rfc3339);
+    Ok(Json(
+        json!({"ok": result.is_ok(), "time": time, "latency_ms": ms, "error": result.err()}),
+    ))
 }

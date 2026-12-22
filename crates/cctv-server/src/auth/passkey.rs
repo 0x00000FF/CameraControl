@@ -1,6 +1,9 @@
 //! WebAuthn ceremonies. Challenges live here only, for two minutes, and are
 //! taken out when used, whatever the outcome.
-use crate::{error::{ApiError, Code, codes}, util};
+use crate::{
+    error::{ApiError, Code, codes},
+    util,
+};
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -49,7 +52,10 @@ fn build(public_url: Option<&str>) -> Result<Webauthn, Code> {
 
 impl Passkeys {
     pub fn new(public_url: Option<&str>) -> Self {
-        Self { webauthn: build(public_url), open: Default::default() }
+        Self {
+            webauthn: build(public_url),
+            open: Default::default(),
+        }
     }
 
     pub fn unavailable_reason(&self) -> Option<Code> {
@@ -65,7 +71,10 @@ impl Passkeys {
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
         open.retain(|_, c| c.0.elapsed() < LIFE);
         if open.len() >= MAX_OPEN
-            && let Some(oldest) = open.iter().max_by_key(|c| c.1.0.elapsed()).map(|c| c.0.clone())
+            && let Some(oldest) = open
+                .iter()
+                .max_by_key(|c| c.1.0.elapsed())
+                .map(|c| c.0.clone())
         {
             open.remove(&oldest);
         }
@@ -74,8 +83,14 @@ impl Passkeys {
     }
 
     fn take(&self, id: &str) -> Result<State, ApiError> {
-        let c = self.open.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
-        c.filter(|c| c.0.elapsed() < LIFE).map(|c| c.1).ok_or_else(expired)
+        let c = self
+            .open
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(id);
+        c.filter(|c| c.0.elapsed() < LIFE)
+            .map(|c| c.1)
+            .ok_or_else(expired)
     }
 
     pub fn start_register(
@@ -97,40 +112,68 @@ impl Passkeys {
         Ok((self.keep(State::Register(user_id, state)), options))
     }
 
-    pub fn finish_register(&self, user_id: i64, id: &str, c: &RegisterPublicKeyCredential) -> Result<Passkey, ApiError> {
+    pub fn finish_register(
+        &self,
+        user_id: i64,
+        id: &str,
+        c: &RegisterPublicKeyCredential,
+    ) -> Result<Passkey, ApiError> {
         match self.take(id)? {
-            State::Register(u, state) if u == user_id => {
-                self.webauthn()?.finish_passkey_registration(c, &state).map_err(failed)
-            }
+            State::Register(u, state) if u == user_id => self
+                .webauthn()?
+                .finish_passkey_registration(c, &state)
+                .map_err(failed),
             _ => Err(expired()),
         }
     }
 
-    pub fn start_reauth(&self, user_id: i64, keys: &[Passkey]) -> Result<(String, Value), ApiError> {
+    pub fn start_reauth(
+        &self,
+        user_id: i64,
+        keys: &[Passkey],
+    ) -> Result<(String, Value), ApiError> {
         if keys.is_empty() {
             return Err(codes::NO_PASSKEYS.into());
         }
-        let (options, state) = self.webauthn()?.start_passkey_authentication(keys).map_err(failed)?;
-        Ok((self.keep(State::Reauth(user_id, state)), public_key(options)?))
+        let (options, state) = self
+            .webauthn()?
+            .start_passkey_authentication(keys)
+            .map_err(failed)?;
+        Ok((
+            self.keep(State::Reauth(user_id, state)),
+            public_key(options)?,
+        ))
     }
 
-    pub fn finish_reauth(&self, user_id: i64, id: &str, c: &PublicKeyCredential) -> Result<AuthenticationResult, ApiError> {
+    pub fn finish_reauth(
+        &self,
+        user_id: i64,
+        id: &str,
+        c: &PublicKeyCredential,
+    ) -> Result<AuthenticationResult, ApiError> {
         match self.take(id)? {
-            State::Reauth(u, state) if u == user_id => {
-                self.webauthn()?.finish_passkey_authentication(c, &state).map_err(failed)
-            }
+            State::Reauth(u, state) if u == user_id => self
+                .webauthn()?
+                .finish_passkey_authentication(c, &state)
+                .map_err(failed),
             _ => Err(expired()),
         }
     }
 
     pub fn start_sign_in(&self) -> Result<(String, Value), ApiError> {
-        let (options, state) = self.webauthn()?.start_discoverable_authentication().map_err(failed)?;
+        let (options, state) = self
+            .webauthn()?
+            .start_discoverable_authentication()
+            .map_err(failed)?;
         Ok((self.keep(State::SignIn(state)), public_key(options)?))
     }
 
     /// The user handle and credential id a response claims.
     pub fn identify(&self, c: &PublicKeyCredential) -> Result<([u8; 16], Vec<u8>), ApiError> {
-        let (user, cred) = self.webauthn()?.identify_discoverable_authentication(c).map_err(failed)?;
+        let (user, cred) = self
+            .webauthn()?
+            .identify_discoverable_authentication(c)
+            .map_err(failed)?;
         Ok((user.into_bytes(), cred.to_vec()))
     }
 
@@ -148,7 +191,9 @@ impl Passkeys {
         c: &PublicKeyCredential,
         key: &Passkey,
     ) -> Result<AuthenticationResult, ApiError> {
-        self.webauthn()?.finish_discoverable_authentication_v2(c, state, key).map_err(failed)
+        self.webauthn()?
+            .finish_discoverable_authentication_v2(c, state, key)
+            .map_err(failed)
     }
 }
 

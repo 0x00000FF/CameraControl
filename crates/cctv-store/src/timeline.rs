@@ -1,5 +1,7 @@
 use crate::{
-    Error, Result, Store, files::DataDir, ms,
+    Error, Result, Store,
+    files::DataDir,
+    ms,
     passages::{parse_direction, push_who},
 };
 use anyhow::{Context, Result as AnyResult};
@@ -186,12 +188,21 @@ impl Store {
         push_who(&mut q, person_ids, label_ids);
         q.push(" ORDER BY p.started_at, p.id");
         let passages = async { q.build_query_as::<RawPassage>().fetch_all(db).await };
-        let (offline, recordings, motion, passages) = tokio::try_join!(offline, recordings, motion, passages)?;
+        let (offline, recordings, motion, passages) =
+            tokio::try_join!(offline, recordings, motion, passages)?;
         Ok(Timeline {
             offline: condense(join(offline, Duration::zero())),
             recordings: condense(recordings)
                 .into_iter()
-                .map(|r| (r.id, Span { started_at: r.started_at, ended_at: r.ended_at }))
+                .map(|r| {
+                    (
+                        r.id,
+                        Span {
+                            started_at: r.started_at,
+                            ended_at: r.ended_at,
+                        },
+                    )
+                })
                 .collect(),
             motion: condense(motion),
             passages: passages
@@ -248,7 +259,9 @@ impl Store {
     /// Notes that the server is alive and returns the previous note.
     pub async fn heartbeat(&self, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>> {
         let mut tx = self.db()?.begin().await?;
-        let last = sqlx::query_scalar("SELECT at FROM heartbeat FOR UPDATE").fetch_optional(&mut *tx).await?;
+        let last = sqlx::query_scalar("SELECT at FROM heartbeat FOR UPDATE")
+            .fetch_optional(&mut *tx)
+            .await?;
         query("INSERT INTO heartbeat(at) VALUES ($1) ON CONFLICT (one) DO UPDATE SET at = excluded.at")
             .bind(ms(now))
             .execute(&mut *tx)
@@ -262,7 +275,11 @@ impl Store {
         let l = self.active().await?;
         self.blocking(move |_| {
             // They are many and replaceable: not worth a flush each.
-            l.dir.write(&format!("{}/{}.jpg", hour_dir(at), at.timestamp_millis()), &jpeg, false)
+            l.dir.write(
+                &format!("{}/{}.jpg", hour_dir(at), at.timestamp_millis()),
+                &jpeg,
+                false,
+            )
         })
         .await
     }
@@ -274,9 +291,14 @@ impl Store {
             let mut dirs = vec![hour_dir(t - within), hour_dir(t + within)];
             dirs.dedup();
             let mut best: Option<(i64, &DataDir, String)> = None;
-            for (l, d) in locations.iter().flat_map(|l| dirs.iter().map(move |d| (l, d))) {
+            for (l, d) in locations
+                .iter()
+                .flat_map(|l| dirs.iter().map(move |d| (l, d)))
+            {
                 for rel in l.dir.walk(d)? {
-                    let Some(at) = preview_time(&rel) else { continue };
+                    let Some(at) = preview_time(&rel) else {
+                        continue;
+                    };
                     let off = (at - t.timestamp_millis()).abs();
                     if off <= within.num_milliseconds() && best.as_ref().is_none_or(|b| off < b.0) {
                         best = Some((off, &l.dir, rel));
@@ -304,7 +326,11 @@ pub(crate) fn preview_hours(dir: &DataDir) -> AnyResult<Vec<(DateTime<Utc>, Stri
         .leaf_dirs(DIR)?
         .into_iter()
         .filter_map(|rel| {
-            let t = chrono::NaiveDateTime::parse_from_str(&format!("{rel}:00:00"), "previews/%Y/%m/%d/%H:%M:%S").ok()?;
+            let t = chrono::NaiveDateTime::parse_from_str(
+                &format!("{rel}:00:00"),
+                "previews/%Y/%m/%d/%H:%M:%S",
+            )
+            .ok()?;
             Some((t.and_utc(), rel))
         })
         .collect();
@@ -316,7 +342,9 @@ pub(crate) fn preview_hours(dir: &DataDir) -> AnyResult<Vec<(DateTime<Utc>, Stri
 pub(crate) fn delete_hour(dir: &DataDir, rel: &str) -> AnyResult<u64> {
     let mut freed = 0;
     for f in dir.walk(rel)? {
-        freed += std::fs::metadata(dir.resolve(&f)?).map(|m| m.len()).unwrap_or(0);
+        freed += std::fs::metadata(dir.resolve(&f)?)
+            .map(|m| m.len())
+            .unwrap_or(0);
         dir.delete(&f)?;
     }
     dir.prune_parents(&format!("{rel}/x"));
@@ -324,7 +352,8 @@ pub(crate) fn delete_hour(dir: &DataDir, rel: &str) -> AnyResult<u64> {
 }
 
 pub(crate) fn hour_floor(t: DateTime<Utc>) -> AnyResult<DateTime<Utc>> {
-    t.duration_trunc(Duration::hours(1)).context("time out of range")
+    t.duration_trunc(Duration::hours(1))
+        .context("time out of range")
 }
 
 #[cfg(test)]
@@ -333,7 +362,10 @@ mod tests {
 
     fn span(start: i64, end: i64) -> Span {
         let t = |s| DateTime::from_timestamp(s, 0).unwrap();
-        Span { started_at: t(start), ended_at: t(end) }
+        Span {
+            started_at: t(start),
+            ended_at: t(end),
+        }
     }
 
     #[test]
@@ -345,8 +377,14 @@ mod tests {
     #[test]
     fn continuous_footage_becomes_one_span_and_real_gaps_stay() {
         // 31 days of minutes with one minute missing.
-        let v: Vec<_> = (0..44_640).filter(|i| *i != 20_000).map(|i| span(i * 60, i * 60 + 60)).collect();
-        assert_eq!(condense(v), [span(0, 1_200_000), span(1_200_060, 44_640 * 60)]);
+        let v: Vec<_> = (0..44_640)
+            .filter(|i| *i != 20_000)
+            .map(|i| span(i * 60, i * 60 + 60))
+            .collect();
+        assert_eq!(
+            condense(v),
+            [span(0, 1_200_000), span(1_200_060, 44_640 * 60)]
+        );
     }
 
     #[test]
@@ -361,6 +399,9 @@ mod tests {
             .collect();
         let c = condense(v);
         assert_eq!(c.len(), 1000);
-        assert!(c.windows(2).all(|w| (w[1].started_at - w[0].ended_at).num_seconds() > 4000));
+        assert!(
+            c.windows(2)
+                .all(|w| (w[1].started_at - w[0].ended_at).num_seconds() > 4000)
+        );
     }
 }

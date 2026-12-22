@@ -16,7 +16,11 @@ fn find<'a>(mut b: &'a [u8], path: &[&[u8; 4]]) -> Option<&'a [u8]> {
                 _ => 0,
             };
             let inner = b[8..len].get(skip..)?;
-            return if rest.is_empty() { Some(inner) } else { find(inner, rest) };
+            return if rest.is_empty() {
+                Some(inner)
+            } else {
+                find(inner, rest)
+            };
         }
         b = &b[len..];
     }
@@ -24,11 +28,20 @@ fn find<'a>(mut b: &'a [u8], path: &[&[u8; 4]]) -> Option<&'a [u8]> {
 }
 
 pub fn codec_string(init: &[u8]) -> Option<String> {
-    let entries = find(init, &[b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stsd"])?;
+    let entries = find(
+        init,
+        &[b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stsd"],
+    )?;
     for tag in [b"avc1", b"avc3"] {
         if let Some(c) = find(entries, &[tag, b"avcC"]) {
             let c = c.get(1..4)?;
-            return Some(format!("{}.{:02x}{:02x}{:02x}", std::str::from_utf8(tag).ok()?, c[0], c[1], c[2]));
+            return Some(format!(
+                "{}.{:02x}{:02x}{:02x}",
+                std::str::from_utf8(tag).ok()?,
+                c[0],
+                c[1],
+                c[2]
+            ));
         }
     }
     for tag in [b"hvc1", b"hev1"] {
@@ -37,10 +50,20 @@ pub fn codec_string(init: &[u8]) -> Option<String> {
             let space = ["", "A", "B", "C"][(c[1] >> 6) as usize];
             let tier = if c[1] & 0x20 != 0 { 'H' } else { 'L' };
             let compatible = u32::from_be_bytes(c[2..6].try_into().ok()?).reverse_bits();
-            let mut s = format!("{}.{space}{}.{compatible:X}.{tier}{}", std::str::from_utf8(tag).ok()?, c[1] & 31, c[12]);
+            let mut s = format!(
+                "{}.{space}{}.{compatible:X}.{tier}{}",
+                std::str::from_utf8(tag).ok()?,
+                c[1] & 31,
+                c[12]
+            );
             let constraints = &c[6..12];
-            let used = constraints.iter().rposition(|b| *b != 0).map_or(0, |i| i + 1);
-            constraints[..used].iter().for_each(|b| s += &format!(".{b:X}"));
+            let used = constraints
+                .iter()
+                .rposition(|b| *b != 0)
+                .map_or(0, |i| i + 1);
+            constraints[..used]
+                .iter()
+                .for_each(|b| s += &format!(".{b:X}"));
             return Some(s);
         }
     }
@@ -51,7 +74,11 @@ pub fn codec_string(init: &[u8]) -> Option<String> {
         (true, false) => 10,
         (true, true) => 12,
     };
-    Some(format!("av01.{}.{:02}{tier}.{depth:02}", c[1] >> 5, c[1] & 31))
+    Some(format!(
+        "av01.{}.{:02}{tier}.{depth:02}",
+        c[1] >> 5,
+        c[1] & 31
+    ))
 }
 
 #[cfg(test)]
@@ -72,10 +99,19 @@ mod tests {
 
     #[test]
     fn known_strings() {
-        assert_eq!(codec_string(&init(b"avc1", b"avcC", &[1, 0x64, 0, 0x28, 0xff])).unwrap(), "avc1.640028");
+        assert_eq!(
+            codec_string(&init(b"avc1", b"avcC", &[1, 0x64, 0, 0x28, 0xff])).unwrap(),
+            "avc1.640028"
+        );
         let h = [1, 1, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 120];
-        assert_eq!(codec_string(&init(b"hvc1", b"hvcC", &h)).unwrap(), "hvc1.1.6.L120.90");
-        assert_eq!(codec_string(&init(b"av01", b"av1C", &[0x81, 0x08, 0x0c, 0])).unwrap(), "av01.0.08M.08");
+        assert_eq!(
+            codec_string(&init(b"hvc1", b"hvcC", &h)).unwrap(),
+            "hvc1.1.6.L120.90"
+        );
+        assert_eq!(
+            codec_string(&init(b"av01", b"av1C", &[0x81, 0x08, 0x0c, 0])).unwrap(),
+            "av01.0.08M.08"
+        );
         let whole = init(b"avc1", b"avcC", &[1, 0x64, 0, 0x28]);
         for n in 0..whole.len() {
             assert_eq!(codec_string(&whole[..n]), None);

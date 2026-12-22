@@ -1,5 +1,10 @@
 use super::view;
-use crate::{App, auth::User, error::ApiResult, util::{Params, rfc3339, tidy}};
+use crate::{
+    App,
+    auth::User,
+    error::ApiResult,
+    util::{Params, rfc3339, tidy},
+};
 use axum::{Json, extract::State};
 use cctv_core::config::RecordingMode;
 use cctv_store::{RecordingStats, Space, Today};
@@ -32,14 +37,19 @@ pub struct Cache(Mutex<Slow>);
 pub fn midnight(now: DateTime<Utc>, tz: Tz) -> DateTime<Utc> {
     let day = now.with_timezone(&tz).date_naive();
     (0..24)
-        .find_map(|h| tz.from_local_datetime(&day.and_time(NaiveTime::from_hms_opt(h, 0, 0)?)).earliest())
+        .find_map(|h| {
+            tz.from_local_datetime(&day.and_time(NaiveTime::from_hms_opt(h, 0, 0)?))
+                .earliest()
+        })
         .map_or(now, |t| t.to_utc())
 }
 
 async fn slow(app: &App) -> Slow {
     let get = || app.status.0.lock().unwrap_or_else(|e| e.into_inner());
     let mut s = get().clone();
-    if s.at.is_some_and(|t| t.elapsed() < Duration::from_millis(1500)) {
+    if s.at
+        .is_some_and(|t| t.elapsed() < Duration::from_millis(1500))
+    {
         return s;
     }
     let since = midnight(Utc::now(), app.timezone());
@@ -54,7 +64,9 @@ async fn slow(app: &App) -> Slow {
             st.recording_rate(Utc::now())
         )
     };
-    if let Ok((space, recordings, today, open, hold, rate)) = tokio::time::timeout(Duration::from_secs(3), all).await {
+    if let Ok((space, recordings, today, open, hold, rate)) =
+        tokio::time::timeout(Duration::from_secs(3), all).await
+    {
         s.space = space.ok();
         s.paused = hold.map_or(s.paused, |h| h.is_some());
         s.rate = rate.unwrap_or(s.rate);
@@ -68,7 +80,12 @@ async fn slow(app: &App) -> Slow {
 }
 
 /// When the disk will be full. Never while old footage makes room for new.
-fn stops_at(now: DateTime<Utc>, slow: &Slow, mode: RecordingMode, bitrate_kbps: u32) -> Option<DateTime<Utc>> {
+fn stops_at(
+    now: DateTime<Utc>,
+    slow: &Slow,
+    mode: RecordingMode,
+    bitrate_kbps: u32,
+) -> Option<DateTime<Utc>> {
     let s = slow.space.filter(|_| slow.paused)?;
     // Without a past, continuous recording can be told from its settings.
     let configured = (mode == RecordingMode::Continuous).then(|| f64::from(bitrate_kbps) * 125.0);
@@ -174,7 +191,9 @@ pub async fn audit(State(app): State<App>, _: User, q: Params) -> ApiResult<Json
     let more = rows.len() as i64 > limit;
     rows.truncate(limit as usize);
     let next = rows.last().filter(|_| more).map(|r| r.id.to_string());
-    Ok(Json(json!({"items": rows.iter().map(view::audit).collect::<Vec<_>>(), "next_cursor": next})))
+    Ok(Json(
+        json!({"items": rows.iter().map(view::audit).collect::<Vec<_>>(), "next_cursor": next}),
+    ))
 }
 
 #[cfg(test)]
@@ -184,8 +203,19 @@ mod tests {
     #[test]
     fn end_of_recording() {
         let now: DateTime<Utc> = "2026-12-22T00:00:00Z".parse().unwrap();
-        let space = Space { total: 9_000_000, free: 1_500_000, cleanup_below: 2_000_000, stop_below: 500_000, resume_at: 1_000_000 };
-        let mut s = Slow { space: Some(space), paused: true, rate: Some(1000.0), ..Default::default() };
+        let space = Space {
+            total: 9_000_000,
+            free: 1_500_000,
+            cleanup_below: 2_000_000,
+            stop_below: 500_000,
+            resume_at: 1_000_000,
+        };
+        let mut s = Slow {
+            space: Some(space),
+            paused: true,
+            rate: Some(1000.0),
+            ..Default::default()
+        };
         let at = |s: &Slow, m| stops_at(now, s, m, 8).map(|t| (t - now).num_seconds());
         use RecordingMode::{Continuous, Motion};
         assert_eq!(at(&s, Motion), Some(1000));
@@ -201,8 +231,14 @@ mod tests {
     #[test]
     fn midnights() {
         let at = |s: &str, tz| midnight(s.parse().unwrap(), tz).to_rfc3339();
-        assert_eq!(at("2026-12-22T16:00:00Z", chrono_tz::Asia::Seoul), "2026-12-22T15:00:00+00:00");
+        assert_eq!(
+            at("2026-12-22T16:00:00Z", chrono_tz::Asia::Seoul),
+            "2026-12-22T15:00:00+00:00"
+        );
         // Clocks went from 00:00 to 01:00 that day.
-        assert_eq!(at("2018-11-04T12:00:00Z", chrono_tz::America::Sao_Paulo), "2018-11-04T03:00:00+00:00");
+        assert_eq!(
+            at("2018-11-04T12:00:00Z", chrono_tz::America::Sao_Paulo),
+            "2018-11-04T03:00:00+00:00"
+        );
     }
 }

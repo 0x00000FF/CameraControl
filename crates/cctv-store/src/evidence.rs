@@ -69,7 +69,8 @@ impl TryFrom<RawEvidence> for Evidence {
 }
 
 fn digest(v: Vec<u8>) -> Result<Sha256> {
-    v.try_into().map_err(|_| Error::Internal(anyhow::anyhow!("damaged digest")))
+    v.try_into()
+        .map_err(|_| Error::Internal(anyhow::anyhow!("damaged digest")))
 }
 
 const EVIDENCE: &str = "SELECT e.id, r.id AS recording_id, e.started_at, e.ended_at, e.bytes, e.had_motion, e.sha256, e.state
@@ -160,7 +161,11 @@ pub struct IntegrityCheck {
 }
 
 fn enabled(s: &Settings) -> Vec<&TimestampService> {
-    s.timestamping.services.iter().filter(|x| s.timestamping.enabled && x.enabled).collect()
+    s.timestamping
+        .services
+        .iter()
+        .filter(|x| s.timestamping.enabled && x.enabled)
+        .collect()
 }
 
 /// Takes new settings into account: requests to services no longer wanted
@@ -174,7 +179,10 @@ pub(crate) async fn apply_settings(c: &mut PgConnection, s: &Settings) -> Result
     .await?;
     let wanted = enabled(s);
     let ids: Vec<&str> = wanted.iter().map(|x| x.id.as_str()).collect();
-    query("DELETE FROM stamps WHERE proof IS NULL AND service_id <> ALL($1)").bind(ids).execute(&mut *c).await?;
+    query("DELETE FROM stamps WHERE proof IS NULL AND service_id <> ALL($1)")
+        .bind(ids)
+        .execute(&mut *c)
+        .await?;
     for x in wanted {
         query("UPDATE stamps SET service = $2 WHERE proof IS NULL AND service_id = $1 AND service <> $2")
             .bind(&x.id)
@@ -225,7 +233,11 @@ impl Store {
         let mut out = vec![];
         for (recording_id, location, path, again) in rows {
             if let Some(l) = present.iter().find(|l| l.id == location) {
-                out.push(ToHash { recording_id, file: l.dir.root().join(path), again });
+                out.push(ToHash {
+                    recording_id,
+                    file: l.dir.root().join(path),
+                    again,
+                });
             }
         }
         Ok(out)
@@ -236,7 +248,10 @@ impl Store {
     pub async fn put_digest(&self, recording_id: i64, sha256: &Sha256) -> Result<Hashed> {
         let mut tx = self.db()?.begin().await?;
         // Holds off retention, so that a digest is never without origin.
-        query("SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE").bind(recording_id).fetch_one(&mut *tx).await?;
+        query("SELECT 1 FROM recordings WHERE id = $1 FOR UPDATE")
+            .bind(recording_id)
+            .fetch_one(&mut *tx)
+            .await?;
         let new: Option<(i64, DateTime<Utc>)> = query_as(
             "INSERT INTO evidence(location_id, path, sha256, started_at, ended_at, bytes, had_motion, state, checked_at)
              SELECT location_id, path, $2, started_at, ended_at, bytes, had_motion, 'ok', now() FROM recordings WHERE id = $1
@@ -249,7 +264,9 @@ impl Store {
         let result = match new {
             Some((id, ended)) => {
                 let s: Option<(Json<Settings>, Option<DateTime<Utc>>)> =
-                    query_as("SELECT value, stamping_since FROM settings").fetch_optional(&mut *tx).await?;
+                    query_as("SELECT value, stamping_since FROM settings")
+                        .fetch_optional(&mut *tx)
+                        .await?;
                 if let Some((s, Some(since))) = s
                     && ended >= since
                 {
@@ -268,7 +285,11 @@ impl Store {
                 .fetch_one(&mut *tx)
                 .await?;
                 let known = digest(known)?;
-                if known == *sha256 { Hashed::Same } else { Hashed::Mismatch(known) }
+                if known == *sha256 {
+                    Hashed::Same
+                } else {
+                    Hashed::Mismatch(known)
+                }
             }
         };
         tx.commit().await?;
@@ -276,19 +297,21 @@ impl Store {
     }
 
     pub async fn evidence(&self, recording_id: i64) -> Result<Option<Evidence>> {
-        let row: Option<RawEvidence> = query_as(sqlx::AssertSqlSafe(format!("{EVIDENCE} WHERE r.id = $1")))
-            .bind(recording_id)
-            .fetch_optional(self.db()?)
-            .await?;
+        let row: Option<RawEvidence> =
+            query_as(sqlx::AssertSqlSafe(format!("{EVIDENCE} WHERE r.id = $1")))
+                .bind(recording_id)
+                .fetch_optional(self.db()?)
+                .await?;
         row.map(TryInto::try_into).transpose()
     }
 
     pub async fn find_digest(&self, sha256: &Sha256) -> Result<Evidence> {
-        let row: RawEvidence =
-            query_as(sqlx::AssertSqlSafe(format!("{EVIDENCE} WHERE e.sha256 = $1 ORDER BY e.id LIMIT 1")))
-                .bind(&sha256[..])
-                .fetch_one(self.db()?)
-                .await?;
+        let row: RawEvidence = query_as(sqlx::AssertSqlSafe(format!(
+            "{EVIDENCE} WHERE e.sha256 = $1 ORDER BY e.id LIMIT 1"
+        )))
+        .bind(&sha256[..])
+        .fetch_one(self.db()?)
+        .await?;
         row.try_into()
     }
 
@@ -306,7 +329,10 @@ impl Store {
 
     /// Queues again all enabled services that have not delivered a proof.
     pub async fn restamp(&self, recording_id: i64) -> Result<u64> {
-        let e = self.evidence(recording_id).await?.ok_or(Error::Conflict("not_hashed_yet"))?;
+        let e = self
+            .evidence(recording_id)
+            .await?
+            .ok_or(Error::Conflict("not_hashed_yet"))?;
         let (s, _) = self.settings().await?;
         if enabled(&s).is_empty() {
             return Err(Error::Conflict("timestamping_off"));
@@ -328,13 +354,30 @@ impl Store {
         .bind(not)
         .fetch_optional(self.db()?)
         .await?;
-        let Some((id, sha256, tries, queued_at, service)) = row else { return Ok(None) };
-        let stamp = self.stamps(&[id]).await?.into_iter().find(|s| s.service.id == service).ok_or(Error::NotFound)?;
-        Ok(Some(StampJob { stamp, sha256: digest(sha256)?, tries, queued_at }))
+        let Some((id, sha256, tries, queued_at, service)) = row else {
+            return Ok(None);
+        };
+        let stamp = self
+            .stamps(&[id])
+            .await?
+            .into_iter()
+            .find(|s| s.service.id == service)
+            .ok_or(Error::NotFound)?;
+        Ok(Some(StampJob {
+            stamp,
+            sha256: digest(sha256)?,
+            tries,
+            queued_at,
+        }))
     }
 
     /// Stores the outcome of a request. `next_at` is when to ask again.
-    pub async fn save_stamp(&self, s: &Stamp, tries: i32, next_at: Option<DateTime<Utc>>) -> Result<()> {
+    pub async fn save_stamp(
+        &self,
+        s: &Stamp,
+        tries: i32,
+        next_at: Option<DateTime<Utc>>,
+    ) -> Result<()> {
         // Never replaces a proof by none.
         query(
             "UPDATE stamps SET status = $3, proof = coalesce($4, proof), attested_at = $5, bitcoin_block = $6, error = $7,

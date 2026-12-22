@@ -46,28 +46,45 @@ pub(crate) fn hold_value(reason: HoldReason) -> String {
 }
 
 async fn read(c: &mut PgConnection) -> Result<Option<Hold>> {
-    let v: Option<Vec<u8>> =
-        query_scalar("SELECT value FROM meta WHERE key = 'retention_hold'").fetch_optional(c).await?;
+    let v: Option<Vec<u8>> = query_scalar("SELECT value FROM meta WHERE key = 'retention_hold'")
+        .fetch_optional(c)
+        .await?;
     Ok(v.map(|v| {
         // Whatever it says, it is a hold.
         let v: Value = serde_json::from_slice(&v).unwrap_or_default();
         Hold {
-            reason: if v["reason"] == "manual" { HoldReason::Manual } else { HoldReason::Reinstalled },
-            since: v["since"].as_str().and_then(|s| s.parse().ok()).unwrap_or(DateTime::UNIX_EPOCH),
+            reason: if v["reason"] == "manual" {
+                HoldReason::Manual
+            } else {
+                HoldReason::Reinstalled
+            },
+            since: v["since"]
+                .as_str()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(DateTime::UNIX_EPOCH),
         }
     }))
 }
 
 /// Whether this transaction may delete. If so, no pause begins before it ends.
 pub(crate) async fn may_delete(c: &mut PgConnection) -> Result<bool> {
-    query("SELECT pg_advisory_xact_lock_shared($1)").bind(LOCK).execute(&mut *c).await?;
+    query("SELECT pg_advisory_xact_lock_shared($1)")
+        .bind(LOCK)
+        .execute(&mut *c)
+        .await?;
     Ok(read(c).await?.is_none())
 }
 
 /// A manual pause does not replace one after a reinstall.
 pub(crate) async fn set_hold(c: &mut PgConnection, reason: HoldReason) -> Result<()> {
-    query("SELECT pg_advisory_xact_lock($1)").bind(LOCK).execute(&mut *c).await?;
-    if read(&mut *c).await?.is_some_and(|h| h.reason == HoldReason::Reinstalled || h.reason == reason) {
+    query("SELECT pg_advisory_xact_lock($1)")
+        .bind(LOCK)
+        .execute(&mut *c)
+        .await?;
+    if read(&mut *c)
+        .await?
+        .is_some_and(|h| h.reason == HoldReason::Reinstalled || h.reason == reason)
+    {
         return Ok(());
     }
     query(
@@ -94,10 +111,17 @@ impl Store {
 
     pub async fn resume_retention(&self) -> Result<()> {
         let mut tx = self.db()?.begin().await?;
-        query("SELECT pg_advisory_xact_lock($1)").bind(LOCK).execute(&mut *tx).await?;
-        query("DELETE FROM meta WHERE key = 'retention_hold'").execute(&mut *tx).await?;
+        query("SELECT pg_advisory_xact_lock($1)")
+            .bind(LOCK)
+            .execute(&mut *tx)
+            .await?;
+        query("DELETE FROM meta WHERE key = 'retention_hold'")
+            .execute(&mut *tx)
+            .await?;
         // Set aside by `adopt`.
-        query("UPDATE trash SET not_before = now() WHERE not_before = 'infinity'").execute(&mut *tx).await?;
+        query("UPDATE trash SET not_before = now() WHERE not_before = 'infinity'")
+            .execute(&mut *tx)
+            .await?;
         Ok(tx.commit().await?)
     }
 
@@ -110,8 +134,13 @@ impl Store {
         };
         let cutoff = now - retention.max(Duration::zero());
         let (location, need) = match (self.active().await, self.disk().await) {
-            (Ok(l), Ok(d)) => (l.id, crate::retention::wanted_free(min_free, d.total).saturating_sub(d.free)),
-            (Err(Error::StorageUnavailable(_)), _) | (_, Err(Error::StorageUnavailable(_))) => (0, 0),
+            (Ok(l), Ok(d)) => (
+                l.id,
+                crate::retention::wanted_free(min_free, d.total).saturating_sub(d.free),
+            ),
+            (Err(Error::StorageUnavailable(_)), _) | (_, Err(Error::StorageUnavailable(_))) => {
+                (0, 0)
+            }
             (Err(e), _) | (_, Err(e)) => return Err(e),
         };
         Ok(query_as(

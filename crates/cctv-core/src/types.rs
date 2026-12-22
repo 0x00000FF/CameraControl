@@ -11,7 +11,12 @@ pub type Embedding = [f32; EMBEDDING_DIM];
 
 /// Rectangle in 0..1 frame coordinates.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct NormRect { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+pub struct NormRect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
 
 /// Decoded NV12 frame, timestamp already burned in. Tightly packed:
 /// `width*height` luma bytes, then `width*height/2` interleaved CbCr.
@@ -34,7 +39,10 @@ pub struct MotionState {
 
 /// One fMP4 fragment (moof+mdat). `keyframe` marks a safe join point.
 #[derive(Clone)]
-pub struct LiveChunk { pub keyframe: bool, pub data: Bytes }
+pub struct LiveChunk {
+    pub keyframe: bool,
+    pub data: Bytes,
+}
 
 /// Live fMP4. A viewer sends `init`, then chunks starting at a keyframe.
 /// `init` is None until the encoder is up and changes if it restarts;
@@ -85,7 +93,11 @@ pub struct TrackUpdate {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Direction { In, Out, Unknown }
+pub enum Direction {
+    In,
+    Out,
+    Unknown,
+}
 
 /// One person passing, emitted once when the track ends.
 pub struct Passage {
@@ -108,10 +120,16 @@ pub struct FaceSample {
     pub crop_jpeg: Vec<u8>,
 }
 
-pub enum VisionEvent { Tracks(TrackUpdate), Passage(Box<Passage>) }
+pub enum VisionEvent {
+    Tracks(TrackUpdate),
+    Passage(Box<Passage>),
+}
 
 #[derive(Clone)]
-pub struct GalleryEntry { pub person_id: i64, pub embedding: Embedding }
+pub struct GalleryEntry {
+    pub person_id: i64,
+    pub embedding: Embedding,
+}
 
 /// Known and temporary people. Store replaces the whole vector on change;
 /// vision reads it lock-free for every match.

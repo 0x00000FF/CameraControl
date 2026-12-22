@@ -51,7 +51,11 @@ impl DataDir {
             }
         }
         let real = abs.canonicalize()?;
-        ensure!(real.starts_with(&self.root), "{} leads outside the storage directory", abs.display());
+        ensure!(
+            real.starts_with(&self.root),
+            "{} leads outside the storage directory",
+            abs.display()
+        );
         Ok(())
     }
 
@@ -61,7 +65,10 @@ impl DataDir {
         ensure!(is_plain(p), "invalid relative path");
         let abs = self.root.join(p);
         let parent = abs.parent().context("no parent")?.canonicalize()?;
-        ensure!(parent.starts_with(&self.root), "path leads outside the storage directory");
+        ensure!(
+            parent.starts_with(&self.root),
+            "path leads outside the storage directory"
+        );
         Ok(parent.join(abs.file_name().context("no file name")?))
     }
 
@@ -69,7 +76,9 @@ impl DataDir {
     pub fn relative(&self, abs: &Path) -> Result<String> {
         let parent = abs.parent().context("no parent")?.canonicalize()?;
         let full = parent.join(abs.file_name().context("no file name")?);
-        let rel = full.strip_prefix(&self.root).context("file is outside the storage directory")?;
+        let rel = full
+            .strip_prefix(&self.root)
+            .context("file is outside the storage directory")?;
         ensure!(is_plain(rel), "invalid path");
         Ok(rel.to_str().context("path is not UTF-8")?.to_owned())
     }
@@ -82,7 +91,12 @@ impl DataDir {
         let dir_abs = abs.parent().context("no parent")?;
         let tmp = dir_abs.join(format!(".tmp-{name}"));
         let written = (|| -> std::io::Result<()> {
-            let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+            let mut f = fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&tmp)?;
             f.write_all(data)?;
             if sync {
                 f.sync_all()?;
@@ -147,7 +161,11 @@ impl DataDir {
                 if t.is_dir() {
                     stack.push(e.path());
                 } else if t.is_file()
-                    && let Some(r) = e.path().strip_prefix(&self.root).ok().and_then(Path::to_str)
+                    && let Some(r) = e
+                        .path()
+                        .strip_prefix(&self.root)
+                        .ok()
+                        .and_then(Path::to_str)
                 {
                     out.push(r.to_owned());
                 }
@@ -178,12 +196,16 @@ impl DataDir {
 
     pub fn disk(&self) -> Result<Disk> {
         let s = rustix::fs::statvfs(&self.root).context("reading free disk space")?;
-        Ok(Disk { total: s.f_blocks * s.f_frsize, free: s.f_bavail * s.f_frsize })
+        Ok(Disk {
+            total: s.f_blocks * s.f_frsize,
+            free: s.f_bavail * s.f_frsize,
+        })
     }
 }
 
 pub(crate) fn is_not_found(e: &anyhow::Error) -> bool {
-    e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    e.downcast_ref::<std::io::Error>()
+        .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -207,7 +229,13 @@ mod tests {
         fs::write(outside.join("x.jpg"), b"x").unwrap();
         std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
         let d = DataDir::new(root.canonicalize().unwrap());
-        for bad in ["../outside/x.jpg", "/etc/passwd", "link/x.jpg", "", "a/../../outside/x.jpg"] {
+        for bad in [
+            "../outside/x.jpg",
+            "/etc/passwd",
+            "link/x.jpg",
+            "",
+            "a/../../outside/x.jpg",
+        ] {
             assert!(d.delete(bad).is_err(), "{bad}");
         }
         assert!(d.ensure_dir("link").is_err());

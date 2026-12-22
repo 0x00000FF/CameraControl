@@ -1,6 +1,10 @@
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, net::SocketAddr, path::{Path, PathBuf}};
+use std::{
+    collections::BTreeMap,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+};
 
 use crate::types::NormRect;
 
@@ -43,13 +47,23 @@ pub struct Storage {
     #[serde(default = "d_unknown_ttl")]
     pub unknown_face_ttl_hours: u32,
 }
-fn d_retention() -> u32 { 30 }
-fn d_min_free() -> u64 { 50 }
-fn d_unknown_ttl() -> u32 { 24 }
+fn d_retention() -> u32 {
+    30
+}
+fn d_min_free() -> u64 {
+    50
+}
+fn d_unknown_ttl() -> u32 {
+    24
+}
 
 impl Storage {
-    pub fn recordings_dir(&self) -> PathBuf { self.data_dir.join("recordings") }
-    pub fn snapshots_dir(&self) -> PathBuf { self.data_dir.join("snapshots") }
+    pub fn recordings_dir(&self) -> PathBuf {
+        self.data_dir.join("recordings")
+    }
+    pub fn snapshots_dir(&self) -> PathBuf {
+        self.data_dir.join("snapshots")
+    }
 }
 
 /// No Debug: the URL may hold a password.
@@ -61,7 +75,9 @@ pub struct Database {
     pub url: String,
 }
 impl std::fmt::Debug for Database {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Database { url: <redacted> }") }
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Database { url: <redacted> }")
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -117,11 +133,21 @@ pub struct Camera {
     #[serde(default)]
     pub controls: BTreeMap<String, i64>,
 }
-fn d_cam_name() -> String { "CAM-01".into() }
-fn d_width() -> u32 { 1920 }
-fn d_height() -> u32 { 1080 }
-fn d_fps() -> u32 { 30 }
-fn d_tz() -> chrono_tz::Tz { system_timezone() }
+fn d_cam_name() -> String {
+    "CAM-01".into()
+}
+fn d_width() -> u32 {
+    1920
+}
+fn d_height() -> u32 {
+    1080
+}
+fn d_fps() -> u32 {
+    30
+}
+fn d_tz() -> chrono_tz::Tz {
+    system_timezone()
+}
 
 /// The host's zone: `TZ`, then /etc/localtime, then /etc/timezone, else UTC.
 pub fn system_timezone() -> chrono_tz::Tz {
@@ -150,7 +176,11 @@ pub enum EncoderKind {
 /// Container is always MP4, which browsers can play and seek.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum VideoCodec { H264, Hevc, Av1 }
+pub enum VideoCodec {
+    H264,
+    Hevc,
+    Av1,
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -196,7 +226,11 @@ pub struct Recording {
 }
 impl Default for Recording {
     fn default() -> Self {
-        Self { mode: RecordingMode::Motion, pre_roll_seconds: 5, post_roll_seconds: 10 }
+        Self {
+            mode: RecordingMode::Motion,
+            pre_roll_seconds: 5,
+            post_roll_seconds: 10,
+        }
     }
 }
 
@@ -208,7 +242,12 @@ pub struct Motion {
     pub hold_ms: u64,
 }
 impl Default for Motion {
-    fn default() -> Self { Self { threshold: 0.004, hold_ms: 3000 } }
+    fn default() -> Self {
+        Self {
+            threshold: 0.004,
+            hold_ms: 3000,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -226,22 +265,43 @@ pub struct Vision {
 }
 impl Default for Vision {
     fn default() -> Self {
-        Self { enabled: true, fps: 10, threads: 4, match_threshold: 0.40, min_face_px: 48, track_timeout_ms: 2000 }
+        Self {
+            enabled: true,
+            fps: 10,
+            threads: 4,
+            match_threshold: 0.40,
+            min_face_px: 48,
+            track_timeout_ms: 2000,
+        }
     }
 }
 
 impl Config {
     pub fn load(path: &Path) -> Result<Self> {
-        let s = std::fs::read_to_string(path).with_context(|| format!("reading config {}", path.display()))?;
+        let s = std::fs::read_to_string(path)
+            .with_context(|| format!("reading config {}", path.display()))?;
         // Drop the source text from errors: it could quote the database URL.
         let mut c: Config = toml::from_str(&s)
             .map_err(|e| anyhow::anyhow!("{}", e.message()))
             .with_context(|| format!("parsing config {}", path.display()))?;
-        if let Ok(url) = std::env::var("CCTV_DATABASE_URL") { c.database.url = url; }
+        if let Ok(url) = std::env::var("CCTV_DATABASE_URL") {
+            c.database.url = url;
+        }
         ensure!(!c.database.url.is_empty(), "database.url is required");
-        ensure!(c.storage.data_dir.is_absolute(), "storage.data_dir must be absolute");
-        ensure!(!c.storage.key_file.starts_with(&c.storage.data_dir), "storage.key_file must live outside storage.data_dir");
-        ensure!(c.camera.width.is_multiple_of(2) && c.camera.height.is_multiple_of(2) && c.camera.fps > 0, "invalid camera geometry");
+        ensure!(
+            c.storage.data_dir.is_absolute(),
+            "storage.data_dir must be absolute"
+        );
+        ensure!(
+            !c.storage.key_file.starts_with(&c.storage.data_dir),
+            "storage.key_file must live outside storage.data_dir"
+        );
+        ensure!(
+            c.camera.width.is_multiple_of(2)
+                && c.camera.height.is_multiple_of(2)
+                && c.camera.fps > 0,
+            "invalid camera geometry"
+        );
         Ok(c)
     }
 }
@@ -263,18 +323,26 @@ pub struct BootConfig {
     #[serde(default = "d_ffmpeg")]
     pub ffmpeg: PathBuf,
 }
-fn d_ffmpeg() -> PathBuf { "ffmpeg".into() }
+fn d_ffmpeg() -> PathBuf {
+    "ffmpeg".into()
+}
 
 impl BootConfig {
     pub fn load(path: &Path) -> Result<Self> {
-        let s = std::fs::read_to_string(path).with_context(|| format!("reading config {}", path.display()))?;
+        let s = std::fs::read_to_string(path)
+            .with_context(|| format!("reading config {}", path.display()))?;
         let mut c: BootConfig = toml::from_str(&s)
             .map_err(|e| anyhow::anyhow!("{}", e.message()))
             .with_context(|| format!("parsing config {}", path.display()))?;
-        if let Ok(url) = std::env::var("CCTV_DATABASE_URL") { c.database.url = url; }
+        if let Ok(url) = std::env::var("CCTV_DATABASE_URL") {
+            c.database.url = url;
+        }
         ensure!(!c.database.url.is_empty(), "database.url is required");
         ensure!(!c.storage_roots.is_empty(), "storage_roots is required");
-        ensure!(c.storage_roots.iter().all(|r| r.is_absolute()), "storage_roots must be absolute");
+        ensure!(
+            c.storage_roots.iter().all(|r| r.is_absolute()),
+            "storage_roots must be absolute"
+        );
         Ok(c)
     }
 }
@@ -319,7 +387,10 @@ pub struct TimestampService {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum TimestampKind { Rfc3161, OpenTimestamps }
+pub enum TimestampKind {
+    Rfc3161,
+    OpenTimestamps,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -447,8 +518,14 @@ mod tests {
         assert!(Config::assemble(&boot, &s).is_none());
         s.camera.device = Some("/dev/video0".into());
         s.storage.data_dir = Some("/srv/x".into());
-        assert_eq!(Config::assemble(&boot, &s).unwrap().camera.timezone, system_timezone());
+        assert_eq!(
+            Config::assemble(&boot, &s).unwrap().camera.timezone,
+            system_timezone()
+        );
         s.camera.timezone = Some(chrono_tz::Asia::Seoul);
-        assert_eq!(Config::assemble(&boot, &s).unwrap().camera.timezone, chrono_tz::Asia::Seoul);
+        assert_eq!(
+            Config::assemble(&boot, &s).unwrap().camera.timezone,
+            chrono_tz::Asia::Seoul
+        );
     }
 }

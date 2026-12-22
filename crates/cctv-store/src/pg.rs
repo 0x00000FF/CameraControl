@@ -3,7 +3,10 @@
 use anyhow::{Context, Result, anyhow, bail};
 use sqlx::{AssertSqlSafe, PgConnection, query_as, query_scalar};
 use std::{path::PathBuf, process::Stdio, sync::OnceLock};
-use tokio::{io::AsyncReadExt, process::{Child, Command}};
+use tokio::{
+    io::AsyncReadExt,
+    process::{Child, Command},
+};
 use url::Url;
 
 static DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
@@ -17,7 +20,9 @@ pub fn use_client_programs(dir: PathBuf) {
 /// libpq allows a user without a host, `postgresql://cctv@/cctv?host=...`;
 /// parsers of web addresses do not.
 pub(crate) fn readable(url: &str) -> String {
-    let user = url.split_once("://").and_then(|(_, r)| r.split(['/', '?']).next());
+    let user = url
+        .split_once("://")
+        .and_then(|(_, r)| r.split(['/', '?']).next());
     match user {
         Some(u) if u.ends_with('@') => url.replacen(u, &format!("{u}localhost"), 1),
         _ => url.to_owned(),
@@ -31,7 +36,10 @@ fn environment(url: &str) -> Result<Vec<(&'static str, String)>> {
     let u = Url::parse(&readable(url)).map_err(|_| bad())?;
     let text = |s: &str| {
         let pair = format!("x={}", s.replace('+', "%2B"));
-        url::form_urlencoded::parse(pair.as_bytes()).next().map(|p| p.1.into_owned()).unwrap_or_default()
+        url::form_urlencoded::parse(pair.as_bytes())
+            .next()
+            .map(|p| p.1.into_owned())
+            .unwrap_or_default()
     };
     let mut out = vec![];
     let mut set = |k, v: String| {
@@ -40,8 +48,16 @@ fn environment(url: &str) -> Result<Vec<(&'static str, String)>> {
             out.push((k, v));
         }
     };
-    set("PGHOST", text(u.host_str().unwrap_or_default()).trim_matches(['[', ']']).to_owned());
-    set("PGPORT", u.port().map(|p| p.to_string()).unwrap_or_default());
+    set(
+        "PGHOST",
+        text(u.host_str().unwrap_or_default())
+            .trim_matches(['[', ']'])
+            .to_owned(),
+    );
+    set(
+        "PGPORT",
+        u.port().map(|p| p.to_string()).unwrap_or_default(),
+    );
     set("PGUSER", text(u.username()));
     set("PGPASSWORD", text(u.password().unwrap_or_default()));
     set("PGDATABASE", text(u.path().trim_start_matches('/')));
@@ -72,16 +88,26 @@ fn environment(url: &str) -> Result<Vec<(&'static str, String)>> {
 
 /// Killed when dropped. Its stderr is piped.
 pub(crate) fn program(name: &str, url: Option<&str>) -> Result<Command> {
-    let mut c = Command::new(DIRECTORY.get().map_or_else(|| name.into(), |d| d.join(name)));
+    let mut c = Command::new(
+        DIRECTORY
+            .get()
+            .map_or_else(|| name.into(), |d| d.join(name)),
+    );
     if let Some(url) = url {
         c.envs(environment(url)?).env("PGCONNECT_TIMEOUT", "10");
     }
-    c.env("LC_ALL", "C").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
+    c.env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
     Ok(c)
 }
 
 pub(crate) fn start(name: &str, c: &mut Command) -> Result<Child> {
-    c.spawn().with_context(|| format!("{name} cannot be started; are PostgreSQL's client programs installed?"))
+    c.spawn().with_context(|| {
+        format!("{name} cannot be started; are PostgreSQL's client programs installed?")
+    })
 }
 
 /// Waits for the end. The error holds only the first complaint, since later
@@ -95,8 +121,15 @@ pub(crate) async fn finish(name: &str, mut child: Child) -> Result<()> {
     }
     let status = child.wait().await?;
     if !status.success() {
-        let why = said.lines().find(|l| l.contains("rror:") || l.contains("ERROR")).or(said.lines().next()).unwrap_or("");
-        bail!("{name} failed ({status}): {}", why.chars().take(300).collect::<String>());
+        let why = said
+            .lines()
+            .find(|l| l.contains("rror:") || l.contains("ERROR"))
+            .or(said.lines().next())
+            .unwrap_or("");
+        bail!(
+            "{name} failed ({status}): {}",
+            why.chars().take(300).collect::<String>()
+        );
     }
     Ok(())
 }
@@ -123,22 +156,29 @@ pub(crate) async fn state(c: &mut PgConnection) -> sqlx::Result<DatabaseState> {
     if !has("_sqlx_migrations") {
         return Ok(DatabaseState::Other);
     }
-    let applied: Vec<(i64,)> =
-        query_as(AssertSqlSafe("SELECT version FROM public._sqlx_migrations ORDER BY version".to_owned()))
-            .fetch_all(c)
-            .await?;
+    let applied: Vec<(i64,)> = query_as(AssertSqlSafe(
+        "SELECT version FROM public._sqlx_migrations ORDER BY version".to_owned(),
+    ))
+    .fetch_all(c)
+    .await?;
     let applied: Vec<i64> = applied.into_iter().map(|v| v.0).collect();
-    Ok(match (applied.is_empty(), has("locations") && has("meta")) {
-        // The first migration failed.
-        (true, _) if tables.len() == 1 => DatabaseState::Empty,
-        (false, true) => DatabaseState::Ours(applied),
-        _ => DatabaseState::Other,
-    })
+    Ok(
+        match (applied.is_empty(), has("locations") && has("meta")) {
+            // The first migration failed.
+            (true, _) if tables.len() == 1 => DatabaseState::Empty,
+            (false, true) => DatabaseState::Ours(applied),
+            _ => DatabaseState::Other,
+        },
+    )
 }
 
 /// The newest schema this program knows.
 pub fn supported_schema() -> i64 {
-    crate::MIGRATIONS.iter().map(|m| m.version).max().unwrap_or(0)
+    crate::MIGRATIONS
+        .iter()
+        .map(|m| m.version)
+        .max()
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -147,7 +187,14 @@ mod tests {
 
     #[test]
     fn urls() {
-        let env = |u| environment(u).unwrap().into_iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ");
+        let env = |u| {
+            environment(u)
+                .unwrap()
+                .into_iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
         assert_eq!(
             env("postgres://a%40b:p%2Fw+x@db.example:5433/cctv?sslmode=require"),
             "PGHOST=db.example PGPORT=5433 PGUSER=a@b PGPASSWORD=p/w+x PGDATABASE=cctv PGSSLMODE=require"
@@ -156,10 +203,20 @@ mod tests {
             env("postgresql://cctv@/cctv?host=/var/run/postgresql"),
             "PGUSER=cctv PGDATABASE=cctv PGHOST=/var/run/postgresql"
         );
-        let o = readable("postgresql://cctv@/cctv?host=/var/run/postgresql").parse::<sqlx::postgres::PgConnectOptions>().unwrap();
-        assert_eq!((o.get_username(), o.get_socket()), ("cctv", Some(&"/var/run/postgresql".into())));
-        assert_eq!(env("postgresql:///cctv?options[statement_timeout]=5s"), "PGDATABASE=cctv PGOPTIONS=-c statement_timeout=5s");
-        let e = environment("postgres://u:secret@:x/").unwrap_err().to_string();
+        let o = readable("postgresql://cctv@/cctv?host=/var/run/postgresql")
+            .parse::<sqlx::postgres::PgConnectOptions>()
+            .unwrap();
+        assert_eq!(
+            (o.get_username(), o.get_socket()),
+            ("cctv", Some(&"/var/run/postgresql".into()))
+        );
+        assert_eq!(
+            env("postgresql:///cctv?options[statement_timeout]=5s"),
+            "PGDATABASE=cctv PGOPTIONS=-c statement_timeout=5s"
+        );
+        let e = environment("postgres://u:secret@:x/")
+            .unwrap_err()
+            .to_string();
         assert!(!e.contains("secret"));
     }
 }

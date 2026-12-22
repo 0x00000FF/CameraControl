@@ -1,8 +1,14 @@
 //! Daily copies of the database.
-use crate::{App, error::{ApiError, Problem, codes}};
+use crate::{
+    App,
+    error::{ApiError, Problem, codes},
+};
 use cctv_store::{Backup, Error};
 use chrono::{DateTime, Duration, Utc};
-use std::{sync::{Mutex, MutexGuard}, time::Duration as StdDuration};
+use std::{
+    sync::{Mutex, MutexGuard},
+    time::Duration as StdDuration,
+};
 use tokio::time::sleep;
 
 /// Not to come up against the start of everything else.
@@ -31,7 +37,10 @@ pub async fn make(app: &App) -> Result<Backup, ApiError> {
     let mut s = app.backups.state();
     match made {
         Ok(b) => {
-            *s = State { last_at: Some(b.at), error: None };
+            *s = State {
+                last_at: Some(b.at),
+                error: None,
+            };
             Ok(b)
         }
         Err(e) => {
@@ -56,7 +65,9 @@ pub async fn run(app: App) {
         wait = RETRY;
         // Without a storage directory there is nowhere to put it; the status
         // says so already.
-        let Ok(all) = app.store.backups().await else { continue };
+        let Ok(all) = app.store.backups().await else {
+            continue;
+        };
         let newest = all.iter().find(|b| b.ok).map(|b| b.at);
         app.backups.state().last_at = newest;
         let due = newest.map_or(Duration::zero(), |t| Duration::days(1) - (Utc::now() - t));

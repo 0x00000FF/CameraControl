@@ -46,7 +46,11 @@ pub struct Joined {
 impl Default for LiveHub {
     fn default() -> Self {
         Self {
-            state: Mutex::new(State { header: None, gop: vec![], gop_bytes: 0 }),
+            state: Mutex::new(State {
+                header: None,
+                gop: vec![],
+                gop_bytes: 0,
+            }),
             out: broadcast::channel(BACKLOG).0,
             ready: watch::channel(false).0,
         }
@@ -66,7 +70,11 @@ impl LiveHub {
     pub fn join(&self) -> Option<Joined> {
         let s = self.state();
         let header = s.header.clone()?;
-        Some(Joined { header, gop: s.gop.clone(), rest: self.out.subscribe() })
+        Some(Joined {
+            header,
+            gop: s.gop.clone(),
+            rest: self.out.subscribe(),
+        })
     }
 
     pub fn reset(&self, init: Option<Bytes>) {
@@ -82,7 +90,11 @@ impl LiveHub {
             let _ = self.out.send(Item::End);
         }
         self.ready.send_replace(header.is_some());
-        *s = State { header, gop: vec![], gop_bytes: 0 };
+        *s = State {
+            header,
+            gop: vec![],
+            gop_bytes: 0,
+        };
     }
 
     fn push(&self, c: LiveChunk) {
@@ -144,13 +156,19 @@ mod tests {
     use super::*;
 
     fn chunk(n: u8, keyframe: bool) -> LiveChunk {
-        LiveChunk { keyframe, data: Bytes::from(vec![n]) }
+        LiveChunk {
+            keyframe,
+            data: Bytes::from(vec![n]),
+        }
     }
 
     #[tokio::test]
     async fn joins_at_the_last_keyframe_without_a_seam() {
         let h = LiveHub::default();
-        h.state().header = Some(Arc::new(Header { codec: "x".into(), init: Bytes::new() }));
+        h.state().header = Some(Arc::new(Header {
+            codec: "x".into(),
+            init: Bytes::new(),
+        }));
         h.push(chunk(0, false));
         for n in 1..=5 {
             h.push(chunk(n, n == 1 || n == 4));

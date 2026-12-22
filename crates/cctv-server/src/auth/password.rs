@@ -29,7 +29,9 @@ pub fn hash_now(password: &str) -> String {
 
 pub async fn hash(password: String) -> String {
     let _slot = SLOTS.acquire().await;
-    tokio::task::spawn_blocking(move || hash_now(&password)).await.expect("hashing does not panic")
+    tokio::task::spawn_blocking(move || hash_now(&password))
+        .await
+        .expect("hashing does not panic")
 }
 
 /// `None` stands for an unknown user: takes the same time and fails.
@@ -38,7 +40,11 @@ pub async fn verify(password: String, hash: Option<String>) -> bool {
     tokio::task::spawn_blocking(move || {
         let known = hash.is_some();
         let hash = hash.unwrap_or_else(|| DUMMY.clone());
-        let ok = PasswordHash::new(&hash).is_ok_and(|h| Argon2::default().verify_password(password.as_bytes(), &h).is_ok());
+        let ok = PasswordHash::new(&hash).is_ok_and(|h| {
+            Argon2::default()
+                .verify_password(password.as_bytes(), &h)
+                .is_ok()
+        });
         ok && known
     })
     .await
@@ -51,7 +57,9 @@ pub async fn warm_up() {
 }
 
 pub fn is_outdated(hash: &str) -> bool {
-    !hash.starts_with(&format!("$argon2id$v=19$m={MEMORY_KIB},t={PASSES},p={LANES}$"))
+    !hash.starts_with(&format!(
+        "$argon2id$v=19$m={MEMORY_KIB},t={PASSES},p={LANES}$"
+    ))
 }
 
 #[cfg(test)]

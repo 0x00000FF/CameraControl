@@ -26,7 +26,12 @@ impl Found {
     fn within<T: PartialOrd + Display + Into<Value>>(&mut self, field: &str, v: T, min: T, max: T) {
         // Also refuses NaN.
         if !(v >= min && v <= max) {
-            self.add(field, Problem::new(codes::OUT_OF_RANGE).with("min", min).with("max", max));
+            self.add(
+                field,
+                Problem::new(codes::OUT_OF_RANGE)
+                    .with("min", min)
+                    .with("max", max),
+            );
         }
     }
     fn text(&mut self, field: &str, v: &str, max: usize) {
@@ -47,24 +52,42 @@ pub fn settings(devices: &dyn Devices, roots: &Roots, old: &Settings, new: &Sett
     let mut e = Found::default();
     let (c, was) = (&new.camera, &old.camera);
     e.text("camera.name", &c.name, 40);
-    let shape = |c: &cctv_core::config::CameraSettings| (c.device.clone(), c.width, c.height, c.fps);
+    let shape =
+        |c: &cctv_core::config::CameraSettings| (c.device.clone(), c.width, c.height, c.fps);
     if let Some(device) = &c.device
         && shape(c) != shape(was)
     {
         let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_owned());
         let all = devices.cameras();
-        match all.iter().find(|x| x.device == *device || real(&x.device) == real(device)) {
+        match all
+            .iter()
+            .find(|x| x.device == *device || real(&x.device) == real(device))
+        {
             // Plugged out, but not newly chosen.
             None if c.device == was.device => size_unknown(&mut e, new),
             None => e.code("camera.device", codes::UNKNOWN_CAMERA),
             Some(x) => {
-                let sizes: Vec<_> = x.formats.iter().filter(|x| (x.width, x.height) == (c.width, c.height)).collect();
+                let sizes: Vec<_> = x
+                    .formats
+                    .iter()
+                    .filter(|x| (x.width, x.height) == (c.width, c.height))
+                    .collect();
                 if sizes.is_empty() {
-                    let offered: Vec<String> = x.formats.iter().map(|x| format!("{}x{}", x.width, x.height)).collect();
-                    e.add("camera.width", Problem::new(codes::UNSUPPORTED_SIZE).with("sizes", offered));
+                    let offered: Vec<String> = x
+                        .formats
+                        .iter()
+                        .map(|x| format!("{}x{}", x.width, x.height))
+                        .collect();
+                    e.add(
+                        "camera.width",
+                        Problem::new(codes::UNSUPPORTED_SIZE).with("sizes", offered),
+                    );
                 } else if !sizes.iter().any(|x| x.fps.contains(&c.fps)) {
                     let offered: Vec<u32> = sizes.iter().flat_map(|x| x.fps.clone()).collect();
-                    e.add("camera.fps", Problem::new(codes::UNSUPPORTED_FPS).with("fps", offered));
+                    e.add(
+                        "camera.fps",
+                        Problem::new(codes::UNSUPPORTED_FPS).with("fps", offered),
+                    );
                 }
             }
         }
@@ -85,25 +108,40 @@ pub fn settings(devices: &dyn Devices, roots: &Roots, old: &Settings, new: &Sett
             && d.x + d.w <= 1.001
             && d.y + d.h <= 1.001)
     {
-        e.add("camera.door", Problem::new(codes::OUT_OF_RANGE).with("min", 0).with("max", 1));
+        e.add(
+            "camera.door",
+            Problem::new(codes::OUT_OF_RANGE)
+                .with("min", 0)
+                .with("max", 1),
+        );
     }
 
     let s = &new.storage;
     e.within("storage.retention_days", s.retention_days, 1, 3650);
-    e.within("storage.unknown_face_ttl_hours", s.unknown_face_ttl_hours, 1, 720);
+    e.within(
+        "storage.unknown_face_ttl_hours",
+        s.unknown_face_ttl_hours,
+        1,
+        720,
+    );
     e.within("storage.min_free_gb", s.min_free_gb, 1, 1_000_000);
     if let Some(dir) = &s.data_dir {
         let moved = s.data_dir != old.storage.data_dir;
         match roots.resolve(dir) {
             Err(p) if moved => e.add("storage.data_dir", path_problem(p)),
             Err(_) => {}
-            Ok(_) if moved && let Err(p) = roots.check_storage(dir) => e.add("storage.data_dir", path_problem(p)),
+            Ok(_) if moved && let Err(p) = roots.check_storage(dir) => {
+                e.add("storage.data_dir", path_problem(p))
+            }
             Ok(real) => {
                 if let Some(total) = disk_size(roots, &real)
                     && s.min_free_gb.saturating_mul(1_000_000_000) >= total
                 {
                     let gb = total / 1_000_000_000;
-                    e.add("storage.min_free_gb", Problem::new(codes::DISK_TOO_SMALL).with("total_gb", gb));
+                    e.add(
+                        "storage.min_free_gb",
+                        Problem::new(codes::DISK_TOO_SMALL).with("total_gb", gb),
+                    );
                 }
             }
         }
@@ -112,16 +150,31 @@ pub fn settings(devices: &dyn Devices, roots: &Roots, old: &Settings, new: &Sett
     let v = &new.video;
     e.within("video.bitrate_kbps", v.bitrate_kbps, 500, 50_000);
     e.within("video.segment_seconds", v.segment_seconds, 10, 600);
-    if v.vaapi_device != old.video.vaapi_device || (v.encoder == EncoderKind::Vaapi && old.video.encoder != v.encoder) {
-        let number = v.vaapi_device.to_str().and_then(|p| p.strip_prefix("/dev/dri/renderD"));
+    if v.vaapi_device != old.video.vaapi_device
+        || (v.encoder == EncoderKind::Vaapi && old.video.encoder != v.encoder)
+    {
+        let number = v
+            .vaapi_device
+            .to_str()
+            .and_then(|p| p.strip_prefix("/dev/dri/renderD"));
         let plain = number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
         if !(plain && v.vaapi_device.exists()) {
             e.code("video.vaapi_device", codes::UNKNOWN_DEVICE);
         }
     }
 
-    e.within("recording.pre_roll_seconds", new.recording.pre_roll_seconds, 0, 30);
-    e.within("recording.post_roll_seconds", new.recording.post_roll_seconds, 1, 300);
+    e.within(
+        "recording.pre_roll_seconds",
+        new.recording.pre_roll_seconds,
+        0,
+        30,
+    );
+    e.within(
+        "recording.post_roll_seconds",
+        new.recording.post_roll_seconds,
+        1,
+        300,
+    );
     e.within("motion.threshold", f(new.motion.threshold), 0.0005, 0.5);
     e.within("motion.hold_ms", new.motion.hold_ms, 500, 60_000);
     let v = &new.vision;
@@ -133,12 +186,20 @@ pub fn settings(devices: &dyn Devices, roots: &Roots, old: &Settings, new: &Sett
 
     let mut ids = HashSet::new();
     if new.timestamping.services.len() > 10 {
-        e.add("timestamping.services", Problem::new(codes::OUT_OF_RANGE).with("min", 0).with("max", 10));
+        e.add(
+            "timestamping.services",
+            Problem::new(codes::OUT_OF_RANGE)
+                .with("min", 0)
+                .with("max", 10),
+        );
     }
     for (i, t) in new.timestamping.services.iter().enumerate() {
         let at = |name: &str| format!("timestamping.services.{i}.{name}");
         if !ids.insert(&t.id) {
-            e.add(at("id"), Problem::new(codes::DUPLICATE_ID).with("id", t.id.as_str()));
+            e.add(
+                at("id"),
+                Problem::new(codes::DUPLICATE_ID).with("id", t.id.as_str()),
+            );
         }
         for (name, p) in service(t) {
             e.add(at(&name), p);
@@ -150,12 +211,18 @@ pub fn settings(devices: &dyn Devices, roots: &Roots, old: &Settings, new: &Sett
 fn disk_size(roots: &Roots, dir: &Path) -> Option<u64> {
     let all = roots.volumes();
     let holds = all.iter().filter(|v| dir.starts_with(&v.path));
-    holds.max_by_key(|v| v.path.as_os_str().len()).map(|v| v.total)
+    holds
+        .max_by_key(|v| v.path.as_os_str().len())
+        .map(|v| v.total)
 }
 
 /// Lowers the free space to keep to a tenth of a disk it does not fit on.
 pub fn fit_free_space(roots: &Roots, s: &mut Settings) {
-    let size = s.storage.data_dir.as_ref().and_then(|d| disk_size(roots, &roots.resolve(d).ok()?));
+    let size = s
+        .storage
+        .data_dir
+        .as_ref()
+        .and_then(|d| disk_size(roots, &roots.resolve(d).ok()?));
     if let Some(size) = size
         && s.storage.min_free_gb.saturating_mul(1_000_000_000) >= size
     {
@@ -168,16 +235,31 @@ pub fn service(t: &TimestampService) -> Fields {
     let mut e = Found::default();
     e.text("name", &t.name, 60);
     // Part of file names in the proof bundle.
-    if t.id.is_empty() || t.id.len() > 40 || !t.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-        e.add("id", Problem::detail(codes::INVALID_VALUE, "letters, digits, - and _, at most 40"));
+    if t.id.is_empty()
+        || t.id.len() > 40
+        || !t
+            .id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        e.add(
+            "id",
+            Problem::detail(codes::INVALID_VALUE, "letters, digits, - and _, at most 40"),
+        );
     }
     let good = Url::parse(&t.url).is_ok_and(|u| {
-        matches!(u.scheme(), "http" | "https") && u.has_host() && u.username().is_empty() && u.password().is_none()
+        matches!(u.scheme(), "http" | "https")
+            && u.has_host()
+            && u.username().is_empty()
+            && u.password().is_none()
     });
     if !good || t.url.len() > 500 {
         e.code("url", codes::INVALID_URL);
     }
-    if t.ca_pem.as_ref().is_some_and(|p| p.len() > 50_000 || !p.contains("-----BEGIN CERTIFICATE-----")) {
+    if t.ca_pem
+        .as_ref()
+        .is_some_and(|p| p.len() > 50_000 || !p.contains("-----BEGIN CERTIFICATE-----"))
+    {
         e.code("ca_pem", codes::INVALID_CERTIFICATE);
     }
     e.0
@@ -199,11 +281,21 @@ fn size_unknown(e: &mut Found, s: &Settings) {
 fn controls(e: &mut Found, values: &BTreeMap<String, i64>, known: &Value) {
     for (name, v) in values {
         let field = format!("camera.controls.{name}");
-        let k = known.as_array().and_then(|a| a.iter().find(|k| k["name"] == name.as_str()));
+        let k = known
+            .as_array()
+            .and_then(|a| a.iter().find(|k| k["name"] == name.as_str()));
         match k {
-            None => e.add(field, Problem::new(codes::UNKNOWN_CONTROL).with("name", name.as_str())),
+            None => e.add(
+                field,
+                Problem::new(codes::UNKNOWN_CONTROL).with("name", name.as_str()),
+            ),
             Some(k) => {
-                e.within(&field, *v, k["min"].as_i64().unwrap_or(i64::MIN), k["max"].as_i64().unwrap_or(i64::MAX));
+                e.within(
+                    &field,
+                    *v,
+                    k["min"].as_i64().unwrap_or(i64::MIN),
+                    k["max"].as_i64().unwrap_or(i64::MAX),
+                );
             }
         }
     }
@@ -220,8 +312,17 @@ pub fn changes(old: &Settings, new: &Settings) -> Value {
             (Value::Object(x), Value::Object(y)) => {
                 let keys: std::collections::BTreeSet<&String> = x.keys().chain(y.keys()).collect();
                 for k in keys {
-                    let at = if at.is_empty() { k.clone() } else { format!("{at}.{k}") };
-                    walk(at, x.get(k).unwrap_or(&Value::Null), y.get(k).unwrap_or(&Value::Null), out);
+                    let at = if at.is_empty() {
+                        k.clone()
+                    } else {
+                        format!("{at}.{k}")
+                    };
+                    walk(
+                        at,
+                        x.get(k).unwrap_or(&Value::Null),
+                        y.get(k).unwrap_or(&Value::Null),
+                        out,
+                    );
                 }
             }
             _ if a != b => {
@@ -232,10 +333,18 @@ pub fn changes(old: &Settings, new: &Settings) -> Value {
     }
     let value = |s: &Settings| {
         let mut v = crate::util::tidy(s);
-        for t in v["timestamping"]["services"].as_array_mut().into_iter().flatten() {
+        for t in v["timestamping"]["services"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+        {
             // Long, and of no use in the log.
             if let Some(p) = t["ca_pem"].as_str() {
-                t["ca_pem"] = format!("sha256:{}", data_encoding::HEXLOWER.encode(&crate::util::sha256(p))).into();
+                t["ca_pem"] = format!(
+                    "sha256:{}",
+                    data_encoding::HEXLOWER.encode(&crate::util::sha256(p))
+                )
+                .into();
             }
         }
         v

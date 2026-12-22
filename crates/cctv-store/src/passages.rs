@@ -1,10 +1,11 @@
 use crate::{
     Error, FileRef, Label, Result, Store,
     crypto::Slot,
-    files, like, number_in,
+    files,
     labels::labels_of,
+    like,
     locations::Location,
-    ms,
+    ms, number_in,
     people::{Identity, erase_biometrics, new_crop_path},
     trash, untrash,
 };
@@ -116,7 +117,9 @@ const PASSAGE: &str = "SELECT p.id, p.started_at, p.ended_at, p.direction, p.per
 
 pub(crate) fn push_who(q: &mut QueryBuilder<Postgres>, person_ids: &[i64], label_ids: &[i64]) {
     if !person_ids.is_empty() {
-        q.push(" AND p.person_id = ANY(").push_bind(person_ids.to_vec()).push(")");
+        q.push(" AND p.person_id = ANY(")
+            .push_bind(person_ids.to_vec())
+            .push(")");
     }
     if !label_ids.is_empty() {
         q.push(" AND p.person_id IN (SELECT person_id FROM person_labels WHERE label_id = ANY(")
@@ -133,10 +136,15 @@ impl Store {
     pub async fn insert_passage(&self, run: i64, p: Arc<Passage>) -> Result<PassageRow> {
         let at = self.active().await?;
         let day = p.started_at.format("%Y/%m/%d");
-        let snapshot = (!p.snapshot_jpeg.is_empty()).then(files::random_name).transpose()?;
+        let snapshot = (!p.snapshot_jpeg.is_empty())
+            .then(files::random_name)
+            .transpose()?;
         let snapshot = snapshot.map(|n| format!("{DIR}/{day}/{n}.jpg"));
         let face = match &p.face {
-            Some(_) => Some((format!("{DIR}/{day}/{}.jpg", files::random_name()?), new_crop_path()?)),
+            Some(_) => Some((
+                format!("{DIR}/{day}/{}.jpg", files::random_name()?),
+                new_crop_path()?,
+            )),
             None => None,
         };
         let mut paths: Vec<String> = snapshot.iter().cloned().collect();
@@ -168,7 +176,12 @@ impl Store {
         snapshot: Option<String>,
         face: Option<(String, String)>,
     ) -> Result<i64> {
-        let (l, src, s, f) = (at.clone(), p.clone(), snapshot.clone(), face.as_ref().map(|f| f.0.clone()));
+        let (l, src, s, f) = (
+            at.clone(),
+            p.clone(),
+            snapshot.clone(),
+            face.as_ref().map(|f| f.0.clone()),
+        );
         self.blocking(move |_| {
             if let Some(rel) = s {
                 l.dir.write(&rel, &src.snapshot_jpeg, true)?;
@@ -183,11 +196,12 @@ impl Store {
         let mut pt = self.people_tx().await?;
         let c = &mut *pt.tx;
         let track_no = p.track_id as i64;
-        let known: Option<i64> = query_scalar("SELECT id FROM passages WHERE run = $1 AND track_no = $2")
-            .bind(run)
-            .bind(track_no)
-            .fetch_optional(&mut *c)
-            .await?;
+        let known: Option<i64> =
+            query_scalar("SELECT id FROM passages WHERE run = $1 AND track_no = $2")
+                .bind(run)
+                .bind(track_no)
+                .fetch_optional(&mut *c)
+                .await?;
         if let Some(id) = known {
             return Ok(id);
         }
@@ -214,11 +228,18 @@ impl Store {
                 // Vision voted over the whole track and named nobody: one face
                 // here must not overrule that with a registered person's name.
                 // Only visitors are grouped; anything else waits for an operator.
-                Identity::Person { id, registered: false, similarity: s } => {
+                Identity::Person {
+                    id,
+                    registered: false,
+                    similarity: s,
+                } => {
                     similarity = Some(s);
                     Some((id, false))
                 }
-                Identity::Person { registered: true, .. } | Identity::Ambiguous => None,
+                Identity::Person {
+                    registered: true, ..
+                }
+                | Identity::Ambiguous => None,
                 Identity::Stranger => {
                     let id = query_scalar(
                         "INSERT INTO people(temp_no, registered, created_at) VALUES (nextval('temp_no'), false, $1) RETURNING id",
@@ -231,10 +252,19 @@ impl Store {
             };
         }
 
-        let id: i64 =
-            query_scalar("SELECT nextval(pg_get_serial_sequence('passages', 'id'))").fetch_one(&mut *c).await?;
-        let sealed =
-            p.face.as_ref().map(|f| self.0.cipher()?.seal_embedding(Slot::Passage(id), &f.embedding).map_err(Error::from)).transpose()?;
+        let id: i64 = query_scalar("SELECT nextval(pg_get_serial_sequence('passages', 'id'))")
+            .fetch_one(&mut *c)
+            .await?;
+        let sealed = p
+            .face
+            .as_ref()
+            .map(|f| {
+                self.0
+                    .cipher()?
+                    .seal_embedding(Slot::Passage(id), &f.embedding)
+                    .map_err(Error::from)
+            })
+            .transpose()?;
         let (nonce, sealed) = sealed.unzip();
         query(
             "INSERT INTO passages(id, run, track_no, started_at, ended_at, direction, person_id, similarity, face_quality,
@@ -272,7 +302,8 @@ impl Store {
             if let (Some(f), Some((_, crop))) = (&p.face, face)
                 && (by_vision || !registered)
             {
-                self.learn_from_passage(c, person_id, registered, id, f, (at, crop)).await?;
+                self.learn_from_passage(c, person_id, registered, id, f, (at, crop))
+                    .await?;
             }
         }
         pt.commit().await?;
@@ -293,16 +324,25 @@ impl Store {
             q.push(" AND p.direction = ").push_bind(direction_str(d));
         }
         match f.kind {
-            Some(PassageKind::Registered) => drop(q.push(" AND pe.registered")),
-            Some(PassageKind::Unregistered) => drop(q.push(" AND NOT pe.registered")),
-            Some(PassageKind::NoFace) => drop(q.push(" AND p.person_id IS NULL AND p.face_quality IS NULL")),
+            Some(PassageKind::Registered) => {
+                q.push(" AND pe.registered");
+            }
+            Some(PassageKind::Unregistered) => {
+                q.push(" AND NOT pe.registered");
+            }
+            Some(PassageKind::NoFace) => {
+                q.push(" AND p.person_id IS NULL AND p.face_quality IS NULL");
+            }
             None => {}
         }
         if let Some(s) = f.q.as_deref().filter(|s| !s.is_empty()) {
             let no = number_in(s);
             let s = like(s);
             q.push(" AND (pe.temp_no = ").push_bind(no);
-            q.push(" OR p.note ILIKE ").push_bind(s.clone()).push(" OR pe.name ILIKE ").push_bind(s.clone());
+            q.push(" OR p.note ILIKE ")
+                .push_bind(s.clone())
+                .push(" OR pe.name ILIKE ")
+                .push_bind(s.clone());
             q.push(
                 " OR p.person_id IN (SELECT pl.person_id FROM person_labels pl JOIN labels l ON l.id = pl.label_id
                                      WHERE l.name ILIKE ",
@@ -311,9 +351,14 @@ impl Store {
             .push("))");
         }
         if let Some((t, id)) = f.after {
-            q.push(" AND (p.started_at, p.id) < (").push_bind(t).push(", ").push_bind(id).push(")");
+            q.push(" AND (p.started_at, p.id) < (")
+                .push_bind(t)
+                .push(", ")
+                .push_bind(id)
+                .push(")");
         }
-        q.push(" ORDER BY p.started_at DESC, p.id DESC LIMIT ").push_bind(limit);
+        q.push(" ORDER BY p.started_at DESC, p.id DESC LIMIT ")
+            .push_bind(limit);
         let mut c = self.db()?.acquire().await?;
         load(&mut c, q).await
     }
@@ -327,22 +372,28 @@ impl Store {
 
     /// Also returns unregistered visitors found to be the same person as the
     /// one who learned the face.
-    pub async fn update_passage(&self, id: i64, patch: PassagePatch) -> Result<(PassageRow, Vec<i64>)> {
+    pub async fn update_passage(
+        &self,
+        id: i64,
+        patch: PassagePatch,
+    ) -> Result<(PassageRow, Vec<i64>)> {
         // Needed only for `learn`, but files are announced outside the change.
         let crop = if patch.learn {
             let (at, crop) = (self.active().await?, new_crop_path()?);
-            self.announce_files(at.id, std::slice::from_ref(&crop)).await?;
+            self.announce_files(at.id, std::slice::from_ref(&crop))
+                .await?;
             Some((at, crop))
         } else {
             None
         };
         let mut pt = self.people_tx().await?;
         let c = &mut *pt.tx;
-        let (old, location, face_path): (Option<i64>, Option<i64>, Option<String>) =
-            query_as("SELECT person_id, location_id, face_path FROM passages WHERE id = $1 FOR UPDATE")
-                .bind(id)
-                .fetch_one(&mut *c)
-                .await?;
+        let (old, location, face_path): (Option<i64>, Option<i64>, Option<String>) = query_as(
+            "SELECT person_id, location_id, face_path FROM passages WHERE id = $1 FOR UPDATE",
+        )
+        .bind(id)
+        .fetch_one(&mut *c)
+        .await?;
         query("UPDATE passages SET direction = coalesce($2, direction), note = coalesce($3, note) WHERE id = $1")
             .bind(id)
             .bind(patch.direction.map(direction_str))
@@ -392,8 +443,22 @@ impl Store {
     }
 
     /// Adds the passage's face to its registered person's samples.
-    async fn learn_confirmed(&self, c: &mut PgConnection, id: i64, (at, crop): (Arc<Location>, String)) -> Result<Vec<i64>> {
-        type Row = (Option<i64>, Option<bool>, Option<i64>, Option<String>, Option<Vec<u8>>, Option<Vec<u8>>, Option<f32>, Option<String>);
+    async fn learn_confirmed(
+        &self,
+        c: &mut PgConnection,
+        id: i64,
+        (at, crop): (Arc<Location>, String),
+    ) -> Result<Vec<i64>> {
+        type Row = (
+            Option<i64>,
+            Option<bool>,
+            Option<i64>,
+            Option<String>,
+            Option<Vec<u8>>,
+            Option<Vec<u8>>,
+            Option<f32>,
+            Option<String>,
+        );
         let (person, registered, location, path, nonce, sealed, quality, model): Row = query_as(
             "SELECT p.person_id, pe.registered, p.location_id, p.face_path, p.face_nonce, p.face_embedding, p.face_quality, p.face_model
              FROM passages p LEFT JOIN people pe ON pe.id = p.person_id WHERE p.id = $1",
@@ -410,20 +475,26 @@ impl Store {
         if model.as_ref() != Some(&self.0.model) {
             return Err(Error::Conflict("old_face_model"));
         }
-        let had = query("UPDATE faces SET confirmed = true WHERE passage_id = $1 AND person_id = $2")
-            .bind(id)
-            .bind(person)
-            .execute(&mut *c)
-            .await?;
+        let had =
+            query("UPDATE faces SET confirmed = true WHERE passage_id = $1 AND person_id = $2")
+                .bind(id)
+                .bind(person)
+                .execute(&mut *c)
+                .await?;
         if had.rows_affected() > 0 {
             return self.0.absorb_visitors(c, person).await;
         }
         let face = FaceSample {
-            embedding: self.0.cipher()?.open_embedding(Slot::Passage(id), &nonce, &sealed)?,
+            embedding: self
+                .0
+                .cipher()?
+                .open_embedding(Slot::Passage(id), &nonce, &sealed)?,
             quality: quality.unwrap_or(0.0),
             crop_jpeg: self.file(location.zip(Some(path))).await?,
         };
-        let row = self.insert_sample(c, person, true, Some(id), &face, (&at, crop)).await?;
+        let row = self
+            .insert_sample(c, person, true, Some(id), &face, (&at, crop))
+            .await?;
         self.0.prune_samples(c, person, true, Some(row.id)).await?;
         self.0.absorb_visitors(c, person).await
     }
@@ -431,34 +502,50 @@ impl Store {
     pub async fn delete_passage(&self, id: i64) -> Result<()> {
         let mut pt = self.people_tx().await?;
         let c = &mut *pt.tx;
-        let person: Option<i64> = query_scalar("SELECT person_id FROM passages WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_one(&mut *c)
-            .await?;
+        let person: Option<i64> =
+            query_scalar("SELECT person_id FROM passages WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_one(&mut *c)
+                .await?;
         let gone: Vec<FileRef> = query_as("DELETE FROM faces WHERE passage_id = $1 AND NOT confirmed RETURNING location_id, crop_path")
             .bind(id)
             .fetch_all(&mut *c)
             .await?;
         trash(c, &gone).await?;
-        let (location, face, snapshot): (Option<i64>, Option<String>, Option<String>) =
-            query_as("DELETE FROM passages WHERE id = $1 RETURNING location_id, face_path, snapshot_path")
-                .bind(id)
-                .fetch_one(&mut *c)
-                .await?;
-        trash(c, &face.into_iter().chain(snapshot).filter_map(|p| Some((location?, p))).collect::<Vec<_>>()).await?;
+        let (location, face, snapshot): (Option<i64>, Option<String>, Option<String>) = query_as(
+            "DELETE FROM passages WHERE id = $1 RETURNING location_id, face_path, snapshot_path",
+        )
+        .bind(id)
+        .fetch_one(&mut *c)
+        .await?;
+        trash(
+            c,
+            &face
+                .into_iter()
+                .chain(snapshot)
+                .filter_map(|p| Some((location?, p)))
+                .collect::<Vec<_>>(),
+        )
+        .await?;
         drop_if_unused(c, person).await?;
         pt.commit().await
     }
 
     pub async fn passage_face(&self, id: i64) -> Result<Vec<u8>> {
         let (location, path): (Option<i64>, Option<String>) =
-            query_as("SELECT location_id, face_path FROM passages WHERE id = $1").bind(id).fetch_one(self.db()?).await?;
+            query_as("SELECT location_id, face_path FROM passages WHERE id = $1")
+                .bind(id)
+                .fetch_one(self.db()?)
+                .await?;
         self.file(location.zip(path)).await
     }
 
     pub async fn passage_snapshot(&self, id: i64) -> Result<Vec<u8>> {
         let (location, path): (Option<i64>, Option<String>) =
-            query_as("SELECT location_id, snapshot_path FROM passages WHERE id = $1").bind(id).fetch_one(self.db()?).await?;
+            query_as("SELECT location_id, snapshot_path FROM passages WHERE id = $1")
+                .bind(id)
+                .fetch_one(self.db()?)
+                .await?;
         self.file(location.zip(path)).await
     }
 
@@ -498,7 +585,10 @@ async fn drop_if_unused(c: &mut PgConnection, person: Option<i64>) -> Result<()>
     .await?;
     if let Some(id) = unused {
         erase_biometrics(c, &[id]).await?;
-        query("DELETE FROM people WHERE id = $1").bind(id).execute(c).await?;
+        query("DELETE FROM people WHERE id = $1")
+            .bind(id)
+            .execute(c)
+            .await?;
     }
     Ok(())
 }

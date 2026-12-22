@@ -20,11 +20,21 @@ pub fn verify(secret: &[u8], given: &str, unix: i64) -> Option<i64> {
     let given: String = given.chars().filter(|c| !c.is_whitespace()).collect();
     let now = unix / STEP;
     // All three are computed always, so timing tells nothing.
-    [now - 1, now, now + 1].into_iter().fold(None, |hit, s| if same(code(secret, s).as_bytes(), given.as_bytes()) { Some(s) } else { hit })
+    [now - 1, now, now + 1].into_iter().fold(None, |hit, s| {
+        if same(code(secret, s).as_bytes(), given.as_bytes()) {
+            Some(s)
+        } else {
+            hit
+        }
+    })
 }
 
 pub fn uri(secret: &str, issuer: &str, account: &str) -> String {
-    let enc = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>().replace('+', "%20");
+    let enc = |s: &str| {
+        url::form_urlencoded::byte_serialize(s.as_bytes())
+            .collect::<String>()
+            .replace('+', "%20")
+    };
     format!(
         "otpauth://totp/{0}:{1}?secret={secret}&issuer={0}&algorithm=SHA1&digits=6&period=30",
         enc(issuer),
@@ -44,7 +54,12 @@ mod tests {
     #[test]
     fn rfc_6238_vectors() {
         let k = b"12345678901234567890";
-        for (t, want) in [(59, "287082"), (1111111109, "081804"), (1234567890, "005924"), (20000000000, "353130")] {
+        for (t, want) in [
+            (59, "287082"),
+            (1111111109, "081804"),
+            (1234567890, "005924"),
+            (20000000000, "353130"),
+        ] {
             assert_eq!(code_at(k, t), want);
             assert_eq!(verify(k, want, t), Some(t / 30));
             assert_eq!(verify(k, want, t + 30), Some(t / 30));

@@ -1,7 +1,10 @@
 //! What the API shows of the store's rows. Shapes as in docs/API.md.
-use crate::util::{rfc3339, tidy};
 use crate::run::evidence::stamp_view;
-use cctv_store::{AuditEntry, Evidence, FaceRow, Integrity, Label, PasskeyRow, PassageRow, PersonRow, RecordingRow, Stamp};
+use crate::util::{rfc3339, tidy};
+use cctv_store::{
+    AuditEntry, Evidence, FaceRow, Integrity, Label, PassageRow, PasskeyRow, PersonRow,
+    RecordingRow, Stamp,
+};
 use serde_json::{Value, json};
 
 pub fn label(l: &Label) -> Value {
@@ -52,7 +55,9 @@ fn face_url(id: i64) -> String {
 }
 
 pub fn face(f: &FaceRow) -> Value {
-    tidy(json!({"id": f.id, "quality": f.quality, "created_at": rfc3339(f.created_at), "url": face_url(f.id)}))
+    tidy(
+        json!({"id": f.id, "quality": f.quality, "created_at": rfc3339(f.created_at), "url": face_url(f.id)}),
+    )
 }
 
 pub fn recording(r: &RecordingRow, stamps: &[Stamp]) -> Value {

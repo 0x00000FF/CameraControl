@@ -64,7 +64,9 @@ struct Raw {
 fn encode(points: &[TrackPoint], start: DateTime<Utc>) -> Vec<u8> {
     let mut out = Vec::with_capacity(points.len() * 21);
     for p in points {
-        let after = (ms(p.at) - start).num_milliseconds().clamp(0, u32::MAX.into()) as u32;
+        let after = (ms(p.at) - start)
+            .num_milliseconds()
+            .clamp(0, u32::MAX.into()) as u32;
         out.extend(after.to_le_bytes());
         out.push(if p.body.is_some() { BODY } else { 0 } | if p.face.is_some() { FACE } else { 0 });
         for r in [p.body, p.face].into_iter().flatten() {
@@ -85,15 +87,32 @@ fn decode(mut b: &[u8], start: DateTime<Utc>) -> Vec<TrackPoint> {
             *v = (u16::from_le_bytes(*n) as f32 / 65535.0 * 10_000.0).round() / 10_000.0;
             *b = rest;
         }
-        Some(NormRect { x: v[0], y: v[1], w: v[2], h: v[3] })
+        Some(NormRect {
+            x: v[0],
+            y: v[1],
+            w: v[2],
+            h: v[3],
+        })
     }
     let mut out = vec![];
     while let Some((head, rest)) = b.split_first_chunk::<5>() {
         b = rest;
         let after = u32::from_le_bytes([head[0], head[1], head[2], head[3]]);
-        let body = if head[4] & BODY != 0 { rect(&mut b) } else { None };
-        let face = if head[4] & FACE != 0 { rect(&mut b) } else { None };
-        out.push(TrackPoint { at: start + Duration::milliseconds(after.into()), body, face });
+        let body = if head[4] & BODY != 0 {
+            rect(&mut b)
+        } else {
+            None
+        };
+        let face = if head[4] & FACE != 0 {
+            rect(&mut b)
+        } else {
+            None
+        };
+        out.push(TrackPoint {
+            at: start + Duration::milliseconds(after.into()),
+            body,
+            face,
+        });
     }
     out
 }
@@ -101,9 +120,12 @@ fn decode(mut b: &[u8], start: DateTime<Utc>) -> Vec<TrackPoint> {
 impl Store {
     /// Stores chunks. Storing one again changes nothing.
     pub async fn put_tracks(&self, chunks: &[TrackChunk]) -> Result<()> {
-        let (mut runs, mut nos, mut starts, mut ends, mut data) = (vec![], vec![], vec![], vec![], vec![]);
+        let (mut runs, mut nos, mut starts, mut ends, mut data) =
+            (vec![], vec![], vec![], vec![], vec![]);
         for c in chunks {
-            let (Some(first), Some(last)) = (c.points.first(), c.points.last()) else { continue };
+            let (Some(first), Some(last)) = (c.points.first(), c.points.last()) else {
+                continue;
+            };
             let start = ms(first.at);
             runs.push(c.run);
             nos.push(c.track_id as i64);
@@ -159,7 +181,11 @@ impl Store {
                 }),
                 points: vec![],
             });
-            track.points.extend(decode(&r.points, r.started_at).into_iter().filter(|p| p.at >= from && p.at < to));
+            track.points.extend(
+                decode(&r.points, r.started_at)
+                    .into_iter()
+                    .filter(|p| p.at >= from && p.at < to),
+            );
         }
         Ok(out.into_values().filter(|t| !t.points.is_empty()).collect())
     }
@@ -172,11 +198,31 @@ mod tests {
     #[test]
     fn damaged_data_does_not_panic() {
         let t = DateTime::from_timestamp(0, 0).unwrap();
-        let r = Some(NormRect { x: 0.5, y: 1.5, w: -1.0, h: 0.25 });
-        let b = encode(&[TrackPoint { at: t, body: r, face: r }], t);
+        let r = Some(NormRect {
+            x: 0.5,
+            y: 1.5,
+            w: -1.0,
+            h: 0.25,
+        });
+        let b = encode(
+            &[TrackPoint {
+                at: t,
+                body: r,
+                face: r,
+            }],
+            t,
+        );
         assert_eq!(b.len(), 21);
         let p = decode(&b, t)[0];
-        assert_eq!(p.body, Some(NormRect { x: 0.5, y: 1.0, w: 0.0, h: 0.25 }));
+        assert_eq!(
+            p.body,
+            Some(NormRect {
+                x: 0.5,
+                y: 1.0,
+                w: 0.0,
+                h: 0.25
+            })
+        );
         for n in 0..21 {
             decode(&b[..n], t);
         }

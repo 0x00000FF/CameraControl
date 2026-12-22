@@ -32,7 +32,10 @@ struct Server {
 fn server() -> &'static Server {
     static SERVER: OnceLock<Server> = OnceLock::new();
     SERVER.get_or_init(|| match std::env::var("CCTV_TEST_DATABASE_URL") {
-        Ok(url) => Server { url: url.trim_end_matches('/').to_owned(), _helper: None },
+        Ok(url) => Server {
+            url: url.trim_end_matches('/').to_owned(),
+            _helper: None,
+        },
         Err(_) => start_container(),
     })
 }
@@ -46,16 +49,27 @@ fn start_container() -> Server {
         .spawn()
         .expect("sh");
     let mut line = String::new();
-    BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
     let addr = line.trim();
     assert!(!addr.is_empty(), "could not start a postgres:18 container");
-    Server { url: format!("postgres://postgres:test@{addr}"), _helper: Some(child) }
+    Server {
+        url: format!("postgres://postgres:test@{addr}"),
+        _helper: Some(child),
+    }
 }
 
 pub fn unique() -> String {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let t = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-    format!("{t:x}_{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    let t = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    format!(
+        "{t:x}_{}",
+        N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
 }
 
 /// A way to the test database that can be cut and restored.
@@ -67,15 +81,33 @@ pub struct Proxy {
 impl Proxy {
     /// Returns the proxy and `url` changed to go through it.
     pub async fn start(url: &str) -> (Self, String) {
-        let target = url.split('@').nth(1).unwrap().split('/').next().unwrap().to_owned();
-        let addr = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap();
+        let target = url
+            .split('@')
+            .nth(1)
+            .unwrap()
+            .split('/')
+            .next()
+            .unwrap()
+            .to_owned();
+        let addr = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap();
         let through = url.replace(&target, &addr.to_string());
-        let mut p = Self { addr, target, task: None };
+        let mut p = Self {
+            addr,
+            target,
+            task: None,
+        };
         p.up().await;
         (p, through)
     }
     pub async fn up(&mut self) {
-        let (l, target) = (tokio::net::TcpListener::bind(self.addr).await.unwrap(), self.target.clone());
+        let (l, target) = (
+            tokio::net::TcpListener::bind(self.addr).await.unwrap(),
+            self.target.clone(),
+        );
         self.task = Some(tokio::spawn(async move {
             // Dropping the set ends every connection.
             let mut open = tokio::task::JoinSet::new();
@@ -111,7 +143,10 @@ async fn create_database(server: &str) -> String {
     let mut c = c.expect("the test database did not come up");
     let name = format!("t_{}", unique());
     // `name` is made of hex digits and underscores.
-    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&mut c).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
+        .execute(&mut c)
+        .await
+        .unwrap();
     c.close().await.unwrap();
     format!("{server}/{name}")
 }

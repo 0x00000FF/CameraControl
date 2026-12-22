@@ -76,14 +76,21 @@ fn random<const N: usize>() -> Result<[u8; N]> {
 
 impl Store {
     pub async fn has_users(&self) -> Result<bool> {
-        Ok(query_scalar("SELECT EXISTS (SELECT 1 FROM users)").fetch_one(self.db()?).await?)
+        Ok(query_scalar("SELECT EXISTS (SELECT 1 FROM users)")
+            .fetch_one(self.db()?)
+            .await?)
     }
 
     /// Fails with `already_set_up` once any user exists.
     pub async fn create_first_user(&self, username: &str, password_hash: &str) -> Result<i64> {
         let mut tx = self.db()?.begin().await?;
-        query("LOCK TABLE users IN EXCLUSIVE MODE").execute(&mut *tx).await?;
-        if query_scalar("SELECT EXISTS (SELECT 1 FROM users)").fetch_one(&mut *tx).await? {
+        query("LOCK TABLE users IN EXCLUSIVE MODE")
+            .execute(&mut *tx)
+            .await?;
+        if query_scalar("SELECT EXISTS (SELECT 1 FROM users)")
+            .fetch_one(&mut *tx)
+            .await?
+        {
             return Err(Error::Conflict("already_set_up"));
         }
         let id = query_scalar(
@@ -100,20 +107,34 @@ impl Store {
     }
 
     pub async fn user(&self, username: &str) -> Result<Option<User>> {
-        Ok(query_as(user_where!("lower(username) = lower($1)")).bind(username).fetch_optional(self.db()?).await?)
+        Ok(query_as(user_where!("lower(username) = lower($1)"))
+            .bind(username)
+            .fetch_optional(self.db()?)
+            .await?)
     }
 
     pub async fn user_by_id(&self, id: i64) -> Result<Option<User>> {
-        Ok(query_as(user_where!("id = $1")).bind(id).fetch_optional(self.db()?).await?)
+        Ok(query_as(user_where!("id = $1"))
+            .bind(id)
+            .fetch_optional(self.db()?)
+            .await?)
     }
 
     pub async fn user_by_handle(&self, handle: [u8; 16]) -> Result<Option<User>> {
-        Ok(query_as(user_where!("handle = $1")).bind(handle).fetch_optional(self.db()?).await?)
+        Ok(query_as(user_where!("handle = $1"))
+            .bind(handle)
+            .fetch_optional(self.db()?)
+            .await?)
     }
 
     /// Sets a new password and ends every session but `keep`. Returns the
     /// hashes of the ended ones, as do the other security changes below.
-    pub async fn set_password(&self, user_id: i64, password_hash: &str, keep: Hash) -> Result<Vec<Hash>> {
+    pub async fn set_password(
+        &self,
+        user_id: i64,
+        password_hash: &str,
+        keep: Hash,
+    ) -> Result<Vec<Hash>> {
         let mut tx = self.db()?.begin().await?;
         query("UPDATE users SET password_hash = $1 WHERE id = $2")
             .bind(password_hash)
@@ -143,8 +164,16 @@ impl Store {
                 .bind(user_id)
                 .fetch_optional(self.db()?)
                 .await?;
-        let Some((nonce, sealed, last_step)) = row else { return Ok(None) };
-        Ok(Some(Totp { secret: self.0.cipher()?.open(Slot::Totp(user_id), &nonce, &sealed)?, last_step }))
+        let Some((nonce, sealed, last_step)) = row else {
+            return Ok(None);
+        };
+        Ok(Some(Totp {
+            secret: self
+                .0
+                .cipher()?
+                .open(Slot::Totp(user_id), &nonce, &sealed)?,
+            last_step,
+        }))
     }
 
     /// Turns TOTP on. `step` is that of the confirming code, now spent.
@@ -178,7 +207,13 @@ impl Store {
 
     pub async fn disable_totp(&self, user_id: i64, keep: Hash) -> Result<Vec<Hash>> {
         let mut tx = self.db()?.begin().await?;
-        if query("DELETE FROM totp WHERE user_id = $1").bind(user_id).execute(&mut *tx).await?.rows_affected() == 0 {
+        if query("DELETE FROM totp WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+            == 0
+        {
             return Err(Error::Conflict("totp_not_enabled"));
         }
         replace_recovery(&mut tx, user_id, &[]).await?;
@@ -197,12 +232,18 @@ impl Store {
         Ok(n.rows_affected() == 1)
     }
 
-    pub async fn set_recovery_codes(&self, user_id: i64, hashes: &[Hash], keep: Hash) -> Result<Vec<Hash>> {
+    pub async fn set_recovery_codes(
+        &self,
+        user_id: i64,
+        hashes: &[Hash],
+        keep: Hash,
+    ) -> Result<Vec<Hash>> {
         let mut tx = self.db()?.begin().await?;
-        let on: Option<i64> = query_scalar("SELECT user_id FROM totp WHERE user_id = $1 FOR UPDATE")
-            .bind(user_id)
-            .fetch_optional(&mut *tx)
-            .await?;
+        let on: Option<i64> =
+            query_scalar("SELECT user_id FROM totp WHERE user_id = $1 FOR UPDATE")
+                .bind(user_id)
+                .fetch_optional(&mut *tx)
+                .await?;
         if on.is_none() {
             return Err(Error::Conflict("totp_not_enabled"));
         }
@@ -223,17 +264,21 @@ impl Store {
     }
 
     pub async fn recovery_codes_left(&self, user_id: i64) -> Result<i64> {
-        Ok(query_scalar("SELECT count(*) FROM recovery_codes WHERE user_id = $1")
-            .bind(user_id)
-            .fetch_one(self.db()?)
-            .await?)
+        Ok(
+            query_scalar("SELECT count(*) FROM recovery_codes WHERE user_id = $1")
+                .bind(user_id)
+                .fetch_one(self.db()?)
+                .await?,
+        )
     }
 
     pub async fn passkeys(&self, user_id: i64) -> Result<Vec<PasskeyRow>> {
-        Ok(query_as("SELECT * FROM passkeys WHERE user_id = $1 ORDER BY id")
-            .bind(user_id)
-            .fetch_all(self.db()?)
-            .await?)
+        Ok(
+            query_as("SELECT * FROM passkeys WHERE user_id = $1 ORDER BY id")
+                .bind(user_id)
+                .fetch_all(self.db()?)
+                .await?,
+        )
     }
 
     pub async fn add_passkey(
@@ -263,12 +308,14 @@ impl Store {
     }
 
     pub async fn rename_passkey(&self, user_id: i64, id: i64, name: &str) -> Result<PasskeyRow> {
-        Ok(query_as("UPDATE passkeys SET name = $1 WHERE id = $2 AND user_id = $3 RETURNING *")
-            .bind(name)
-            .bind(id)
-            .bind(user_id)
-            .fetch_one(self.db()?)
-            .await?)
+        Ok(
+            query_as("UPDATE passkeys SET name = $1 WHERE id = $2 AND user_id = $3 RETURNING *")
+                .bind(name)
+                .bind(id)
+                .bind(user_id)
+                .fetch_one(self.db()?)
+                .await?,
+        )
     }
 
     pub async fn delete_passkey(&self, user_id: i64, id: i64, keep: Hash) -> Result<Vec<Hash>> {
@@ -304,11 +351,13 @@ impl Store {
     pub async fn reset_auth(cfg: &BootConfig, username: &str, password_hash: &str) -> Result<()> {
         let pool = pool(cfg, 1)?;
         let mut tx = pool.begin().await?;
-        let id: i64 = query_scalar("UPDATE users SET password_hash = $1 WHERE lower(username) = lower($2) RETURNING id")
-            .bind(password_hash)
-            .bind(username)
-            .fetch_one(&mut *tx)
-            .await?;
+        let id: i64 = query_scalar(
+            "UPDATE users SET password_hash = $1 WHERE lower(username) = lower($2) RETURNING id",
+        )
+        .bind(password_hash)
+        .bind(username)
+        .fetch_one(&mut *tx)
+        .await?;
         for q in [
             "DELETE FROM totp WHERE user_id = $1",
             "DELETE FROM recovery_codes WHERE user_id = $1",
@@ -327,7 +376,12 @@ impl Store {
         Ok(())
     }
 
-    pub async fn create_session(&self, token_hash: Hash, user_id: i64, expires_at: DateTime<Utc>) -> Result<()> {
+    pub async fn create_session(
+        &self,
+        token_hash: Hash,
+        user_id: i64,
+        expires_at: DateTime<Utc>,
+    ) -> Result<()> {
         query("INSERT INTO sessions(token_hash, user_id, created_at, auth_at, expires_at) VALUES ($1,$2,$3,$3,$4)")
             .bind(token_hash)
             .bind(user_id)
@@ -360,7 +414,10 @@ impl Store {
     }
 
     pub async fn delete_session(&self, token_hash: Hash) -> Result<()> {
-        query("DELETE FROM sessions WHERE token_hash = $1").bind(token_hash).execute(self.db()?).await?;
+        query("DELETE FROM sessions WHERE token_hash = $1")
+            .bind(token_hash)
+            .execute(self.db()?)
+            .await?;
         Ok(())
     }
 
@@ -372,7 +429,10 @@ impl Store {
             .bind(random::<32>()?)
             .execute(db)
             .await?;
-        Ok(query_scalar("SELECT value FROM meta WHERE key = $1").bind(name).fetch_one(db).await?)
+        Ok(query_scalar("SELECT value FROM meta WHERE key = $1")
+            .bind(name)
+            .fetch_one(db)
+            .await?)
     }
 
     pub async fn audit(&self, a: NewAudit) -> Result<()> {
@@ -389,26 +449,37 @@ impl Store {
 
     /// Newest first, below id `before`.
     pub async fn audit_log(&self, before: Option<i64>, limit: i64) -> Result<Vec<AuditEntry>> {
-        Ok(query_as("SELECT * FROM audit WHERE id < $1 ORDER BY id DESC LIMIT $2")
-            .bind(before.unwrap_or(i64::MAX))
-            .bind(limit)
-            .fetch_all(self.db()?)
-            .await?)
+        Ok(
+            query_as("SELECT * FROM audit WHERE id < $1 ORDER BY id DESC LIMIT $2")
+                .bind(before.unwrap_or(i64::MAX))
+                .bind(limit)
+                .fetch_all(self.db()?)
+                .await?,
+        )
     }
 }
 
 async fn replace_recovery(c: &mut PgConnection, user_id: i64, hashes: &[Hash]) -> Result<()> {
-    query("DELETE FROM recovery_codes WHERE user_id = $1").bind(user_id).execute(&mut *c).await?;
+    query("DELETE FROM recovery_codes WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *c)
+        .await?;
     for h in hashes {
-        query("INSERT INTO recovery_codes(user_id, hash) VALUES ($1,$2)").bind(user_id).bind(h).execute(&mut *c).await?;
+        query("INSERT INTO recovery_codes(user_id, hash) VALUES ($1,$2)")
+            .bind(user_id)
+            .bind(h)
+            .execute(&mut *c)
+            .await?;
     }
     Ok(())
 }
 
 async fn end_sessions(c: &mut PgConnection, user_id: i64, keep: Hash) -> Result<Vec<Hash>> {
-    Ok(query_scalar("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2 RETURNING token_hash")
-        .bind(user_id)
-        .bind(keep)
-        .fetch_all(c)
-        .await?)
+    Ok(query_scalar(
+        "DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2 RETURNING token_hash",
+    )
+    .bind(user_id)
+    .bind(keep)
+    .fetch_all(c)
+    .await?)
 }

@@ -46,18 +46,29 @@ fn filter(q: &Params) -> Result<PassageFilter, ApiError> {
 
 fn cursor(s: &str) -> Option<(DateTime<Utc>, i64)> {
     let (t, id) = s.split_once('.')?;
-    Some((DateTime::from_timestamp_millis(t.parse().ok()?)?, id.parse().ok()?))
+    Some((
+        DateTime::from_timestamp_millis(t.parse().ok()?)?,
+        id.parse().ok()?,
+    ))
 }
 
 pub async fn list(State(app): State<App>, _: User, q: Params) -> ApiResult<Json<Value>> {
     let mut f = filter(&q)?;
-    f.after = q.get("cursor").map(|c| cursor(c).ok_or_else(|| ApiError::invalid("bad cursor"))).transpose()?;
+    f.after = q
+        .get("cursor")
+        .map(|c| cursor(c).ok_or_else(|| ApiError::invalid("bad cursor")))
+        .transpose()?;
     let limit = q.number("limit")?.unwrap_or(50).clamp(1, 500);
     let mut rows = app.store.passages(&f, limit + 1).await?;
     let more = rows.len() as i64 > limit;
     rows.truncate(limit as usize);
-    let next = rows.last().filter(|_| more).map(|r| format!("{}.{}", r.started_at.timestamp_millis(), r.id));
-    Ok(Json(json!({"items": rows.iter().map(view::passage).collect::<Vec<_>>(), "next_cursor": next})))
+    let next = rows
+        .last()
+        .filter(|_| more)
+        .map(|r| format!("{}.{}", r.started_at.timestamp_millis(), r.id));
+    Ok(Json(
+        json!({"items": rows.iter().map(view::passage).collect::<Vec<_>>(), "next_cursor": next}),
+    ))
 }
 
 pub async fn show(State(app): State<App>, _: User, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
@@ -77,8 +88,16 @@ pub struct Patch {
     learn: bool,
 }
 
-pub async fn update(State(app): State<App>, u: User, Path(id): Path<i64>, Body(b): Body<Patch>) -> ApiResult<Json<Value>> {
-    let note = b.note.map(|n| util::note(&n.unwrap_or_default())).transpose()?;
+pub async fn update(
+    State(app): State<App>,
+    u: User,
+    Path(id): Path<i64>,
+    Body(b): Body<Patch>,
+) -> ApiResult<Json<Value>> {
+    let note = b
+        .note
+        .map(|n| util::note(&n.unwrap_or_default()))
+        .transpose()?;
     let mut detail = json!({"id": id, "learn": b.learn});
     if let Some(p) = b.person_id {
         detail["person_id"] = json!(p);
@@ -90,7 +109,12 @@ pub async fn update(State(app): State<App>, u: User, Path(id): Path<i64>, Body(b
     if note.is_some() {
         detail["note"] = true.into();
     }
-    let patch = PassagePatch { person_id: b.person_id, direction, note, learn: b.learn };
+    let patch = PassagePatch {
+        person_id: b.person_id,
+        direction,
+        note,
+        learn: b.learn,
+    };
     let (row, absorbed) = app.store.update_passage(id, patch).await?;
     app.audit(&u, "passage_update", detail.to_string()).await;
     super::people::audit_absorbed(&app, &u, row.person.as_ref().map(|p| p.id), &absorbed).await;
@@ -99,7 +123,8 @@ pub async fn update(State(app): State<App>, u: User, Path(id): Path<i64>, Body(b
 
 pub async fn remove(State(app): State<App>, u: User, Path(id): Path<i64>) -> ApiResult<StatusCode> {
     app.store.delete_passage(id).await?;
-    app.audit(&u, "passage_delete", json!({"id": id}).to_string()).await;
+    app.audit(&u, "passage_delete", json!({"id": id}).to_string())
+        .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -127,7 +152,11 @@ impl Lang {
 
 /// Quoted, and never a formula: spreadsheets run cells that begin like one.
 fn cell(s: &str) -> String {
-    let guard = if s.trim_start().starts_with(['=', '+', '-', '@']) || s.starts_with(['\t', '\r']) { "'" } else { "" };
+    let guard = if s.trim_start().starts_with(['=', '+', '-', '@']) || s.starts_with(['\t', '\r']) {
+        "'"
+    } else {
+        ""
+    };
     format!("\"{guard}{}\"", s.replace('"', "\"\""))
 }
 
@@ -152,7 +181,8 @@ fn csv_head(l: Lang, tz: Tz) -> String {
 }
 
 fn csv_row(p: &PassageRow, l: Lang, tz: Tz) -> String {
-    let time = |t: DateTime<Utc>| cell(&t.with_timezone(&tz).format("%Y-%m-%d %H:%M:%S").to_string());
+    let time =
+        |t: DateTime<Utc>| cell(&t.with_timezone(&tz).format("%Y-%m-%d %H:%M:%S").to_string());
     let direction = l.pick(match p.direction {
         Direction::In => ["들어옴", "In", "入室"],
         Direction::Out => ["나감", "Out", "退室"],
@@ -161,12 +191,28 @@ fn csv_row(p: &PassageRow, l: Lang, tz: Tz) -> String {
     let (name, kind, labels) = match &p.person {
         Some(x) => (
             x.name.clone().unwrap_or_else(|| {
-                format!("{} #{}", l.pick(["미등록", "Unregistered", "未登録"]), x.temp_no.unwrap_or_default())
+                format!(
+                    "{} #{}",
+                    l.pick(["미등록", "Unregistered", "未登録"]),
+                    x.temp_no.unwrap_or_default()
+                )
             }),
-            if x.registered { ["등록", "Registered", "登録"] } else { ["미등록", "Unregistered", "未登録"] },
-            x.labels.iter().map(|l| l.name.as_str()).collect::<Vec<_>>().join(", "),
+            if x.registered {
+                ["등록", "Registered", "登録"]
+            } else {
+                ["미등록", "Unregistered", "未登録"]
+            },
+            x.labels
+                .iter()
+                .map(|l| l.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
         ),
-        None => (String::new(), ["식별 안 됨", "Not identified", "未識別"], String::new()),
+        None => (
+            String::new(),
+            ["식별 안 됨", "Not identified", "未識別"],
+            String::new(),
+        ),
     };
     let similarity = p.similarity.map(|s| format!("{s:.3}")).unwrap_or_default();
     format!(
@@ -189,30 +235,55 @@ pub async fn csv(State(app): State<App>, u: User, q: Params) -> ApiResult<Respon
     let tz = app.timezone();
     let next = |f: &PassageFilter, rows: &[PassageRow]| {
         let last = rows.last().filter(|_| rows.len() as i64 == PAGE)?;
-        Some(PassageFilter { after: Some((last.started_at, last.id)), ..f.clone() })
+        Some(PassageFilter {
+            after: Some((last.started_at, last.id)),
+            ..f.clone()
+        })
     };
     // The first page before the answer starts, so that errors have a status.
     let rows = app.store.passages(&f, PAGE).await?;
-    let first = csv_head(lang, tz) + &rows.iter().map(|r| csv_row(r, lang, tz)).collect::<String>();
+    let first = csv_head(lang, tz)
+        + &rows
+            .iter()
+            .map(|r| csv_row(r, lang, tz))
+            .collect::<String>();
     let used = |k: &str| q.get(k).map(|v| (k.to_owned(), json!(v)));
-    let detail: serde_json::Map<String, Value> =
-        ["from", "to", "person_id", "label_id", "q", "direction", "kind"].into_iter().filter_map(used).collect();
-    app.audit(&u, "passage_export", Value::Object(detail).to_string()).await;
+    let detail: serde_json::Map<String, Value> = [
+        "from",
+        "to",
+        "person_id",
+        "label_id",
+        "q",
+        "direction",
+        "kind",
+    ]
+    .into_iter()
+    .filter_map(used)
+    .collect();
+    app.audit(&u, "passage_export", Value::Object(detail).to_string())
+        .await;
     let rest = stream::try_unfold(next(&f, &rows), move |f| {
         let store = app.store.clone();
         async move {
-            let Some(f) = f else { return Ok::<_, cctv_store::Error>(None) };
+            let Some(f) = f else {
+                return Ok::<_, cctv_store::Error>(None);
+            };
             let rows = store.passages(&f, PAGE).await?;
             let text: String = rows.iter().map(|r| csv_row(r, lang, tz)).collect();
             Ok(Some((text, next(&f, &rows))))
         }
     });
     let body = futures_util::StreamExt::chain(stream::once(async { Ok(first) }), rest);
-    let name = Utc::now().with_timezone(&tz).format("passages-%Y%m%d-%H%M.csv");
+    let name = Utc::now()
+        .with_timezone(&tz)
+        .format("passages-%Y%m%d-%H%M.csv");
     Ok((
         [
             (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
-            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
         ],
         axum::body::Body::from_stream(body),
     )

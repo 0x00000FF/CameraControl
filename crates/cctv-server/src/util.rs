@@ -34,12 +34,17 @@ pub fn parse_time(s: &str) -> Result<DateTime<Utc>, ApiError> {
 }
 
 /// Tells `null` (inner `None`) from an absent field (outer `None`).
-pub fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
+pub fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<Option<T>>, D::Error> {
     Option::deserialize(d).map(Some)
 }
 
 fn invalid_text(field: &str, min: usize, max: usize) -> ApiError {
-    ApiError::from(codes::INVALID_TEXT).with("field", field).with("min", min).with("max", max)
+    ApiError::from(codes::INVALID_TEXT)
+        .with("field", field)
+        .with("min", min)
+        .with("max", max)
 }
 
 /// Trimmed text for one line, `1..=max` characters.
@@ -64,7 +69,10 @@ pub fn tidy(v: impl serde::Serialize) -> serde_json::Value {
     fn walk(v: &mut Value) {
         match v {
             Value::Number(n) if n.is_f64() => {
-                if let Some(x) = n.as_f64().and_then(|x| (x as f32).to_string().parse::<f64>().ok()) {
+                if let Some(x) = n
+                    .as_f64()
+                    .and_then(|x| (x as f32).to_string().parse::<f64>().ok())
+                {
                     *v = x.into();
                 }
             }
@@ -82,9 +90,17 @@ pub fn tidy(v: impl serde::Serialize) -> serde_json::Value {
 pub struct Params(Vec<(String, String)>);
 impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Params {
     type Rejection = ApiError;
-    async fn from_request_parts(p: &mut axum::http::request::Parts, _: &S) -> Result<Self, ApiError> {
+    async fn from_request_parts(
+        p: &mut axum::http::request::Parts,
+        _: &S,
+    ) -> Result<Self, ApiError> {
         let q = p.uri.query().unwrap_or_default().as_bytes();
-        Ok(Self(url::form_urlencoded::parse(q).into_owned().filter(|p| !p.1.is_empty()).collect()))
+        Ok(Self(
+            url::form_urlencoded::parse(q)
+                .into_owned()
+                .filter(|p| !p.1.is_empty())
+                .collect(),
+        ))
     }
 }
 impl Params {
@@ -93,7 +109,11 @@ impl Params {
     }
     pub fn ids(&self, name: &str) -> Result<Vec<i64>, ApiError> {
         let all = self.0.iter().filter(|p| p.0 == name);
-        all.map(|p| p.1.parse().map_err(|_| ApiError::invalid(format!("{name} is not a number")))).collect()
+        all.map(|p| {
+            p.1.parse()
+                .map_err(|_| ApiError::invalid(format!("{name} is not a number")))
+        })
+        .collect()
     }
     pub fn number(&self, name: &str) -> Result<Option<i64>, ApiError> {
         Ok(self.ids(name)?.first().copied())
@@ -114,7 +134,8 @@ impl Params {
     /// One of a fixed set of words.
     pub fn word<T: serde::de::DeserializeOwned>(&self, name: &str) -> Result<Option<T>, ApiError> {
         let read = |v: &str| {
-            serde_json::from_value(v.into()).map_err(|_| ApiError::invalid(format!("{name} has an unknown value")))
+            serde_json::from_value(v.into())
+                .map_err(|_| ApiError::invalid(format!("{name} has an unknown value")))
         };
         self.get(name).map(read).transpose()
     }

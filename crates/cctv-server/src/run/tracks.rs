@@ -53,7 +53,11 @@ impl Tracks {
                 l.similarity = t.similarity;
             }
             if t.body.is_some() || t.face.is_some() {
-                l.points.push(TrackPoint { at: u.captured_at, body: t.body, face: t.face });
+                l.points.push(TrackPoint {
+                    at: u.captured_at,
+                    body: t.body,
+                    face: t.face,
+                });
             }
         }
     }
@@ -73,13 +77,20 @@ impl Tracks {
             let State { live, unstored } = &mut *s;
             for ((run, track_id), l) in live.iter_mut() {
                 if !l.points.is_empty() {
-                    unstored.push(TrackChunk { run: *run, track_id: *track_id, points: std::mem::take(&mut l.points) });
+                    unstored.push(TrackChunk {
+                        run: *run,
+                        track_id: *track_id,
+                        points: std::mem::take(&mut l.points),
+                    });
                 }
             }
             live.retain(|_, l| l.seen.elapsed() < FORGET);
             let excess = unstored.len().saturating_sub(MAX_CHUNKS);
             if excess > 0 {
-                tracing::error!(chunks = excess, "the database has been away too long; dropping the oldest boxes");
+                tracing::error!(
+                    chunks = excess,
+                    "the database has been away too long; dropping the oldest boxes"
+                );
                 unstored.drain(..excess);
             }
             // They stay listed until stored, so that readers miss nothing.
@@ -101,31 +112,57 @@ impl Tracks {
         let s = self.state();
         let mut points: HashMap<Key, Vec<TrackPoint>> = HashMap::new();
         let mut add = |key: Key, all: &[TrackPoint]| {
-            let mut some = all.iter().filter(|p| p.at >= from && p.at < to).copied().peekable();
+            let mut some = all
+                .iter()
+                .filter(|p| p.at >= from && p.at < to)
+                .copied()
+                .peekable();
             if some.peek().is_some() {
                 points.entry(key).or_default().extend(some);
             }
         };
-        s.unstored.iter().for_each(|c| add((c.run, c.track_id), &c.points));
+        s.unstored
+            .iter()
+            .for_each(|c| add((c.run, c.track_id), &c.points));
         s.live.iter().for_each(|(k, l)| add(*k, &l.points));
-        let guesses = s.live.iter().filter_map(|(k, l)| Some((*k, (l.person_id?, l.similarity)))).collect();
+        let guesses = s
+            .live
+            .iter()
+            .filter_map(|(k, l)| Some((*k, (l.person_id?, l.similarity))))
+            .collect();
         Pending { points, guesses }
     }
 
     /// Adds these to what the database returned.
-    pub fn complete(&self, store: &Store, mut rows: Vec<TrackRow>, pending: Pending) -> Vec<TrackRow> {
+    pub fn complete(
+        &self,
+        store: &Store,
+        mut rows: Vec<TrackRow>,
+        pending: Pending,
+    ) -> Vec<TrackRow> {
         for ((run, track_id), mut points) in pending.points {
-            match rows.iter_mut().find(|r| (r.run, r.track_id) == (run, track_id)) {
+            match rows
+                .iter_mut()
+                .find(|r| (r.run, r.track_id) == (run, track_id))
+            {
                 Some(r) => {
                     // Stored times are whole milliseconds.
-                    let known: HashSet<i64> = r.points.iter().map(|p| p.at.timestamp_millis()).collect();
+                    let known: HashSet<i64> =
+                        r.points.iter().map(|p| p.at.timestamp_millis()).collect();
                     points.retain(|p| !known.contains(&p.at.timestamp_millis()));
                     r.points.extend(points);
                     r.points.sort_by_key(|p| p.at);
                 }
                 None => {
                     points.sort_by_key(|p| p.at);
-                    rows.push(TrackRow { run, track_id, passage_id: None, person: None, similarity: None, points });
+                    rows.push(TrackRow {
+                        run,
+                        track_id,
+                        passage_id: None,
+                        person: None,
+                        similarity: None,
+                        points,
+                    });
                 }
             }
         }
@@ -133,8 +170,13 @@ impl Tracks {
             if let Some((id, similarity)) = pending.guesses.get(&(r.run, r.track_id))
                 && let Some(p) = store.label(*id)
             {
-                r.person =
-                    Some(TrackPerson { id: *id, name: p.name, temp_no: p.temp_no, registered: p.registered, color: p.color });
+                r.person = Some(TrackPerson {
+                    id: *id,
+                    name: p.name,
+                    temp_no: p.temp_no,
+                    registered: p.registered,
+                    color: p.color,
+                });
                 r.similarity = *similarity;
             }
         }

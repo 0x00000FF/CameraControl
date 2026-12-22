@@ -2,7 +2,10 @@ use crate::{
     App,
     auth::User,
     error::{ApiError, ApiResult, codes},
-    run::{live::{Item, Joined}, picture::frame_jpeg},
+    run::{
+        live::{Item, Joined},
+        picture::frame_jpeg,
+    },
 };
 use axum::{
     extract::{
@@ -12,9 +15,16 @@ use axum::{
     response::Response,
 };
 use chrono::Utc;
-use futures_util::{SinkExt, StreamExt, stream::{SplitSink, SplitStream}};
+use futures_util::{
+    SinkExt, StreamExt,
+    stream::{SplitSink, SplitStream},
+};
 use serde_json::json;
-use std::{future::Future, sync::Arc, time::{Duration, Instant}};
+use std::{
+    future::Future,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio::{
     sync::broadcast::error::RecvError,
     time::{interval, sleep, timeout},
@@ -39,7 +49,14 @@ async fn send(out: &mut Sink, m: Message) -> bool {
 }
 
 async fn close(out: &mut Sink, code: u16, reason: &'static str) {
-    let _ = timeout(Duration::from_secs(2), out.send(Message::Close(Some(CloseFrame { code, reason: reason.into() })))).await;
+    let _ = timeout(
+        Duration::from_secs(2),
+        out.send(Message::Close(Some(CloseFrame {
+            code,
+            reason: reason.into(),
+        }))),
+    )
+    .await;
 }
 
 /// Runs `f` until it ends by itself (with a close code), the viewer leaves,
@@ -98,7 +115,11 @@ where
     F: FnOnce(App, Outlet) -> Fut + Send + 'static,
     Fut: Future<Output = (Outlet, Option<(u16, &'static str)>)> + Send + 'static,
 {
-    let place = app.sockets.clone().try_acquire_owned().map_err(|_| ApiError::from(codes::BUSY))?;
+    let place = app
+        .sockets
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| ApiError::from(codes::BUSY))?;
     // Nothing is expected from viewers.
     Ok(ws.max_message_size(4096).on_upgrade(async move |ws| {
         let a = app.clone();
@@ -118,11 +139,22 @@ pub async fn video(State(app): State<App>, user: User, ws: WebSocketUpgrade) -> 
 async fn stream_video(app: &App, out: &Outlet) -> Option<(u16, &'static str)> {
     let mut ready = app.hub.live.is_ready();
     let _ = timeout(Duration::from_secs(15), ready.wait_for(|r| *r)).await;
-    let Some(Joined { header, gop, mut rest }) = app.hub.live.join() else {
+    let Some(Joined {
+        header,
+        gop,
+        mut rest,
+    }) = app.hub.live.join()
+    else {
         return Some((TRY_LATER, "no video"));
     };
-    let hello = [Message::text(json!({"codec": header.codec}).to_string()), Message::Binary(header.init.clone())];
-    for m in hello.into_iter().chain(gop.into_iter().map(|c| Message::Binary(c.data))) {
+    let hello = [
+        Message::text(json!({"codec": header.codec}).to_string()),
+        Message::Binary(header.init.clone()),
+    ];
+    for m in hello
+        .into_iter()
+        .chain(gop.into_iter().map(|c| Message::Binary(c.data)))
+    {
         if !out.send(m).await {
             return None;
         }
@@ -150,7 +182,12 @@ async fn stream_video(app: &App, out: &Outlet) -> Option<(u16, &'static str)> {
             // Too slow. Go on with the newest: what is still waiting in the
             // channel is seconds old. The end may be among what was lost.
             Err(RecvError::Lagged(_)) => {
-                let Some(j) = app.hub.live.join().filter(|j| Arc::ptr_eq(&j.header, &header)) else {
+                let Some(j) = app
+                    .hub
+                    .live
+                    .join()
+                    .filter(|j| Arc::ptr_eq(&j.header, &header))
+                else {
                     return Some((RESTART, "encoder restarted"));
                 };
                 rest = j.rest;
@@ -169,7 +206,11 @@ pub async fn events(State(app): State<App>, user: User, ws: WebSocketUpgrade) ->
 
 async fn stream_events(app: &App, out: &Outlet) {
     let mut events = app.hub.events.subscribe();
-    if !out.send(Message::text(super::status::message(app).await)).await || !out.send(Message::text(motion(app))).await {
+    if !out
+        .send(Message::text(super::status::message(app).await))
+        .await
+        || !out.send(Message::text(motion(app))).await
+    {
         return;
     }
     let mut ping = interval(PING_EVERY);
@@ -214,7 +255,9 @@ pub async fn snapshot(State(app): State<App>, _: User) -> ApiResult<Response> {
     let frame = app.hub.frames.borrow().clone().ok_or(codes::NO_VIDEO)?;
     let _permit = app.pictures.acquire().await.map_err(ApiError::internal)?;
     let began = Instant::now();
-    let jpeg = tokio::task::spawn_blocking(move || frame_jpeg(&frame, u32::MAX, 88)).await.map_err(ApiError::internal)?;
+    let jpeg = tokio::task::spawn_blocking(move || frame_jpeg(&frame, u32::MAX, 88))
+        .await
+        .map_err(ApiError::internal)?;
     tracing::debug!(ms = began.elapsed().as_millis() as u64, "snapshot");
     Ok(super::jpeg(jpeg.map_err(ApiError::internal)?))
 }

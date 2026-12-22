@@ -4,7 +4,8 @@ use super::evidence::Attest;
 use anyhow::Result;
 use cctv_capture::{CameraInfo, EncoderInfo};
 use cctv_core::{
-    CaptureStats, Config, FaceSample, Frame, Gallery, LiveFeed, MotionState, SegmentClosed, VisionEvent, config::BootConfig,
+    CaptureStats, Config, FaceSample, Frame, Gallery, LiveFeed, MotionState, SegmentClosed,
+    VisionEvent, config::BootConfig,
 };
 use futures_util::future::BoxFuture;
 use serde_json::Value;
@@ -43,7 +44,12 @@ pub trait Recognizer: Send + Sync {
 
 /// All but `start_capture` may block.
 pub trait Devices: Send + Sync {
-    fn start_capture(&self, cfg: &Config, segments: mpsc::Sender<SegmentClosed>, cancel: CancellationToken) -> Result<Capture>;
+    fn start_capture(
+        &self,
+        cfg: &Config,
+        segments: mpsc::Sender<SegmentClosed>,
+        cancel: CancellationToken,
+    ) -> Result<Capture>;
     fn load_vision(&self, cfg: &Config) -> Result<Arc<dyn Recognizer>>;
     fn cameras(&self) -> Vec<CameraInfo>;
     /// As in docs/API.md.
@@ -73,7 +79,12 @@ impl Recognizer for cctv_vision::Engine {
 }
 
 impl Devices for Real {
-    fn start_capture(&self, cfg: &Config, segments: mpsc::Sender<SegmentClosed>, cancel: CancellationToken) -> Result<Capture> {
+    fn start_capture(
+        &self,
+        cfg: &Config,
+        segments: mpsc::Sender<SegmentClosed>,
+        cancel: CancellationToken,
+    ) -> Result<Capture> {
         let h = cctv_capture::start(cfg, segments, cancel)?;
         Ok(Capture {
             frames: h.frames.clone(),

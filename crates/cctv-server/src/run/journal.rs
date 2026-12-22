@@ -58,7 +58,11 @@ pub async fn run(app: App) {
         let state = changes.borrow_and_update().clone();
         let mut ended = false;
         if state.active {
-            let m = motion.get_or_insert(MotionSpan { started_at: now, ended_at: now, peak: 0.0 });
+            let m = motion.get_or_insert(MotionSpan {
+                started_at: now,
+                ended_at: now,
+                peak: 0.0,
+            });
             m.ended_at = now;
             m.peak = m.peak.max(state.score);
         } else if let Some(mut m) = motion.take() {
@@ -70,10 +74,22 @@ pub async fn run(app: App) {
         let down = app.is_configured() && !app.hub.stats.borrow().online;
         match (down, offline_since) {
             // At start the camera has not been seen since the server went down.
-            (true, None) => offline_since = Some(if now - began < Duration::seconds(3) { began } else { now }),
+            (true, None) => {
+                offline_since = Some(if now - began < Duration::seconds(3) {
+                    began
+                } else {
+                    now
+                })
+            }
             (false, Some(since)) => {
                 if now - since >= MIN_OUTAGE {
-                    unsaved.outages.insert((OutageKind::Camera, since), Span { started_at: since, ended_at: now });
+                    unsaved.outages.insert(
+                        (OutageKind::Camera, since),
+                        Span {
+                            started_at: since,
+                            ended_at: now,
+                        },
+                    );
                 }
                 offline_since = None;
                 ended = true;
@@ -89,7 +105,13 @@ pub async fn run(app: App) {
             unsaved.motion.insert(m.started_at, m.clone());
         }
         if let Some(since) = offline_since.filter(|s| now - *s >= MIN_OUTAGE) {
-            unsaved.outages.insert((OutageKind::Camera, since), Span { started_at: since, ended_at: now });
+            unsaved.outages.insert(
+                (OutageKind::Camera, since),
+                Span {
+                    started_at: since,
+                    ended_at: now,
+                },
+            );
         }
         while unsaved.motion.len() > MAX_UNSAVED {
             unsaved.motion.pop_first();
@@ -98,7 +120,13 @@ pub async fn run(app: App) {
             if app.is_configured() {
                 let last = app.store.heartbeat(now).await?;
                 if !beaten && let Some(last) = last.filter(|l| began - *l > MAX_SILENCE) {
-                    unsaved.outages.insert((OutageKind::Server, last), Span { started_at: last, ended_at: began });
+                    unsaved.outages.insert(
+                        (OutageKind::Server, last),
+                        Span {
+                            started_at: last,
+                            ended_at: began,
+                        },
+                    );
                 }
                 beaten = true;
             }
@@ -131,10 +159,16 @@ pub async fn previews(app: App) {
         let pre_roll = Duration::seconds(app.settings.load().0.recording.pre_roll_seconds.into());
         let now = Utc::now();
         // Often enough that one always falls into the pre-roll.
-        let every = if recording { step } else { step.min(pre_roll.max(Duration::seconds(2)) / 2) };
+        let every = if recording {
+            step
+        } else {
+            step.min(pre_roll.max(Duration::seconds(2)) / 2)
+        };
         if now - last_made >= every || (recording && now - last_kept >= step) {
             let frame = app.hub.frames.borrow().clone();
-            let Some(f) = frame.filter(|f| f.captured_at > last_made) else { continue };
+            let Some(f) = frame.filter(|f| f.captured_at > last_made) else {
+                continue;
+            };
             let at = f.captured_at;
             let made = tokio::task::spawn_blocking(move || frame_jpeg(&f, PREVIEW_WIDTH, 70)).await;
             match made {

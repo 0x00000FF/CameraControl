@@ -44,7 +44,8 @@ fn tracks_message(app: &App, u: &TrackUpdate) -> String {
             v
         })
         .collect();
-    json!({"type": "tracks", "captured_at": crate::util::rfc3339(u.captured_at), "tracks": tracks}).to_string()
+    json!({"type": "tracks", "captured_at": crate::util::rfc3339(u.captured_at), "tracks": tracks})
+        .to_string()
 }
 
 /// Runs until every sender is gone.
@@ -71,11 +72,17 @@ pub async fn run(app: App, mut rx: mpsc::UnboundedReceiver<Job>) {
 
 async fn flush(app: &App, waiting: &mut VecDeque<(Job, u32)>) {
     while let Some(((run, p), tries)) = waiting.front_mut() {
-        let stored = tokio::time::timeout(Duration::from_secs(30), app.store.insert_passage(*run, p.clone())).await;
+        let stored = tokio::time::timeout(
+            Duration::from_secs(30),
+            app.store.insert_passage(*run, p.clone()),
+        )
+        .await;
         match stored {
             Ok(Ok(row)) => {
                 app.tracks.passage_stored(*run, p.track_id);
-                app.hub.publish(json!({"type": "passage", "passage": view::passage(&row)}).to_string());
+                app.hub.publish(
+                    json!({"type": "passage", "passage": view::passage(&row)}).to_string(),
+                );
             }
             Ok(Err(e @ (Error::Unavailable(_) | Error::StorageUnavailable(_)))) => {
                 tracing::warn!("a passage has to wait: {e}");

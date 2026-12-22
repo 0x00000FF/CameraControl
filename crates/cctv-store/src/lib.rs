@@ -28,14 +28,18 @@ mod timeline;
 mod tracks;
 
 pub use accounts::{AuditEntry, NewAudit, PasskeyRow, Session, Totp, User};
-pub use adopt::{Adopted, Adoption, Encrypted, Footage, Found, inspect_database, inspect_directory};
+pub use adopt::{
+    Adopted, Adoption, Encrypted, Footage, Found, inspect_database, inspect_directory,
+};
 pub use backup::{Backup, Manifest, Summary, list_backups, read_backup};
 pub use crypto::RecoveryKey;
-pub use evidence::{Evidence, Hashed, Integrity, IntegrityCheck, Sha256, Stamp, StampJob, StampState, ToHash};
+pub use evidence::{
+    Evidence, Hashed, Integrity, IntegrityCheck, Sha256, Stamp, StampJob, StampState, ToHash,
+};
 pub use files::Disk;
-pub use locations::Space;
 pub use hold::{Hold, HoldReason, WouldDelete};
 pub use labels::{LABEL_COLORS, Label};
+pub use locations::Space;
 pub use locations::StorageState;
 pub use passages::{PassageFilter, PassageKind, PassagePatch, PassageRow, PersonRef, Today};
 pub use people::{FaceRow, PeopleFilter, PersonRow};
@@ -48,7 +52,10 @@ pub use zeroize::Zeroizing;
 
 use anyhow::{Result as AnyResult, anyhow, ensure};
 use arc_swap::{ArcSwap, ArcSwapOption};
-use cctv_core::{Gallery, config::{BootConfig, Settings}};
+use cctv_core::{
+    Gallery,
+    config::{BootConfig, Settings},
+};
 use chrono::{DateTime, Duration, SubsecRound, Utc};
 use sqlx::{
     ConnectOptions, PgConnection, PgPool,
@@ -92,13 +99,18 @@ impl From<sqlx::Error> for Error {
         use sqlx::Error as E;
         match &e {
             E::RowNotFound => Error::NotFound,
-            E::Io(_) | E::Tls(_) | E::Protocol(_) | E::PoolTimedOut | E::PoolClosed | E::WorkerCrashed => {
-                Error::Unavailable(e.to_string())
-            }
+            E::Io(_)
+            | E::Tls(_)
+            | E::Protocol(_)
+            | E::PoolTimedOut
+            | E::PoolClosed
+            | E::WorkerCrashed => Error::Unavailable(e.to_string()),
             // Connection trouble, resources, shutdown and startup, read-only standby.
             E::Database(d)
                 if d.code().is_some_and(|c| {
-                    ["08", "53", "57P"].iter().any(|p| c.starts_with(p)) || c == "57014" || c == "25006"
+                    ["08", "53", "57P"].iter().any(|p| c.starts_with(p))
+                        || c == "57014"
+                        || c == "25006"
                 }) =>
             {
                 Error::Unavailable(e.to_string())
@@ -170,7 +182,11 @@ fn pool(cfg: &BootConfig, max: u32) -> AnyResult<PgPool> {
     let opts = PgConnectOptions::from_str(&pg::readable(&cfg.database.url))
         .map_err(|_| anyhow!("database.url is not a valid PostgreSQL URL"))?
         .application_name("cctv-server")
-        .options([("statement_timeout", "20s"), ("lock_timeout", "10s"), ("idle_in_transaction_session_timeout", "30s")])
+        .options([
+            ("statement_timeout", "20s"),
+            ("lock_timeout", "10s"),
+            ("idle_in_transaction_session_timeout", "30s"),
+        ])
         .disable_statement_logging();
     Ok(PgPoolOptions::new()
         .max_connections(max)
@@ -255,20 +271,31 @@ impl Store {
             },
         }
         let dir: Option<String> =
-            query_scalar("SELECT value->'storage'->>'data_dir' FROM settings").fetch_optional(&mut *c).await?.flatten();
+            query_scalar("SELECT value->'storage'->>'data_dir' FROM settings")
+                .fetch_optional(&mut *c)
+                .await?
+                .flatten();
         drop(c);
         self.load_locations().await?;
         let l = self.blocking(move |i| {
             let real = dir.and_then(|d| std::path::Path::new(&d).canonicalize().ok());
-            Ok(i.locations.load().values().find(|l| real.as_deref() == Some(l.dir.root()) && l.is_present()).cloned())
+            Ok(i.locations
+                .load()
+                .values()
+                .find(|l| real.as_deref() == Some(l.dir.root()) && l.is_present())
+                .cloned())
         });
         match l.await? {
             Some(l) => match self.backup_into(&l.dir).await {
-                Err(Error::Internal(e)) => Err(Error::Internal(e.context("no backup, hence no upgrade of the database"))),
+                Err(Error::Internal(e)) => Err(Error::Internal(
+                    e.context("no backup, hence no upgrade of the database"),
+                )),
                 r => r.map(drop),
             },
             None => {
-                tracing::warn!("upgrading the database without a backup: no storage directory is available");
+                tracing::warn!(
+                    "upgrading the database without a backup: no storage directory is available"
+                );
                 Ok(())
             }
         }
@@ -300,13 +327,19 @@ impl Store {
         f: impl FnOnce(&Inner) -> AnyResult<T> + Send + 'static,
     ) -> Result<T> {
         let i = self.0.clone();
-        Ok(tokio::task::spawn_blocking(move || f(&i)).await.map_err(|e| Error::Internal(e.into()))??)
+        Ok(tokio::task::spawn_blocking(move || f(&i))
+            .await
+            .map_err(|e| Error::Internal(e.into()))??)
     }
 
     /// Starts a change to people or faces. Finish it with [`PeopleTx::commit`].
     pub(crate) async fn people_tx(&self) -> Result<PeopleTx<'_>> {
         let guard = self.0.people.lock().await;
-        Ok(PeopleTx { store: self, tx: self.db()?.begin().await?, _guard: guard })
+        Ok(PeopleTx {
+            store: self,
+            tx: self.db()?.begin().await?,
+            _guard: guard,
+        })
     }
 
     /// Reads a file named by the database. The row may outlive the file for
@@ -314,7 +347,9 @@ impl Store {
     pub(crate) async fn file(&self, at: Option<FileRef>) -> Result<Vec<u8>> {
         let (location, rel) = at.ok_or(Error::NotFound)?;
         let l = self.location(location).await?;
-        self.blocking(move |_| l.dir.read(&rel)).await.map_err(not_found_if_missing)
+        self.blocking(move |_| l.dir.read(&rel))
+            .await
+            .map_err(not_found_if_missing)
     }
 }
 
@@ -343,7 +378,10 @@ impl PeopleTx<'_> {
         i.publish(g);
         drop(self._guard);
         if let Err(e) = self.store.empty_trash().await {
-            tracing::error!(error = format!("{e:#}"), "could not delete files; will retry");
+            tracing::error!(
+                error = format!("{e:#}"),
+                "could not delete files; will retry"
+            );
         }
         Ok(())
     }
@@ -361,7 +399,9 @@ impl Inner {
     }
 
     pub(crate) fn cipher(&self) -> Result<&crypto::Cipher> {
-        self.cipher.get().ok_or_else(|| Error::Unavailable("key not loaded yet".into()))
+        self.cipher
+            .get()
+            .ok_or_else(|| Error::Unavailable("key not loaded yet".into()))
     }
 
     fn publish(&self, (gallery, directory): Loaded) {
@@ -387,8 +427,9 @@ impl Inner {
             None => crypto::Cipher::create(&self.key_file)?,
         };
         // A sealed constant tells a wrong key from a damaged row.
-        let check: Option<Vec<u8>> =
-            query_scalar("SELECT value FROM meta WHERE key = 'key_check'").fetch_optional(&self.pool).await?;
+        let check: Option<Vec<u8>> = query_scalar("SELECT value FROM meta WHERE key = 'key_check'")
+            .fetch_optional(&self.pool)
+            .await?;
         let good = check.is_some_and(|v| backup::opens(&cipher, &v));
         if !good {
             if encrypted > 0 {
@@ -419,7 +460,10 @@ impl Inner {
         let mut gallery = Vec::with_capacity(rows.len());
         for (id, person_id, nonce, sealed) in rows {
             match cipher.open_embedding(crypto::Slot::Face(id), &nonce, &sealed) {
-                Ok(embedding) => gallery.push(cctv_core::GalleryEntry { person_id, embedding }),
+                Ok(embedding) => gallery.push(cctv_core::GalleryEntry {
+                    person_id,
+                    embedding,
+                }),
                 Err(e) => tracing::error!(face = id, "skipping a damaged face: {e}"),
             }
         }
@@ -432,7 +476,17 @@ impl Inner {
         .await?;
         let directory = people
             .into_iter()
-            .map(|(id, name, temp_no, registered, color)| (id, PersonLabel { name, temp_no, registered, color }))
+            .map(|(id, name, temp_no, registered, color)| {
+                (
+                    id,
+                    PersonLabel {
+                        name,
+                        temp_no,
+                        registered,
+                        color,
+                    },
+                )
+            })
             .collect();
         Ok((gallery, directory))
     }
@@ -474,17 +528,26 @@ impl Store {
                         for p in paths {
                             // Asked each time: a disk that just went away has
                             // not lost its files.
-                            ensure!(at.is_present(), "{} is not mounted any more", at.dir.root().display());
+                            ensure!(
+                                at.is_present(),
+                                "{} is not mounted any more",
+                                at.dir.root().display()
+                            );
                             match at.dir.delete(&p) {
                                 Ok(()) => {
                                     // Not today's: capture may be about to use it.
-                                    if recordings::day_of(&p).is_some_and(|d| d < old.date_naive()) {
+                                    if recordings::day_of(&p).is_some_and(|d| d < old.date_naive())
+                                    {
                                         at.dir.prune_parents(&p);
                                     }
                                     done.push(p);
                                 }
                                 Err(e) => {
-                                    tracing::error!(path = p, error = format!("{e:#}"), "could not delete a file; will retry")
+                                    tracing::error!(
+                                        path = p,
+                                        error = format!("{e:#}"),
+                                        "could not delete a file; will retry"
+                                    )
                                 }
                             }
                         }
@@ -508,7 +571,8 @@ impl Store {
 /// Lists files for deletion now.
 pub(crate) async fn trash(c: &mut PgConnection, files: &[FileRef]) -> Result<()> {
     if !files.is_empty() {
-        let (locations, paths): (Vec<i64>, Vec<&str>) = files.iter().map(|f| (f.0, f.1.as_str())).unzip();
+        let (locations, paths): (Vec<i64>, Vec<&str>) =
+            files.iter().map(|f| (f.0, f.1.as_str())).unzip();
         query(
             "INSERT INTO trash(location_id, path, not_before)
              SELECT DISTINCT l, p, now() FROM unnest($1::bigint[], $2::text[]) x(l, p)
@@ -523,7 +587,11 @@ pub(crate) async fn trash(c: &mut PgConnection, files: &[FileRef]) -> Result<()>
 }
 
 pub(crate) async fn untrash(c: &mut PgConnection, location: i64, paths: &[String]) -> Result<()> {
-    query("DELETE FROM trash WHERE location_id = $1 AND path = ANY($2)").bind(location).bind(paths).execute(c).await?;
+    query("DELETE FROM trash WHERE location_id = $1 AND path = ANY($2)")
+        .bind(location)
+        .bind(paths)
+        .execute(c)
+        .await?;
     Ok(())
 }
 
@@ -539,5 +607,10 @@ pub(crate) fn number_in(q: &str) -> Option<i64> {
 }
 
 pub(crate) fn like(q: &str) -> String {
-    format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"))
+    format!(
+        "%{}%",
+        q.replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    )
 }

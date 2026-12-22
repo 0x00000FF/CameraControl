@@ -36,7 +36,11 @@ impl Default for Hub {
     }
 }
 
-fn relay<T: Clone + Send + Sync + 'static>(tasks: &mut JoinSet<()>, mut from: watch::Receiver<T>, to: watch::Sender<T>) {
+fn relay<T: Clone + Send + Sync + 'static>(
+    tasks: &mut JoinSet<()>,
+    mut from: watch::Receiver<T>,
+    to: watch::Sender<T>,
+) {
     tasks.spawn(async move {
         loop {
             let v = from.borrow_and_update().clone();

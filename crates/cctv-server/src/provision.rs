@@ -12,7 +12,10 @@ use cctv_core::config::BootConfig;
 use cctv_store::{Error, NewAudit, Store};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{path::PathBuf, time::{Duration, Instant}};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,7 +32,14 @@ pub const FAILED: i32 = 1;
 pub const ALREADY_SET_UP: i32 = 3;
 
 pub fn failure(p: &Problem) -> Failure {
-    (json!({ "error": p }), if p.code == codes::ALREADY_SET_UP.code { ALREADY_SET_UP } else { FAILED })
+    (
+        json!({ "error": p }),
+        if p.code == codes::ALREADY_SET_UP.code {
+            ALREADY_SET_UP
+        } else {
+            FAILED
+        },
+    )
 }
 
 pub fn from_api(e: ApiError) -> Failure {
@@ -42,18 +52,26 @@ pub fn from_api(e: ApiError) -> Failure {
 
 /// The parser's own message may quote the input, secrets included.
 pub fn bad_input(e: serde_json::Error) -> Failure {
-    from_api(ApiError::invalid(format!("the input, line {} column {}", e.line(), e.column())))
+    from_api(ApiError::invalid(format!(
+        "the input, line {} column {}",
+        e.line(),
+        e.column()
+    )))
 }
 
 pub fn from_store(e: Error) -> ApiError {
     match e {
-        Error::Internal(e) if e.downcast_ref::<cctv_store::PathError>().is_none() => ApiError::detail(codes::DATABASE_UNUSABLE, e),
+        Error::Internal(e) if e.downcast_ref::<cctv_store::PathError>().is_none() => {
+            ApiError::detail(codes::DATABASE_UNUSABLE, e)
+        }
         e => e.into(),
     }
 }
 
 /// Gives a database that is starting half a minute.
-pub async fn wait<T, F: Future<Output = cctv_store::Result<T>>>(mut f: impl FnMut() -> F) -> Result<T, ApiError> {
+pub async fn wait<T, F: Future<Output = cctv_store::Result<T>>>(
+    mut f: impl FnMut() -> F,
+) -> Result<T, ApiError> {
     let began = Instant::now();
     loop {
         match f().await {
@@ -94,7 +112,12 @@ pub async fn run(boot: &BootConfig, devices: &dyn Devices, input: &str) -> Resul
         })?;
         if old != new {
             let detail = validate::changes(&old, &new).to_string();
-            let audit = NewAudit { username: Some(username.clone()), action: "settings_update", detail, ip: None };
+            let audit = NewAudit {
+                username: Some(username.clone()),
+                action: "settings_update",
+                detail,
+                ip: None,
+            };
             store.save_settings(version, &new, audit).await?;
         }
         // Footage of a lost database. The pause came with the directory.
@@ -104,7 +127,14 @@ pub async fn run(boot: &BootConfig, devices: &dyn Devices, input: &str) -> Resul
         // Last: once it exists, everything is done.
         let hash = password::hash(i.password).await;
         store.create_first_user(&username, &hash).await?;
-        store.audit(NewAudit { username: Some(username.clone()), action: "setup", detail: "installer".into(), ip: None }).await?;
+        store
+            .audit(NewAudit {
+                username: Some(username.clone()),
+                action: "setup",
+                detail: "installer".into(),
+                ip: None,
+            })
+            .await?;
         Ok(json!({
             "status": "ok",
             "username": username,

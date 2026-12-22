@@ -6,7 +6,10 @@ use cctv_core::{
     Direction, EMBEDDING_DIM, Embedding, FaceSample, Passage,
     config::{BootConfig, Settings},
 };
-use cctv_server::{App, build, run::fake::{CAMERA, Fake}};
+use cctv_server::{
+    App, build,
+    run::fake::{CAMERA, Fake},
+};
 use cctv_store::PassageRow;
 use chrono::{DateTime, Utc};
 use reqwest::{Method, RequestBuilder};
@@ -15,7 +18,10 @@ use std::{
     collections::BTreeMap,
     net::SocketAddr,
     path::PathBuf,
-    sync::{Arc, Mutex, atomic::{AtomicI64, Ordering}},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicI64, Ordering},
+    },
     time::Duration,
 };
 use tempfile::TempDir;
@@ -69,8 +75,16 @@ impl Rig {
         let server = build(boot.clone(), Arc::new(fake), CancellationToken::new()).unwrap();
         let app = server.app.clone();
         let task = tokio::spawn(server.run(listener));
-        let r = Self { tmp, boot, app, addr, attest, task };
-        r.until("the store is ready", async || r.app.store.is_ready()).await;
+        let r = Self {
+            tmp,
+            boot,
+            app,
+            addr,
+            attest,
+            task,
+        };
+        r.until("the store is ready", async || r.app.store.is_ready())
+            .await;
         r
     }
 
@@ -86,13 +100,22 @@ impl Rig {
     }
 
     pub fn dir(&self, name: &str) -> PathBuf {
-        self.tmp.path().canonicalize().unwrap().join("disks").join(name)
+        self.tmp
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("disks")
+            .join(name)
     }
 
     pub async fn set_up(&self) {
         std::fs::create_dir_all(self.dir("a")).unwrap();
         let hash = cctv_server::auth::password::hash(PASSWORD.into()).await;
-        self.app.store.create_first_user("admin", &hash).await.unwrap();
+        self.app
+            .store
+            .create_first_user("admin", &hash)
+            .await
+            .unwrap();
         self.settings(|s| {
             s.storage.data_dir = Some(self.dir("a"));
             s.storage.min_free_gb = 1;
@@ -104,11 +127,19 @@ impl Rig {
     pub async fn settings(&self, f: impl FnOnce(&mut Settings)) {
         let (mut s, v) = self.app.store.settings().await.unwrap();
         f(&mut s);
-        let audit = cctv_store::NewAudit { username: None, action: "test", detail: String::new(), ip: None };
+        let audit = cctv_store::NewAudit {
+            username: None,
+            action: "test",
+            detail: String::new(),
+            ip: None,
+        };
         self.app.store.save_settings(v, &s, audit).await.unwrap();
         let ready = async || {
             let now = self.app.settings.load().1 == v + 1;
-            now && matches!(self.app.store.storage_state().await, Ok(cctv_store::StorageState::Ready))
+            now && matches!(
+                self.app.store.storage_state().await,
+                Ok(cctv_store::StorageState::Ready)
+            )
         };
         self.until("settings are taken over", ready).await;
     }
@@ -119,16 +150,29 @@ impl Rig {
             (s.camera.width, s.camera.height, s.camera.fps) = (640, 360, 15);
         })
         .await;
-        self.until("the camera is online", async || self.app.hub.stats.borrow().online).await;
+        self.until("the camera is online", async || {
+            self.app.hub.stats.borrow().online
+        })
+        .await;
     }
 
     pub fn client(&self) -> Client {
-        Client { base: format!("http://{}", self.addr), http: reqwest::Client::new(), jar: Default::default(), from: None }
+        Client {
+            base: format!("http://{}", self.addr),
+            http: reqwest::Client::new(),
+            jar: Default::default(),
+            from: None,
+        }
     }
 
     pub async fn sign_in(&self) -> Client {
         let c = self.client();
-        let (status, body) = c.post("/api/session", json!({"username": "admin", "password": PASSWORD})).await;
+        let (status, body) = c
+            .post(
+                "/api/session",
+                json!({"username": "admin", "password": PASSWORD}),
+            )
+            .await;
         assert_eq!((status, &body), (200, &json!({"status": "ok"})));
         c
     }
@@ -146,9 +190,19 @@ impl Rig {
     pub async fn pass(&self, at: DateTime<Utc>, face: Option<Embedding>) -> PassageRow {
         self.pass_track(at, face, next_run(), 1).await
     }
-    pub async fn pass_track(&self, at: DateTime<Utc>, face: Option<Embedding>, run: i64, track_id: u64) -> PassageRow {
+    pub async fn pass_track(
+        &self,
+        at: DateTime<Utc>,
+        face: Option<Embedding>,
+        run: i64,
+        track_id: u64,
+    ) -> PassageRow {
         let p = passage(at, face, track_id);
-        self.app.store.insert_passage(run, Arc::new(p)).await.unwrap()
+        self.app
+            .store
+            .insert_passage(run, Arc::new(p))
+            .await
+            .unwrap()
     }
 }
 
@@ -165,7 +219,11 @@ pub fn passage(at: DateTime<Utc>, face: Option<Embedding>, track_id: u64) -> Pas
         direction: Direction::In,
         person_id: None,
         similarity: None,
-        face: face.map(|embedding| FaceSample { embedding, quality: 0.8, crop_jpeg: picture(100, 100, [90, 90, 90]) }),
+        face: face.map(|embedding| FaceSample {
+            embedding,
+            quality: 0.8,
+            crop_jpeg: picture(100, 100, [90, 90, 90]),
+        }),
         snapshot_jpeg: picture(64, 36, [10, 200, 10]),
     }
 }
@@ -180,7 +238,8 @@ pub fn embedding(who: usize) -> Embedding {
 pub const RED: [u8; 3] = [220, 60, 60];
 
 pub fn picture(w: u32, h: u32, c: [u8; 3]) -> Vec<u8> {
-    cctv_server::run::picture::encode(&image::RgbImage::from_pixel(w, h, image::Rgb(c)), 90).unwrap()
+    cctv_server::run::picture::encode(&image::RgbImage::from_pixel(w, h, image::Rgb(c)), 90)
+        .unwrap()
 }
 
 pub struct Client {
@@ -198,7 +257,11 @@ pub struct Answer {
 }
 impl Answer {
     pub fn json(&self) -> Value {
-        if self.body.is_empty() { Value::Null } else { serde_json::from_slice(&self.body).expect("JSON") }
+        if self.body.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&self.body).expect("JSON")
+        }
     }
     pub fn header(&self, name: &str) -> &str {
         self.headers.get(name).map_or("", |v| v.to_str().unwrap())
@@ -207,10 +270,19 @@ impl Answer {
 
 impl Client {
     pub fn cookies(&self) -> String {
-        self.jar.lock().unwrap().iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ")
+        self.jar
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join("; ")
     }
     pub fn request(&self, m: Method, path: &str) -> RequestBuilder {
-        let mut r = self.http.request(m, format!("{}{path}", self.base)).header("origin", ORIGIN);
+        let mut r = self
+            .http
+            .request(m, format!("{}{path}", self.base))
+            .header("origin", ORIGIN);
         if let Some(ip) = &self.from {
             r = r.header("x-forwarded-for", ip);
         }
@@ -219,7 +291,11 @@ impl Client {
     pub async fn send(&self, r: RequestBuilder) -> Answer {
         let r = r.send().await.unwrap();
         self.keep_cookies(r.headers());
-        Answer { status: r.status().as_u16(), headers: r.headers().clone(), body: r.bytes().await.unwrap().to_vec() }
+        Answer {
+            status: r.status().as_u16(),
+            headers: r.headers().clone(),
+            body: r.bytes().await.unwrap().to_vec(),
+        }
     }
     fn keep_cookies(&self, h: &reqwest::header::HeaderMap) {
         let mut jar = self.jar.lock().unwrap();
@@ -261,7 +337,9 @@ impl Client {
     pub async fn upload(&self, path: &str, image: Vec<u8>) -> (u16, Value) {
         let part = reqwest::multipart::Part::bytes(image).file_name("x.jpg");
         let form = reqwest::multipart::Form::new().part("image", part);
-        let a = self.send(self.request(Method::POST, path).multipart(form)).await;
+        let a = self
+            .send(self.request(Method::POST, path).multipart(form))
+            .await;
         (a.status, a.json())
     }
 
@@ -269,14 +347,21 @@ impl Client {
     pub async fn configure(&self, query: &str, f: impl FnOnce(&mut Value)) -> (u16, Value) {
         let (_, mut v) = self.get("/api/settings").await;
         f(&mut v["settings"]);
-        self.put(&format!("/api/settings{query}"), json!({"version": v["version"], "settings": v["settings"]})).await
+        self.put(
+            &format!("/api/settings{query}"),
+            json!({"version": v["version"], "settings": v["settings"]}),
+        )
+        .await
     }
 
     pub async fn socket(&self, path: &str, origin: &str) -> Result<Socket, u16> {
         use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest};
-        let mut r = format!("{}{path}", self.base.replace("http", "ws")).into_client_request().unwrap();
+        let mut r = format!("{}{path}", self.base.replace("http", "ws"))
+            .into_client_request()
+            .unwrap();
         r.headers_mut().insert("origin", origin.parse().unwrap());
-        r.headers_mut().insert("cookie", self.cookies().parse().unwrap());
+        r.headers_mut()
+            .insert("cookie", self.cookies().parse().unwrap());
         match tokio_tungstenite::connect_async(r).await {
             Ok((ws, _)) => Ok(ws),
             Err(tungstenite::Error::Http(r)) => Err(r.status().as_u16()),
@@ -285,7 +370,8 @@ impl Client {
     }
 }
 
-pub type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+pub type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 pub fn code(v: &Value) -> &str {
     v["error"]["code"].as_str().unwrap_or("")
@@ -301,5 +387,11 @@ pub fn footage(r: &Rig, at: DateTime<Utc>, seconds: i64) -> cctv_core::SegmentCl
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("{}.mp4", at.format("%Y-%m-%dT%H-%M-%S%.3f%z")));
     std::fs::write(&path, (0..100_000).map(|i| i as u8).collect::<Vec<_>>()).unwrap();
-    cctv_core::SegmentClosed { path, started_at: at, ended_at: at + chrono::Duration::seconds(seconds), bytes: 100_000, had_motion: true }
+    cctv_core::SegmentClosed {
+        path,
+        started_at: at,
+        ended_at: at + chrono::Duration::seconds(seconds),
+        bytes: 100_000,
+        had_motion: true,
+    }
 }

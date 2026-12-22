@@ -4,7 +4,10 @@ use super::{
     devices::{Capture, Recognizer},
     passages,
 };
-use crate::{App, error::{Problem, codes}};
+use crate::{
+    App,
+    error::{Problem, codes},
+};
 use cctv_core::{Config, SegmentClosed, config::Settings};
 use cctv_store::{Error, StorageState};
 use chrono::Utc;
@@ -104,7 +107,10 @@ impl Supervisor {
     }
     /// The models, if they are loaded.
     pub fn engine(&self) -> Option<Arc<dyn Recognizer>> {
-        self.engine.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.engine
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
     fn set_engine(&self, e: Option<Arc<dyn Recognizer>>) {
         *self.engine.write().unwrap_or_else(|e| e.into_inner()) = e;
@@ -130,7 +136,10 @@ pub async fn run(app: App) {
 impl Running {
     /// `provision` changes settings from outside this process.
     async fn follow_database(&mut self, app: &App) {
-        let Ok(Ok((new, version))) = timeout(Duration::from_secs(5), app.store.settings()).await else { return };
+        let Ok(Ok((new, version))) = timeout(Duration::from_secs(5), app.store.settings()).await
+        else {
+            return;
+        };
         let old = app.settings.load_full();
         if version == old.1 {
             return;
@@ -163,7 +172,10 @@ impl Running {
         };
         let storage = check_storage(app, &cfg.storage.data_dir, self.capture.is_some()).await;
         if storage.is_some() && self.capture.is_some() {
-            tracing::error!("recording stops: {}", storage.as_ref().map_or("", |p| &p.message));
+            tracing::error!(
+                "recording stops: {}",
+                storage.as_ref().map_or("", |p| &p.message)
+            );
             self.stop_capture(app).await;
         }
         let usable = storage.is_none();
@@ -186,19 +198,28 @@ impl Running {
     }
 
     fn start_capture(&mut self, app: &App, cfg: &Config) {
-        let Some(segments) = get(&app.supervisor.segments) else { return };
+        let Some(segments) = get(&app.supervisor.segments) else {
+            return;
+        };
         let cancel = CancellationToken::new();
         match app.devices.start_capture(cfg, segments, cancel.clone()) {
             Ok(c) => {
                 let relays = app.hub.attach(&c);
                 let Capture { join, .. } = c;
-                self.capture = Some(RunningCapture { cancel, join, _relays: relays });
+                self.capture = Some(RunningCapture {
+                    cancel,
+                    join,
+                    _relays: relays,
+                });
                 self.capture_retry = None;
                 set(&app.supervisor.capture_error, None);
             }
             Err(e) => {
                 tracing::error!("capture does not start: {e:#}");
-                set(&app.supervisor.capture_error, Some(Problem::detail(codes::CAPTURE_FAILED, e)));
+                set(
+                    &app.supervisor.capture_error,
+                    Some(Problem::detail(codes::CAPTURE_FAILED, e)),
+                );
                 self.capture_retry = Some(Instant::now() + RETRY_CAPTURE);
             }
         }
@@ -244,7 +265,9 @@ impl Running {
         let cancel = CancellationToken::new();
         let (tx, rx) = mpsc::channel(64);
         // Unique also if vision restarts within a millisecond.
-        let run = app.last_run.fetch_max(Utc::now().timestamp_millis(), Ordering::SeqCst);
+        let run = app
+            .last_run
+            .fetch_max(Utc::now().timestamp_millis(), Ordering::SeqCst);
         let run = run.max(Utc::now().timestamp_millis() - 1) + 1;
         app.last_run.fetch_max(run, Ordering::SeqCst);
         tokio::spawn(passages::listen(app.clone(), run, rx));
@@ -293,10 +316,12 @@ impl Running {
 async fn check_storage(app: &App, dir: &Path, recording: bool) -> Option<Problem> {
     let state = match app.store.storage_state().await {
         // Not taken into use yet: at start, or the disk was away then.
-        Ok(StorageState::Unset | StorageState::Missing(_)) => match app.store.use_directory(dir).await {
-            Ok(()) => return check_space(app, dir).await,
-            Err(e) => Err(e),
-        },
+        Ok(StorageState::Unset | StorageState::Missing(_)) => {
+            match app.store.use_directory(dir).await {
+                Ok(()) => return check_space(app, dir).await,
+                Err(e) => Err(e),
+            }
+        }
         Ok(StorageState::Ready) => return check_space(app, dir).await,
         Err(e) => Err(e),
     };
@@ -325,7 +350,10 @@ async fn check_space(app: &App, dir: &Path) -> Option<Problem> {
             return None;
         }
     };
-    let was_full = app.supervisor.storage_error().is_some_and(|p| p.code == codes::STORAGE_FULL.code);
+    let was_full = app
+        .supervisor
+        .storage_error()
+        .is_some_and(|p| p.code == codes::STORAGE_FULL.code);
     (s.free < if was_full { s.resume_at } else { s.stop_below }).then(|| {
         Problem::new(codes::STORAGE_FULL)
             .with("path", dir.display().to_string())
@@ -337,7 +365,10 @@ async fn check_space(app: &App, dir: &Path) -> Option<Problem> {
 /// Finishes the open recording and lets go of everything.
 pub async fn shut_down(app: &App) {
     let mut r = app.supervisor.running.lock().await;
-    let mut v = Running { vision: r.vision.take(), ..Default::default() };
+    let mut v = Running {
+        vision: r.vision.take(),
+        ..Default::default()
+    };
     tokio::join!(r.stop_capture(app), v.stop_vision(app));
     // The indexer ends when it has seen everything.
     set(&app.supervisor.segments, None);
@@ -353,16 +384,45 @@ mod tests {
         let check = |f: fn(&mut Settings), capture, vision, prove| {
             let mut new = old.clone();
             f(&mut new);
-            assert_eq!(affected(&old, &new), Affected { capture, vision, prove });
+            assert_eq!(
+                affected(&old, &new),
+                Affected {
+                    capture,
+                    vision,
+                    prove
+                }
+            );
         };
         check(|_| {}, false, false, false);
         check(|s| s.storage.retention_days = 5, false, false, false);
-        check(|s| s.storage.data_dir = Some("/x".into()), true, false, false);
+        check(
+            |s| s.storage.data_dir = Some("/x".into()),
+            true,
+            false,
+            false,
+        );
         check(|s| s.recording.pre_roll_seconds = 1, true, false, false);
         check(|s| s.video.bitrate_kbps = 1000, true, false, true);
-        check(|s| s.camera.timezone = Some(chrono_tz::UTC), true, false, true);
+        check(
+            |s| s.camera.timezone = Some(chrono_tz::UTC),
+            true,
+            false,
+            true,
+        );
         check(|s| s.camera.width = 1280, true, true, true);
         check(|s| s.vision.fps = 3, false, true, false);
-        check(|s| s.camera.door = Some(cctv_core::NormRect { x: 0., y: 0., w: 1., h: 1. }), false, true, false);
+        check(
+            |s| {
+                s.camera.door = Some(cctv_core::NormRect {
+                    x: 0.,
+                    y: 0.,
+                    w: 1.,
+                    h: 1.,
+                })
+            },
+            false,
+            true,
+            false,
+        );
     }
 }

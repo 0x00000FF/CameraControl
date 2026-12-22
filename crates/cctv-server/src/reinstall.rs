@@ -1,8 +1,8 @@
 //! `inspect`, `restore` and `adopt`, for the installer: reinstalling with the
 //! data of an earlier system.
 use crate::{
-    auth::password,
     api::session::check_new_password,
+    auth::password,
     error::{ApiError, Fields, codes},
     provision::{Failure, bad_input, from_api, wait},
     run::devices::Devices,
@@ -11,7 +11,8 @@ use crate::{
 };
 use cctv_core::config::BootConfig;
 use cctv_store::{
-    Adoption, Encrypted, RecoveryKey, Store, Summary, Zeroizing, inspect_database, inspect_directory, list_backups, read_backup,
+    Adoption, Encrypted, RecoveryKey, Store, Summary, Zeroizing, inspect_database,
+    inspect_directory, list_backups, read_backup,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -33,8 +34,12 @@ struct InspectInput {
 }
 
 fn key(text: Option<&str>) -> Result<Option<RecoveryKey>, ApiError> {
-    let Some(text) = text.filter(|t| !t.trim().is_empty()) else { return Ok(None) };
-    RecoveryKey::parse(text).map(Some).ok_or_else(|| codes::RECOVERY_KEY_INVALID.into())
+    let Some(text) = text.filter(|t| !t.trim().is_empty()) else {
+        return Ok(None);
+    };
+    RecoveryKey::parse(text)
+        .map(Some)
+        .ok_or_else(|| codes::RECOVERY_KEY_INVALID.into())
 }
 
 fn time(t: Option<chrono::DateTime<chrono::Utc>>) -> Option<String> {
@@ -61,8 +66,11 @@ fn contents(s: &Summary, key: Option<&RecoveryKey>) -> Value {
 
 /// Changes nothing, needs no configuration.
 pub async fn inspect(s: Subject, input: &str) -> Result<Value, Failure> {
-    let i: InspectInput =
-        if input.trim().is_empty() { InspectInput::default() } else { serde_json::from_str(input).map_err(bad_input)? };
+    let i: InspectInput = if input.trim().is_empty() {
+        InspectInput::default()
+    } else {
+        serde_json::from_str(input).map_err(bad_input)?
+    };
     let done = async {
         let key = key(i.recovery_key.as_ref().map(|k| k.as_str()))?;
         let mut out = json!({"marker": null, "recordings": null, "backups": [], "backup": null, "database": null});
@@ -77,7 +85,10 @@ pub async fn inspect(s: Subject, input: &str) -> Result<Value, Failure> {
                     return Err(ApiError::from(codes::NOT_A_DIRECTORY));
                 }
                 let unreadable = |e| ApiError::detail(codes::DIRECTORY_UNREADABLE, e);
-                Ok((inspect_directory(&dir).map_err(unreadable)?, list_backups(&dir).map_err(unreadable)?))
+                Ok((
+                    inspect_directory(&dir).map_err(unreadable)?,
+                    list_backups(&dir).map_err(unreadable)?,
+                ))
             });
             let ((marker, f), backups) = looked.await.map_err(ApiError::internal)??;
             out["marker"] = json!(marker);
@@ -87,14 +98,18 @@ pub async fn inspect(s: Subject, input: &str) -> Result<Value, Failure> {
             out["backups"] = backups.iter().map(entry).collect();
         }
         if let Some(file) = s.backup {
-            let b = tokio::task::spawn_blocking(move || read_backup(&file)).await.map_err(ApiError::internal)?;
+            let b = tokio::task::spawn_blocking(move || read_backup(&file))
+                .await
+                .map_err(ApiError::internal)?;
             let b = b.map_err(|_| codes::BACKUP_NOT_FOUND)?;
             out["backup"] = entry(&b);
             if let Some(m) = b.manifest.filter(|_| b.ok) {
                 out["database"] = contents(&m.summary, key.as_ref());
             }
         } else if let Some(url) = s.database.or(i.database) {
-            let found = inspect_database(&url).await.map_err(crate::provision::from_store)?;
+            let found = inspect_database(&url)
+                .await
+                .map_err(crate::provision::from_store)?;
             out["database"] = found.map(|s| contents(&s, key.as_ref())).into();
         }
         Ok(out)
@@ -110,7 +125,9 @@ pub async fn restore(boot: &BootConfig, backup: Option<PathBuf>) -> Result<Value
         wait(|| async { store.look().await.map(drop) }).await?;
         let new = match store.restore(&file).await {
             Ok(new) => new,
-            Err(cctv_store::Error::Internal(e)) => return Err(ApiError::detail(codes::RESTORE_FAILED, e)),
+            Err(cctv_store::Error::Internal(e)) => {
+                return Err(ApiError::detail(codes::RESTORE_FAILED, e));
+            }
             Err(e) => return Err(e.into()),
         };
         store.close().await;
@@ -141,7 +158,11 @@ struct Administrator {
 /// Makes an old database and the storage directory that belongs to it those
 /// of this system. Everything that can be refused is, before anything
 /// changes.
-pub async fn adopt(boot: &BootConfig, devices: &dyn Devices, input: &str) -> Result<Value, Failure> {
+pub async fn adopt(
+    boot: &BootConfig,
+    devices: &dyn Devices,
+    input: &str,
+) -> Result<Value, Failure> {
     let i: Input = serde_json::from_str(input).map_err(bad_input)?;
     let done = async {
         let key = key(i.recovery_key.as_ref().map(|k| k.as_str()))?;
@@ -195,7 +216,11 @@ pub async fn adopt(boot: &BootConfig, devices: &dyn Devices, input: &str) -> Res
             }
         }
         let w = store.would_delete(chrono::Utc::now()).await?;
-        let new_key = if done.new_key && key.is_none() { Some(store.recovery_key().await?.text().to_string()) } else { None };
+        let new_key = if done.new_key && key.is_none() {
+            Some(store.recovery_key().await?.text().to_string())
+        } else {
+            None
+        };
         store.close().await;
         Ok(json!({
             "status": "ok",

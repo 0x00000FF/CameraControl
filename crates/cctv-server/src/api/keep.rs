@@ -13,9 +13,13 @@ use serde_json::{Value, json};
 
 pub async fn backups(State(app): State<App>, _: User) -> ApiResult<Json<Value>> {
     let all = app.store.backups().await?;
-    let items: Vec<Value> =
-        all.iter().map(|b| json!({"name": b.name, "at": rfc3339(b.at), "bytes": b.bytes, "ok": b.ok})).collect();
-    Ok(Json(json!({"items": items, "last_error": app.backups.get().error})))
+    let items: Vec<Value> = all
+        .iter()
+        .map(|b| json!({"name": b.name, "at": rfc3339(b.at), "bytes": b.bytes, "ok": b.ok}))
+        .collect();
+    Ok(Json(
+        json!({"items": items, "last_error": app.backups.get().error}),
+    ))
 }
 
 pub async fn back_up(State(app): State<App>, u: User) -> ApiResult<Json<Value>> {
@@ -63,6 +67,7 @@ pub async fn pause(State(app): State<App>, Recent(u): Recent) -> ApiResult<Json<
 pub async fn resume(State(app): State<App>, Recent(u): Recent) -> ApiResult<Json<Value>> {
     let w = app.store.would_delete(Utc::now()).await?;
     app.store.resume_retention().await?;
-    app.audit(&u, "retention_resume", would_delete(&w).to_string()).await;
+    app.audit(&u, "retention_resume", would_delete(&w).to_string())
+        .await;
     retention(State(app), u).await
 }

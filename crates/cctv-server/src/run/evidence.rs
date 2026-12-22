@@ -1,6 +1,10 @@
 //! Digests of finished recordings, and outside services that attest when
 //! those existed.
-use crate::{App, error::{Problem, codes}, util::rfc3339};
+use crate::{
+    App,
+    error::{Problem, codes},
+    util::rfc3339,
+};
 use anyhow::Context;
 use cctv_attest::{Proof, Reason, StampStatus, Verdict};
 use cctv_core::config::TimestampService;
@@ -8,23 +12,46 @@ use cctv_store::{Hashed, NewAudit, Stamp, StampJob, StampState};
 use chrono::{DateTime, Duration, Utc};
 use futures_util::future::BoxFuture;
 use serde_json::json;
-use std::{collections::HashMap, sync::Arc, time::{Duration as StdDuration, Instant}};
-use tokio::{task::JoinSet, time::{sleep, timeout}};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration as StdDuration, Instant},
+};
+use tokio::{
+    task::JoinSet,
+    time::{sleep, timeout},
+};
 
 /// The seam to the services, for tests and fake mode.
 pub trait Attest: Send + Sync {
-    fn stamp<'a>(&'a self, s: &'a TimestampService, sha256: &'a [u8; 32]) -> BoxFuture<'a, Result<Proof, Reason>>;
-    fn upgrade<'a>(&'a self, s: &'a TimestampService, p: &'a Proof) -> BoxFuture<'a, Result<Option<Proof>, Reason>>;
+    fn stamp<'a>(
+        &'a self,
+        s: &'a TimestampService,
+        sha256: &'a [u8; 32],
+    ) -> BoxFuture<'a, Result<Proof, Reason>>;
+    fn upgrade<'a>(
+        &'a self,
+        s: &'a TimestampService,
+        p: &'a Proof,
+    ) -> BoxFuture<'a, Result<Option<Proof>, Reason>>;
     /// Without network.
     fn verify(&self, p: &Proof, sha256: &[u8; 32], s: &TimestampService) -> Verdict;
     fn min_interval(&self, s: &TimestampService) -> StdDuration;
 }
 
 impl Attest for cctv_attest::Client {
-    fn stamp<'a>(&'a self, s: &'a TimestampService, sha256: &'a [u8; 32]) -> BoxFuture<'a, Result<Proof, Reason>> {
+    fn stamp<'a>(
+        &'a self,
+        s: &'a TimestampService,
+        sha256: &'a [u8; 32],
+    ) -> BoxFuture<'a, Result<Proof, Reason>> {
         Box::pin(cctv_attest::Client::stamp(self, s, sha256))
     }
-    fn upgrade<'a>(&'a self, s: &'a TimestampService, p: &'a Proof) -> BoxFuture<'a, Result<Option<Proof>, Reason>> {
+    fn upgrade<'a>(
+        &'a self,
+        s: &'a TimestampService,
+        p: &'a Proof,
+    ) -> BoxFuture<'a, Result<Option<Proof>, Reason>> {
         Box::pin(cctv_attest::Client::upgrade(self, s, p))
     }
     fn verify(&self, p: &Proof, sha256: &[u8; 32], s: &TimestampService) -> Verdict {
@@ -53,7 +80,12 @@ pub async fn hasher(app: App) {
     while !app.stop.is_cancelled() {
         failed.retain(|_, t| t.elapsed() < RETRY_FILE);
         let skip: Vec<i64> = failed.keys().copied().collect();
-        let next = app.store.to_hash(&skip, 1).await.ok().and_then(|mut v| v.pop());
+        let next = app
+            .store
+            .to_hash(&skip, 1)
+            .await
+            .ok()
+            .and_then(|mut v| v.pop());
         let Some(x) = next else {
             let _ = timeout(StdDuration::from_secs(20), app.hash.notified()).await;
             continue;
@@ -74,15 +106,27 @@ pub async fn hasher(app: App) {
 /// Hashes the file and stores or compares the digest. True if it is as ever.
 pub async fn digest(app: &App, id: i64, file: std::path::PathBuf) -> anyhow::Result<bool> {
     let shown = file.display().to_string();
-    let found = tokio::task::spawn_blocking(move || cctv_attest::hash_file(&file)).await?.context("reading the file")?;
+    let found = tokio::task::spawn_blocking(move || cctv_attest::hash_file(&file))
+        .await?
+        .context("reading the file")?;
     match app.store.put_digest(id, &found).await? {
         Hashed::New => app.stamp.notify_one(),
         Hashed::Same => {}
         Hashed::Mismatch(known) => {
             let hex = |b: &[u8]| data_encoding::HEXLOWER.encode(b);
-            tracing::error!(recording = id, path = shown, "the recording is not what it was when it was made");
-            let detail = json!({"id": id, "expected": hex(&known), "found": hex(&found)}).to_string();
-            let entry = NewAudit { username: None, action: "integrity_failure", detail, ip: None };
+            tracing::error!(
+                recording = id,
+                path = shown,
+                "the recording is not what it was when it was made"
+            );
+            let detail =
+                json!({"id": id, "expected": hex(&known), "found": hex(&found)}).to_string();
+            let entry = NewAudit {
+                username: None,
+                action: "integrity_failure",
+                detail,
+                ip: None,
+            };
             if let Err(e) = app.store.audit(entry).await {
                 tracing::error!("audit entry not stored: {e}");
             }
@@ -128,37 +172,63 @@ fn minutes(steps: &[i64], n: i32) -> Duration {
 }
 
 async fn ask(app: &App, job: StampJob) {
-    let StampJob { mut stamp, sha256, tries, queued_at } = job;
+    let StampJob {
+        mut stamp,
+        sha256,
+        tries,
+        queued_at,
+    } = job;
     let now = Utc::now();
     let age = now - queued_at;
     let service = stamp.service.clone();
-    let proof: Option<Proof> = stamp.proof.clone().and_then(|p| serde_json::from_value(p).ok());
-    let silent = || Reason::Timeout { host: service.url.clone() };
+    let proof: Option<Proof> = stamp
+        .proof
+        .clone()
+        .and_then(|p| serde_json::from_value(p).ok());
+    let silent = || Reason::Timeout {
+        host: service.url.clone(),
+    };
     let (tries, next) = match proof {
-        None => match timeout(REQUEST, app.attest.stamp(&service, &sha256)).await.unwrap_or_else(|_| Err(silent())) {
+        None => match timeout(REQUEST, app.attest.stamp(&service, &sha256))
+            .await
+            .unwrap_or_else(|_| Err(silent()))
+        {
             Ok(p) => {
                 take(&mut stamp, &p);
-                (0, (p.status == StampStatus::Pending).then(|| now + Duration::hours(2)))
+                (
+                    0,
+                    (p.status == StampStatus::Pending).then(|| now + Duration::hours(2)),
+                )
             }
             Err(e) => {
                 let hopeless = age > GIVE_UP || (!e.is_retryable() && tries + 1 >= REFUSALS);
                 let wait = minutes(&[1, 5, 15, 60, 180, 360], tries);
                 let wait = match &e {
-                    Reason::RateLimited { retry_after_s: Some(s), .. } => wait.max(Duration::seconds((*s).min(86_400) as i64)),
+                    Reason::RateLimited {
+                        retry_after_s: Some(s),
+                        ..
+                    } => wait.max(Duration::seconds((*s).min(86_400) as i64)),
                     _ => wait,
                 };
                 tracing::warn!(service = service.id, tries = tries + 1, "no timestamp: {e}");
                 stamp.error = Some(json!(Problem::from(&e)));
-                stamp.state = if hopeless { StampState::Failed } else { StampState::Queued };
+                stamp.state = if hopeless {
+                    StampState::Failed
+                } else {
+                    StampState::Queued
+                };
                 (tries + 1, (!hopeless).then(|| now + wait))
             }
         },
         Some(p) => {
-            let more = timeout(REQUEST, app.attest.upgrade(&service, &p)).await.unwrap_or_else(|_| Err(silent()));
+            let more = timeout(REQUEST, app.attest.upgrade(&service, &p))
+                .await
+                .unwrap_or_else(|_| Err(silent()));
             stamp.error = None;
             match more {
                 Ok(Some(p)) => take(&mut stamp, &p),
-                Ok(None) | Err(Reason::PendingAttestation { .. } | Reason::BitcoinUnchecked { .. }) => {}
+                Ok(None)
+                | Err(Reason::PendingAttestation { .. } | Reason::BitcoinUnchecked { .. }) => {}
                 Err(e) => stamp.error = Some(json!(Problem::from(&e))),
             }
             let waiting = stamp.state == StampState::Pending;
@@ -166,7 +236,10 @@ async fn ask(app: &App, job: StampJob) {
                 stamp.state = StampState::Failed;
             }
             let wait = minutes(&[60, 60, 120, 120, 240, 240, 480, 1440], tries);
-            (tries + 1, (stamp.state == StampState::Pending).then(|| now + wait))
+            (
+                tries + 1,
+                (stamp.state == StampState::Pending).then(|| now + wait),
+            )
         }
     };
     // Losing a proof to a short outage of the database would be a waste.
@@ -180,7 +253,11 @@ async fn ask(app: &App, job: StampJob) {
 }
 
 fn take(s: &mut Stamp, p: &Proof) {
-    s.state = if p.status == StampStatus::Confirmed { StampState::Confirmed } else { StampState::Pending };
+    s.state = if p.status == StampStatus::Confirmed {
+        StampState::Confirmed
+    } else {
+        StampState::Pending
+    };
     s.time = p.time;
     s.bitcoin_block = p.bitcoin_block.map(Into::into);
     s.proof = serde_json::to_value(p).ok();
@@ -192,7 +269,12 @@ fn take(s: &mut Stamp, p: &Proof) {
 pub fn verdict(app: &App, s: &Stamp, sha256: &[u8; 32]) -> (bool, Option<Problem>) {
     match s.proof.clone().map(serde_json::from_value::<Proof>) {
         None => (false, Some(Problem::new(codes::STAMP_MISSING))),
-        Some(Err(e)) => (false, Some(Problem::from(&Reason::Malformed { detail: e.to_string() }))),
+        Some(Err(e)) => (
+            false,
+            Some(Problem::from(&Reason::Malformed {
+                detail: e.to_string(),
+            })),
+        ),
         Some(Ok(p)) => {
             let v = app.attest.verify(&p, sha256, &s.service);
             (v.valid, v.reason.as_ref().map(Problem::from))
@@ -215,20 +297,34 @@ impl FakeAttest {
     fn answer(&self) -> Result<(), Reason> {
         use std::sync::atomic::Ordering::Relaxed;
         self.asked.fetch_add(1, Relaxed);
-        if self.down.load(Relaxed) { Err(Reason::DnsFailed { host: "tsa.example".into() }) } else { Ok(()) }
+        if self.down.load(Relaxed) {
+            Err(Reason::DnsFailed {
+                host: "tsa.example".into(),
+            })
+        } else {
+            Ok(())
+        }
     }
 }
 
 #[cfg(feature = "fake-devices")]
 impl Attest for FakeAttest {
-    fn stamp<'a>(&'a self, s: &'a TimestampService, sha256: &'a [u8; 32]) -> BoxFuture<'a, Result<Proof, Reason>> {
+    fn stamp<'a>(
+        &'a self,
+        s: &'a TimestampService,
+        sha256: &'a [u8; 32],
+    ) -> BoxFuture<'a, Result<Proof, Reason>> {
         Box::pin(async move {
             self.answer()?;
             let ots = s.kind == cctv_core::config::TimestampKind::OpenTimestamps;
             Ok(Proof {
                 service_id: s.id.clone(),
                 kind: s.kind,
-                status: if ots { StampStatus::Pending } else { StampStatus::Confirmed },
+                status: if ots {
+                    StampStatus::Pending
+                } else {
+                    StampStatus::Confirmed
+                },
                 time: (!ots).then(Utc::now),
                 bitcoin_block: None,
                 data: sha256.to_vec(),
@@ -236,20 +332,39 @@ impl Attest for FakeAttest {
             })
         })
     }
-    fn upgrade<'a>(&'a self, _: &'a TimestampService, p: &'a Proof) -> BoxFuture<'a, Result<Option<Proof>, Reason>> {
+    fn upgrade<'a>(
+        &'a self,
+        _: &'a TimestampService,
+        p: &'a Proof,
+    ) -> BoxFuture<'a, Result<Option<Proof>, Reason>> {
         Box::pin(async move {
             self.answer()?;
-            Ok(Some(Proof { status: StampStatus::Confirmed, time: Some(Utc::now()), bitcoin_block: Some(900_000), ..p.clone() }))
+            Ok(Some(Proof {
+                status: StampStatus::Confirmed,
+                time: Some(Utc::now()),
+                bitcoin_block: Some(900_000),
+                ..p.clone()
+            }))
         })
     }
     fn verify(&self, p: &Proof, sha256: &[u8; 32], _: &TimestampService) -> Verdict {
         let valid = p.data == sha256 && p.status == StampStatus::Confirmed;
         let reason = match p.status {
             _ if valid => None,
-            StampStatus::Pending => Some(Reason::PendingAttestation { calendar: p.service_id.clone() }),
+            StampStatus::Pending => Some(Reason::PendingAttestation {
+                calendar: p.service_id.clone(),
+            }),
             _ => Some(Reason::DigestMismatch),
         };
-        Verdict { valid, status: p.status, time: p.time, bitcoin_block: p.bitcoin_block, reason, signer: None, root: None }
+        Verdict {
+            valid,
+            status: p.status,
+            time: p.time,
+            bitcoin_block: p.bitcoin_block,
+            reason,
+            signer: None,
+            root: None,
+        }
     }
     fn min_interval(&self, _: &TimestampService) -> StdDuration {
         StdDuration::from_millis(50)

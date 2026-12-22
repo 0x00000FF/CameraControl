@@ -4,7 +4,11 @@ pub mod password;
 pub mod throttle;
 pub mod totp;
 
-use crate::{App, error::{ApiError, codes}, util};
+use crate::{
+    App,
+    error::{ApiError, codes},
+    util,
+};
 use axum::{
     extract::{ConnectInfo, FromRequestParts, Request, State},
     http::{HeaderMap, HeaderValue, Method, header, request::Parts},
@@ -74,13 +78,21 @@ impl Auth {
         for u in s.public_url.iter().chain(&s.allowed_origins) {
             match origin(u) {
                 Some(o) => origins.push(o),
-                None => tracing::error!("server.public_url or allowed_origins: {u:?} is not a web address"),
+                None => tracing::error!(
+                    "server.public_url or allowed_origins: {u:?} is not a web address"
+                ),
             }
         }
         if origins.is_empty() {
             let port = s.listen.port();
-            origins = vec![format!("http://localhost:{port}"), format!("http://127.0.0.1:{port}")];
-            tracing::warn!("server.public_url is not set; only {} may make changes", origins.join(" and "));
+            origins = vec![
+                format!("http://localhost:{port}"),
+                format!("http://127.0.0.1:{port}"),
+            ];
+            tracing::warn!(
+                "server.public_url is not set; only {} may make changes",
+                origins.join(" and ")
+            );
         }
         Self {
             throttle: Default::default(),
@@ -114,7 +126,10 @@ impl Auth {
     }
     #[doc(hidden)]
     pub fn has_setup_token(&self) -> bool {
-        self.setup_token.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+        self.setup_token
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
     }
     pub fn end_setup(&self) {
         *self.setup_token.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -122,7 +137,9 @@ impl Auth {
 
     pub fn cookie(&self, name: &str, value: &str, path: &str, seconds: i64) -> HeaderValue {
         let secure = if self.secure { "; Secure" } else { "" };
-        let c = format!("{name}={value}; Path={path}; Max-Age={seconds}; HttpOnly; SameSite=Strict{secure}");
+        let c = format!(
+            "{name}={value}; Path={path}; Max-Age={seconds}; HttpOnly; SameSite=Strict{secure}"
+        );
         // Names and values are made here, from base64url and digits.
         HeaderValue::from_str(&c).unwrap_or_else(|_| HeaderValue::from_static(""))
     }
@@ -150,7 +167,14 @@ impl Auth {
         let now = Utc::now();
         let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         p.retain(|_, p| p.expires > now);
-        p.insert(util::sha256(&t), Pending { user_id, expires: now + Duration::seconds(PENDING_SECONDS), tries: 0 });
+        p.insert(
+            util::sha256(&t),
+            Pending {
+                user_id,
+                expires: now + Duration::seconds(PENDING_SECONDS),
+                tries: 0,
+            },
+        );
         self.cookie(PENDING, &t, "/api/session", PENDING_SECONDS)
     }
     /// The user whose second factor is outstanding. Each call counts as a try.
@@ -167,7 +191,11 @@ impl Auth {
     }
     /// False if another request was faster.
     pub fn end_pending(&self, key: &Hash) -> bool {
-        self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(key).is_some()
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(key)
+            .is_some()
     }
 
     /// Cancelled when the session ends. Register before checking the session,
@@ -191,7 +219,12 @@ pub fn cookie(h: &HeaderMap, name: &str) -> Option<String> {
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
-        .find_map(|c| c.trim().strip_prefix(name)?.strip_prefix('=').map(str::to_owned))
+        .find_map(|c| {
+            c.trim()
+                .strip_prefix(name)?
+                .strip_prefix('=')
+                .map(str::to_owned)
+        })
 }
 
 /// Address of the browser. Only proxies on this host are believed, and only
@@ -202,11 +235,17 @@ pub fn client_ip(peer: IpAddr, h: &HeaderMap) -> IpAddr {
     if !peer.is_loopback() {
         return peer;
     }
-    let hops: Vec<&str> =
-        h.get_all("x-forwarded-for").iter().map(|v| v.to_str().unwrap_or("?")).flat_map(|v| v.split(',')).collect();
+    let hops: Vec<&str> = h
+        .get_all("x-forwarded-for")
+        .iter()
+        .map(|v| v.to_str().unwrap_or("?"))
+        .flat_map(|v| v.split(','))
+        .collect();
     for hop in hops.iter().rev() {
         let hop = hop.trim();
-        let ip = hop.parse::<IpAddr>().or_else(|_| hop.parse::<SocketAddr>().map(|a| a.ip()));
+        let ip = hop
+            .parse::<IpAddr>()
+            .or_else(|_| hop.parse::<SocketAddr>().map(|a| a.ip()));
         match ip.map(|i| i.to_canonical()) {
             Ok(ip) if ip.is_loopback() => continue,
             Ok(ip) => return ip,
@@ -220,7 +259,10 @@ pub struct ClientIp(pub IpAddr);
 impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
     type Rejection = ApiError;
     async fn from_request_parts(p: &mut Parts, _: &S) -> Result<Self, ApiError> {
-        let peer = p.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
+        let peer = p
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|c| c.0.ip());
         let peer = peer.ok_or_else(|| ApiError::internal("no peer address"))?;
         Ok(Self(client_ip(peer, &p.headers)))
     }
@@ -253,8 +295,19 @@ impl FromRequestParts<App> for User {
         let ClientIp(ip) = ClientIp::from_request_parts(p, app).await?;
         let token = cookie(&p.headers, SESSION).ok_or(codes::UNAUTHORIZED)?;
         let session = util::sha256(token);
-        let s = app.store.session(session).await?.ok_or(codes::UNAUTHORIZED)?;
-        Ok(Self { id: s.user_id, name: s.username, session, auth_at: s.auth_at, expires_at: s.expires_at, ip })
+        let s = app
+            .store
+            .session(session)
+            .await?
+            .ok_or(codes::UNAUTHORIZED)?;
+        Ok(Self {
+            id: s.user_id,
+            name: s.username,
+            session,
+            auth_at: s.auth_at,
+            expires_at: s.expires_at,
+            ip,
+        })
     }
 }
 
@@ -273,10 +326,22 @@ impl App {
     /// Losing an entry must not undo or hide what was done, so failures are
     /// only logged.
     pub async fn audit(&self, u: &User, action: &'static str, detail: impl Into<String>) {
-        self.audit_as(Some(u.name.clone()), u.ip, action, detail).await;
+        self.audit_as(Some(u.name.clone()), u.ip, action, detail)
+            .await;
     }
-    pub async fn audit_as(&self, username: Option<String>, ip: IpAddr, action: &'static str, detail: impl Into<String>) {
-        let entry = NewAudit { username, action, detail: detail.into(), ip: Some(ip.to_string()) };
+    pub async fn audit_as(
+        &self,
+        username: Option<String>,
+        ip: IpAddr,
+        action: &'static str,
+        detail: impl Into<String>,
+    ) {
+        let entry = NewAudit {
+            username,
+            action,
+            detail: detail.into(),
+            ip: Some(ip.to_string()),
+        };
         if let Err(e) = self.store.audit(entry.clone()).await {
             tracing::error!("audit entry not stored: {entry:?}: {e}");
         }
@@ -285,10 +350,17 @@ impl App {
 
 /// Browsers send `Origin` with every change and every WebSocket, so one that
 /// is missing or foreign is not our page.
-pub async fn check_origin(State(app): State<App>, req: Request, next: Next) -> Result<Response, ApiError> {
+pub async fn check_origin(
+    State(app): State<App>,
+    req: Request,
+    next: Next,
+) -> Result<Response, ApiError> {
     let reads = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
     if !reads || req.headers().contains_key(header::UPGRADE) {
-        let given = req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok());
+        let given = req
+            .headers()
+            .get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok());
         if !given.is_some_and(|g| app.auth.origins.iter().any(|o| o == g)) {
             return Err(codes::BAD_ORIGIN.into());
         }
@@ -314,15 +386,24 @@ mod tests {
         assert_eq!(client_ip(ip("10.0.0.9"), &h(&["1.2.3.4"])), ip("10.0.0.9"));
         assert_eq!(client_ip(local, &h(&[])), local);
         assert_eq!(client_ip(local, &h(&["6.6.6.6, 1.2.3.4"])), ip("1.2.3.4"));
-        assert_eq!(client_ip(local, &h(&["6.6.6.6, 1.2.3.4", "127.0.0.1, ::1"])), ip("1.2.3.4"));
+        assert_eq!(
+            client_ip(local, &h(&["6.6.6.6, 1.2.3.4", "127.0.0.1, ::1"])),
+            ip("1.2.3.4")
+        );
         assert_eq!(client_ip(local, &h(&["6.6.6.6, junk"])), local);
-        assert_eq!(client_ip(ip("::ffff:127.0.0.1"), &h(&["fd7a::1"])), ip("fd7a::1"));
+        assert_eq!(
+            client_ip(ip("::ffff:127.0.0.1"), &h(&["fd7a::1"])),
+            ip("fd7a::1")
+        );
     }
 
     #[test]
     fn cookies() {
         let mut h = HeaderMap::new();
-        h.append(header::COOKIE, "a=1; cctv_session_x=no; cctv_session=yes".parse().unwrap());
+        h.append(
+            header::COOKIE,
+            "a=1; cctv_session_x=no; cctv_session=yes".parse().unwrap(),
+        );
         assert_eq!(cookie(&h, SESSION).as_deref(), Some("yes"));
         assert_eq!(cookie(&h, "b"), None);
     }
