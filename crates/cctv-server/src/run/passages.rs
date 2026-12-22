@@ -23,6 +23,9 @@ pub async fn listen(app: App, run: i64, mut rx: mpsc::Receiver<VisionEvent>) {
                 app.tracks.add(run, &u);
                 app.hub.publish(tracks_message(&app, &u));
             }
+            VisionEvent::Following(seq) => {
+                app.hub.followed.send_replace(seq);
+            }
             VisionEvent::Passage(p) => {
                 let _ = app.passages.send((run, Arc::from(p)));
             }

@@ -33,6 +33,8 @@ pub struct Frame {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct MotionState {
     pub active: bool,
+    /// Vision is following somebody, moving or not. Keeps recording going.
+    pub person: bool,
     pub score: f32,
     pub regions: Vec<NormRect>,
 }
@@ -125,6 +127,8 @@ pub struct FaceSample {
 
 pub enum VisionEvent {
     Tracks(TrackUpdate),
+    /// Somebody is certainly in this frame (`Frame::seq`): keep recording.
+    Following(u64),
     Passage(Box<Passage>),
 }
 

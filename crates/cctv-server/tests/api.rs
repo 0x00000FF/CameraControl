@@ -1,7 +1,7 @@
 mod common;
 
-use cctv_core::{NormRect, Passage, TrackBox, TrackUpdate};
-use cctv_store::{MotionSpan, OutageKind, Span};
+use cctv_core::{MotionState, NormRect, Passage, TrackBox, TrackUpdate};
+use cctv_store::{MotionReason, MotionSpan, OutageKind, Span};
 use chrono::{DateTime, Duration, Utc};
 use common::*;
 use futures_util::StreamExt;
@@ -545,6 +545,7 @@ async fn timeline() {
         started_at: at(1),
         ended_at: at(2),
         peak: 0.25,
+        reason: MotionReason::Motion,
     })
     .await
     .unwrap();
@@ -574,6 +575,7 @@ async fn timeline() {
         json!([{"started_at": time(at(3)), "ended_at": time(at(4))}])
     );
     assert_eq!(v["motion"][0]["peak"], 0.25);
+    assert_eq!(v["motion"][0]["reason"], "motion");
     assert_eq!(v["passages"].as_array().unwrap().len(), 1);
     assert_eq!(
         (&v["passages"][0]["name"], &v["passages"][0]["temp_no"]),
@@ -774,6 +776,37 @@ async fn boxes_of_joined_tracks_carry_the_passage_s_name() {
     assert!(get().await.iter().all(|x| x["person"]["name"] == "이영희"));
 }
 
+/// Motion ends, but somebody is still there.
+#[tokio::test]
+async fn the_timeline_tells_a_person_from_motion() {
+    let (r, c) = rig().await;
+    let from = ago(1);
+    let show = async |active: bool, person: bool| {
+        r.app.hub.motion.send_replace(MotionState {
+            active,
+            person,
+            score: if active { 0.2 } else { 0.0 },
+            regions: vec![],
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    };
+    show(true, true).await;
+    show(false, true).await;
+    show(true, false).await;
+    show(false, false).await;
+    let range = format!("from={}&to={}", time(from), time(ago(-1)));
+    let spans = async || {
+        let (_, v) = c.get(&format!("/api/timeline?{range}")).await;
+        v["motion"].as_array().unwrap().clone()
+    };
+    r.until("three spans are saved", async || spans().await.len() == 3)
+        .await;
+    let v = spans().await;
+    let reasons: Vec<_> = v.iter().map(|m| m["reason"].as_str().unwrap()).collect();
+    assert_eq!(reasons, ["motion", "person", "motion"]);
+    assert_eq!(v[0]["ended_at"], v[1]["started_at"], "no gap between them");
+}
+
 /// Everything at work on the fake camera.
 #[tokio::test]
 async fn live_and_recorded() {
@@ -811,6 +844,8 @@ async fn live_and_recorded() {
     // Somebody walks by within twenty seconds.
     let passage = tokio::time::timeout(std::time::Duration::from_secs(60), async {
         let mut kinds = std::collections::HashSet::new();
+        // Vision told capture through the hub that somebody is there.
+        let mut held = false;
         loop {
             let Some(Ok(m)) = events.next().await else {
                 panic!("events ended")
@@ -819,6 +854,7 @@ async fn live_and_recorded() {
                 continue;
             };
             kinds.insert(v["type"].as_str().unwrap().to_owned());
+            held |= v["type"] == "motion" && v["person"] == true;
             if v["type"] == "tracks" && !v["tracks"][0].is_null() {
                 assert!(
                     v["tracks"][0]["body"]["x"].is_number()
@@ -832,6 +868,7 @@ async fn live_and_recorded() {
                 .and_then(|t| t.parse::<DateTime<Utc>>().ok());
             if began.is_some_and(|t| t > filming + Duration::seconds(7)) {
                 assert_eq!(kinds.len(), 4, "{kinds:?}");
+                assert!(held);
                 return v["passage"].clone();
             }
         }

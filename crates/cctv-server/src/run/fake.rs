@@ -230,6 +230,7 @@ impl Devices for Fake {
             ..Default::default()
         });
         let (init, init_rx) = watch::channel(None);
+        let (followed, followed_rx) = watch::channel(0);
         let chunks = broadcast::channel(512).0;
         let live = LiveFeed {
             init: init_rx,
@@ -239,6 +240,7 @@ impl Devices for Fake {
             frames,
             motion,
             stats,
+            followed: followed_rx,
             init,
             chunks,
             segments,
@@ -264,6 +266,7 @@ impl Devices for Fake {
             motion: motion_rx,
             live,
             stats: stats_rx,
+            followed,
             join,
         })
     }
@@ -340,6 +343,7 @@ struct Outputs {
     frames: watch::Sender<Option<Arc<Frame>>>,
     motion: watch::Sender<MotionState>,
     stats: watch::Sender<CaptureStats>,
+    followed: watch::Receiver<u64>,
     init: watch::Sender<Option<Bytes>>,
     chunks: broadcast::Sender<LiveChunk>,
     segments: mpsc::Sender<SegmentClosed>,
@@ -489,6 +493,10 @@ async fn film(cfg: &Config, clock: Clock, out: &Outputs, cancel: &CancellationTo
                         let regions = visit.map(|v| v.body()).into_iter().collect();
                         out.motion.send_replace(MotionState {
                             active: visit.is_some(),
+                            person: {
+                                let seen = *out.followed.borrow();
+                                seen > 0 && (seen..=seen + 3 * fps as u64 / 2).contains(&n)
+                            },
                             score,
                             regions,
                         });
@@ -746,6 +754,9 @@ impl Recognizer for FakeVision {
                         person_id,
                         similarity,
                     });
+                }
+                if !tracks.is_empty() {
+                    let _ = events.try_send(VisionEvent::Following(f.seq));
                 }
                 let update = TrackUpdate {
                     seq: f.seq,

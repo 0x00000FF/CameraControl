@@ -1,7 +1,9 @@
 //! Keeps the timeline: motion, outages and preview pictures.
 use super::picture::{PREVIEW_WIDTH, frame_jpeg};
 use crate::App;
-use cctv_store::{Error, MotionSpan, OutageKind, PREVIEW_SECONDS, Span, StorageState};
+use cctv_store::{
+    Error, MotionReason, MotionSpan, OutageKind, PREVIEW_SECONDS, Span, StorageState,
+};
 use chrono::{DateTime, Duration, Utc};
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
@@ -57,18 +59,25 @@ pub async fn run(app: App) {
         let now = Utc::now();
         let state = changes.borrow_and_update().clone();
         let mut ended = false;
-        if state.active {
+        let reason = match (state.active, state.person) {
+            (true, _) => Some(MotionReason::Motion),
+            (false, true) => Some(MotionReason::Person),
+            _ => None,
+        };
+        if let Some(mut m) = motion.take_if(|m| Some(m.reason) != reason) {
+            m.ended_at = now;
+            unsaved.motion.insert(m.started_at, m);
+            ended = true;
+        }
+        if let Some(reason) = reason {
             let m = motion.get_or_insert(MotionSpan {
                 started_at: now,
                 ended_at: now,
                 peak: 0.0,
+                reason,
             });
             m.ended_at = now;
             m.peak = m.peak.max(state.score);
-        } else if let Some(mut m) = motion.take() {
-            m.ended_at = now;
-            unsaved.motion.insert(m.started_at, m);
-            ended = true;
         }
 
         let down = app.is_configured() && !app.hub.stats.borrow().online;

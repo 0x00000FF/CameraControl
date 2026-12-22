@@ -161,6 +161,7 @@ impl Rig {
         self.seq += 1;
         self.motion.send_replace(MotionState {
             active: true,
+            person: false,
             score: 0.1,
             regions,
         });
@@ -180,6 +181,7 @@ impl Rig {
             match e {
                 VisionEvent::Passage(p) => passages.push(*p),
                 VisionEvent::Tracks(_) => updates += 1,
+                VisionEvent::Following(_) => {}
             }
         }
         (passages, updates)

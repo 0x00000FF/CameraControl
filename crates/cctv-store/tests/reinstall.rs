@@ -220,6 +220,7 @@ async fn lived_in() -> Rig {
             started_at: now - Duration::days(400),
             ended_at: now,
             peak: 0.5,
+            reason: MotionReason::Person,
         })
         .await
         .unwrap();

@@ -13,10 +13,10 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::Instant,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -147,6 +147,15 @@ pub fn config(clip: &Clip, o: &Options, data: &Path) -> Result<Config> {
     Config::assemble(&boot, &s).context("incomplete settings")
 }
 
+/// What the server does with it: capture keeps recording.
+fn follow(events: &[VisionEvent], capture: Option<&watch::Sender<u64>>) {
+    for e in events {
+        if let (VisionEvent::Following(seq), Some(c)) = (e, capture) {
+            c.send_replace(*seq);
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Notes {
     tracks: HashMap<u64, Vec<Seen>>,
@@ -200,6 +209,7 @@ impl Notes {
                         }
                     }
                 }
+                VisionEvent::Following(_) => {}
                 VisionEvent::Passage(p) => {
                     self.passages
                         .insert(p.track_id, (p.direction, p.started_at, p.ended_at));
@@ -246,7 +256,10 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
         &cfg,
         gallery.clone(),
     )));
+    // Known once capture runs.
+    let followed = Arc::new(OnceLock::<watch::Sender<u64>>::new());
     let on_frame: replay::OnFrame = {
+        let followed = followed.clone();
         let (notes, stepper, real) = (notes.clone(), stepper.clone(), o.real_time);
         let arrived = arrived.clone();
         Box::new(move |frame, motion| {
@@ -275,6 +288,7 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
                     spent[2],
                 ]);
                 n.steps.push(frame.seq - 1);
+                follow(&events, followed.get());
                 n.events(events);
             }
         })
@@ -300,6 +314,7 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
     let cancel = CancellationToken::new();
     let (began, cpu) = (Instant::now(), cpu_seconds());
     let handle = replay::start(&cfg, replay, seg_tx, cancel.clone())?;
+    let _ = followed.set(handle.followed.clone());
     let stats = handle.stats.clone();
     let mut vision = None;
     if o.real_time {
@@ -318,6 +333,7 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
         let notes = notes.clone();
         let listen = tokio::spawn(async move {
             while let Some(e) = rx.recv().await {
+                follow(std::slice::from_ref(&e), followed.get());
                 if let Ok(mut n) = notes.lock() {
                     if let VisionEvent::Tracks(u) = &e {
                         n.live(u, usable, &arrived);

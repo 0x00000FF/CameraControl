@@ -21,6 +21,8 @@ pub struct Capture {
     pub motion: watch::Receiver<MotionState>,
     pub live: LiveFeed,
     pub stats: watch::Receiver<CaptureStats>,
+    /// Takes `VisionEvent::Following`.
+    pub followed: watch::Sender<u64>,
     /// Resolves when the open recording is finished and the camera released.
     /// The token must be cancelled first.
     pub join: BoxFuture<'static, ()>,
@@ -91,6 +93,7 @@ impl Devices for Real {
             motion: h.motion.clone(),
             live: h.live.clone(),
             stats: h.stats.clone(),
+            followed: h.followed.clone(),
             join: Box::pin(h.join()),
         })
     }

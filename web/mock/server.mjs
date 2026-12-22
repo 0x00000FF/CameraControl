@@ -141,7 +141,7 @@ function timeline(q) {
     mode: CONTINUOUS ? 'continuous' : 'motion',
     offline: offline.filter(within).map((x) => ({ started_at: iso(x.s), ended_at: iso(x.e) })),
     recordings: (raw.length > 2000 ? merge(raw) : raw).map((x) => ({ id: x.id, started_at: iso(x.s), ended_at: iso(x.e) })),
-    motion: merge(moves.filter(within)).map((x) => ({ started_at: iso(x.s), ended_at: iso(x.e), peak: x.peak })),
+    motion: merge(moves.filter(within)).map((x) => ({ started_at: iso(x.s), ended_at: iso(x.e), peak: x.peak, reason: 'motion' })),
     passages: ps.filter((p) => seen.has(p)).map((x) => { const p = people.get(x.person_id); return { id: x.id, started_at: x.started_at, ended_at: x.ended_at, direction: x.direction, person_id: p?.id ?? null, name: p?.name ?? null, temp_no: p?.temp_no ?? null, registered: !!p?.registered, color: p ? labelsOf(p)[0]?.color ?? null : null }; }),
   };
 }
@@ -253,7 +253,7 @@ async function settingsApi(m, parts, q, req, json, done, user) {
 }
 
 const visionMs = () => 31 + Math.sin(Date.now() / 9000) * 6;
-let motion = { active: false, score: 0, regions: [] }, frames = 0;
+let motion = { active: false, person: false, score: 0, regions: [] }, frames = 0;
 let current = null;
 /** Pre-roll included; follows the same conditions as capture.recording. */
 function openSince() {
@@ -591,7 +591,7 @@ setInterval(() => {
 setInterval(() => {
   const active = seen !== null;
   if (!active && !motion.active && motion.score < 0.0005) return;
-  motion = { active, score: active ? 0.018 + Math.random() * 0.03 : motion.score * 0.4, regions: [] };
+  motion = { active, person: active, score: active ? 0.018 + Math.random() * 0.03 : motion.score * 0.4, regions: [] };
   emit({ type: 'motion', ...motion });
 }, 220);
 

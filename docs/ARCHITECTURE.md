@@ -20,9 +20,12 @@ V4L2 MJPEG 1080p30
       └ latest frame (watch) → vision thread, only while motion is active or tracks are alive
             person + face detection → tracker → SFace embedding → gallery match
             └ VisionEvent → server → PostgreSQL + WebSocket
+                └ Following(frame) → hub → capture: keep recording
 ```
 
 Recording is by motion unless `recording.mode = "continuous"`. The encoder always runs, for live view and pre-roll: the last `pre_roll_seconds` of encoded GOPs stay in memory, are written first when motion starts, and recording ends `post_roll_seconds` after motion stops. Overlapping motion extends the recording. Nothing is written to disk while idle, previews included.
+
+Somebody in view is recorded even without motion: for every frame with a fresh detection of a person who would be logged, vision reports the frame's number, and capture treats the next 1.5 s from that frame like motion (vision looks twice a second at people who stand still). The report travels over a channel that keeps only the latest value, so capture never waits for it. If vision stalls or crashes, or a track is lost, no new number comes and recording ends after `post_roll_seconds`. A "person" around whom nothing has moved for 10 minutes is taken for an object and no longer holds the recording. The timeline shows such time with the reason `person`. Limits: vision only wakes on motion, and it does not see people who are only a few dozen pixels tall.
 
 | Crate | Public surface |
 |---|---|

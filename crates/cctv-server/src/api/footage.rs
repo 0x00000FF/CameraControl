@@ -38,7 +38,7 @@ pub async fn timeline(State(app): State<App>, _: User, q: Params) -> ApiResult<J
         v
     });
     let motion = t.motion.iter().map(|m| {
-        json!({"started_at": rfc3339(m.started_at), "ended_at": rfc3339(m.ended_at), "peak": m.peak})
+        json!({"started_at": rfc3339(m.started_at), "ended_at": rfc3339(m.ended_at), "peak": m.peak, "reason": m.reason})
     });
     let passages = t.passages.iter().map(|p| {
         json!({

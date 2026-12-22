@@ -55,7 +55,7 @@ export function Timeline({ ref, stage, filter, colorBy, span, onSeek, onGoto, on
       if (!h) { tipEl.hidden = true; clearTimeout(wait); return; }
       tipEl.hidden = false;
       time.textContent = `${fDate(h.t)} ${fWeekday(h.t)} ${h.precise ? fTimeMs(h.t) : fTime(h.t)}`;
-      text.textContent = h.mark ? `${h.mark.personId === null ? tr()('no_face') : nameOf(h.mark)} ${tr()(DIRECTION_KEY[h.mark.direction])}` : h.gap === 'offline' ? tr()('gap_offline') : h.gap === 'missing' ? tr()('gap_missing') : h.gap === 'idle' ? tr()('gap_idle') : '';
+      text.textContent = h.mark ? `${h.mark.personId === null ? tr()('no_face') : nameOf(h.mark)} ${tr()(DIRECTION_KEY[h.mark.direction])}` : h.gap === 'offline' ? tr()('gap_offline') : h.gap === 'missing' ? tr()('gap_missing') : h.gap === 'idle' ? tr()('gap_idle') : h.gap === 'person' ? tr()('gap_person') : '';
       text.className = h.gap === 'offline' || h.gap === 'missing' ? 'bad' : '';
       tipEl.classList.toggle('bare', h.gap !== null);
       const w = tipEl.offsetWidth;

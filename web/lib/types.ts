@@ -20,7 +20,7 @@ export interface Session {
 }
 export type SignInResult = { status: 'ok' } | { status: 'second_factor'; methods: ('totp' | 'recovery')[] };
 
-export interface Motion { active: boolean; score: number; regions: NormRect[] }
+export interface Motion { active: boolean; /** Somebody is being followed, moving or not. */ person: boolean; score: number; regions: NormRect[] }
 export interface Status {
   capture: { online: boolean; recording: boolean; fps: number; frames: number; dropped: number; encoder: string; restarts: number; error?: Reason | null };
   recording: { mode: 'motion' | 'continuous'; pre_roll_seconds: number; post_roll_seconds: number; current_started_at: string | null };
@@ -87,7 +87,7 @@ export interface TimelineData {
   mode: 'motion' | 'continuous';
   offline: { started_at: string; ended_at: string }[];
   recordings: { id: number; started_at: string; ended_at: string }[];
-  motion: { started_at: string; ended_at: string; peak: number }[];
+  motion: { started_at: string; ended_at: string; peak: number; reason: 'motion' | 'person' }[];
   passages: {
     id: number; started_at: string; ended_at: string; direction: Direction;
     person_id: number | null; name: string | null; temp_no: number | null; registered: boolean; color: LabelColor | null;

@@ -4,7 +4,7 @@ import type { Direction, LabelColor, TimelineData } from './types';
 
 export const DAY = 86_400_000, MAX_SPAN = 31 * DAY;
 export interface Span { s: number; e: number }
-export interface MotionSpan extends Span { peak: number }
+export interface MotionSpan extends Span { peak: number; person: boolean }
 export interface Mark extends Span {
   id: number; direction: Direction; personId: number | null; name: string | null;
   temp_no: number | null; registered: boolean; color: LabelColor | null;
@@ -97,7 +97,7 @@ export class TimelineSource {
     try {
       const d = await api<TimelineData>('GET', 'timeline', { query: { from: iso(r.s), to: iso(r.e), person_id: this.filter.people, label_id: this.filter.labels }, signal: abort.signal });
       this.error = null;
-      const motion = d.motion.map((m) => ({ s: ms(m.started_at), e: ms(m.ended_at), peak: m.peak }));
+      const motion = d.motion.map((m) => ({ s: ms(m.started_at), e: ms(m.ended_at), peak: m.peak, person: m.reason === 'person' }));
       return {
         ...r, mode: d.mode, offline: spans(d.offline), recordings: spans(d.recordings), motion,
         passages: d.passages.map((p) => ({ s: ms(p.started_at), e: ms(p.ended_at), id: p.id, direction: p.direction, personId: p.person_id, name: p.name, temp_no: p.temp_no, registered: p.registered, color: p.color })),

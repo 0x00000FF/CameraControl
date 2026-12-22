@@ -15,6 +15,8 @@ pub struct Hub {
     pub frames: watch::Sender<Option<Arc<Frame>>>,
     pub motion: watch::Sender<MotionState>,
     pub stats: watch::Sender<CaptureStats>,
+    /// From vision to capture: the latest frame with somebody in it.
+    pub followed: watch::Sender<u64>,
     pub live: Arc<LiveHub>,
     /// Messages for `/api/events`, as JSON.
     pub events: broadcast::Sender<Arc<str>>,
@@ -28,6 +30,7 @@ impl Default for Hub {
             frames: watch::channel(None).0,
             motion: watch::channel(MotionState::default()).0,
             stats: watch::channel(CaptureStats::default()).0,
+            followed: watch::channel(0).0,
             live: Default::default(),
             events: broadcast::channel(256).0,
             vision_ok: AtomicBool::new(false),
@@ -59,6 +62,8 @@ impl Hub {
         relay(&mut tasks, c.frames.clone(), self.frames.clone());
         relay(&mut tasks, c.motion.clone(), self.motion.clone());
         relay(&mut tasks, c.stats.clone(), self.stats.clone());
+        // The only one towards capture, which never waits for it.
+        relay(&mut tasks, self.followed.subscribe(), c.followed.clone());
         let (live, feed) = (self.live.clone(), c.live.clone());
         tasks.spawn(async move { live.follow(feed).await });
         tasks
@@ -68,6 +73,7 @@ impl Hub {
         self.frames.send_replace(None);
         self.motion.send_replace(MotionState::default());
         self.stats.send_replace(CaptureStats::default());
+        self.followed.send_replace(0);
         self.live.reset(None);
     }
 

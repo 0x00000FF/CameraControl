@@ -46,7 +46,9 @@ pub use people::{FaceRow, PeopleFilter, PersonRow};
 pub use pg::{DatabaseState, supported_schema, use_client_programs};
 pub use recordings::{RecordingRow, RecordingStats};
 pub use roots::{Directory, PathError, Roots, Volume};
-pub use timeline::{MotionSpan, OutageKind, PREVIEW_SECONDS, Span, Timeline, TimelinePassage};
+pub use timeline::{
+    MotionReason, MotionSpan, OutageKind, PREVIEW_SECONDS, Span, Timeline, TimelinePassage,
+};
 pub use tracks::{TrackChunk, TrackPerson, TrackPoint, TrackRow};
 pub use zeroize::Zeroizing;
 

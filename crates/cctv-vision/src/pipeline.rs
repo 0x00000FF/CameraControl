@@ -33,6 +33,9 @@ const MAX_ZONES: usize = 16;
 const SURE: f32 = 0.7;
 /// Added to the match threshold to join a new track to a lost one by face.
 const REJOIN_EXTRA: f32 = 0.1;
+/// Somebody around whom nothing has moved for so long is taken for an object:
+/// recording does not go on for them.
+const STILL_LIMIT: f64 = 600.0;
 /// Failures in a row after which live tracks are closed.
 const GIVE_UP_AFTER: u32 = 3;
 
@@ -281,6 +284,9 @@ impl Pipeline {
         }
 
         events.extend(self.report(frame));
+        if self.following(now) {
+            events.push(VisionEvent::Following(frame.seq));
+        }
         if let Some(p) = &mut self.probe {
             let ms = |d: Duration| d.as_secs_f32() * 1e3;
             p.spent = [ms(detected), 0.0, ms(began.elapsed() - detected)];
@@ -317,6 +323,15 @@ impl Pipeline {
             p.spent[2] += ms(began.elapsed() - looked);
         }
         events
+    }
+
+    /// Whether somebody who would be logged was seen in this very frame. Only
+    /// a fresh detection counts, so a lost track keeps nothing going.
+    fn following(&self, now: f64) -> bool {
+        (self.tracker.tracks.iter())
+            .filter(|t| t.misses == 0)
+            .filter_map(|t| self.people.get(&t.id))
+            .any(|p| p.is_real(self.min_seen) && now - p.moved_at() <= STILL_LIMIT)
     }
 
     /// Who is in view, as far as known.
@@ -640,5 +655,94 @@ mod tests {
         // Walking past, partly in front of it.
         assert!(!ignored(&Rect::new(900.0, 200.0, 250.0, 700.0), &glass));
         assert!(!ignored(&Rect::new(1050.0, 200.0, 200.0, 700.0), &[]));
+    }
+
+    /// Sees one person wherever the test puts them.
+    #[derive(Default)]
+    struct Stub(std::sync::Mutex<Option<Rect>>);
+    impl Eyes for Stub {
+        fn persons(&self, _: &Frame) -> anyhow::Result<Vec<(Rect, f32)>> {
+            Ok(self.0.lock().unwrap().iter().map(|r| (*r, 0.9)).collect())
+        }
+        fn look(&self, _: &Frame, _: &Rect) -> crate::tracker::Appearance {
+            crate::tracker::tests::look(1)
+        }
+        fn faces_of(&self, _: &Frame, _: &[Rect]) -> anyhow::Result<Vec<Face>> {
+            Ok(vec![])
+        }
+        fn candidate(&self, _: &Frame, _: &Face) -> Option<crate::engine::Candidate> {
+            None
+        }
+        fn embed(&self, _: &crate::engine::Candidate) -> anyhow::Result<cctv_core::Embedding> {
+            anyhow::bail!("no faces here")
+        }
+        fn face_crop(&self, _: &Frame, _: Rect) -> crate::image::Bgr {
+            crate::image::Bgr::new(1, 1)
+        }
+        fn picture(&self, _: &Frame) -> crate::image::Bgr {
+            crate::image::Bgr::new(1, 1)
+        }
+    }
+
+    #[test]
+    fn follows_who_stands_still_but_not_who_is_gone_or_an_object() {
+        let (boot, settings) = (
+            cctv_core::config::BootConfig {
+                database: cctv_core::config::Database { url: String::new() },
+                models: cctv_core::config::Models { dir: "/".into() },
+                server: Default::default(),
+                key_file: "/".into(),
+                storage_roots: vec![],
+                ffmpeg: "ffmpeg".into(),
+            },
+            cctv_core::config::Settings::default(),
+        );
+        let mut settings = settings;
+        settings.camera.device = Some("/dev/null".into());
+        settings.storage.data_dir = Some("/".into());
+        let cfg = Config::assemble(&boot, &settings).unwrap();
+        let eyes = Arc::new(Stub::default());
+        let mut p = Pipeline::new(eyes.clone(), &cfg, Gallery::default());
+        let (t0, mut n) = (Utc::now(), 0u64);
+        // Two looks a second, as at people who stand still.
+        let mut look = |at: Option<Rect>, moving: bool| {
+            *eyes.0.lock().unwrap() = at;
+            n += 1;
+            let frame = Arc::new(Frame {
+                seq: n,
+                captured_at: t0 + TimeDelta::milliseconds(500 * n as i64),
+                width: 640,
+                height: 360,
+                nv12: vec![],
+            });
+            let motion = MotionState {
+                active: moving,
+                regions: at
+                    .filter(|_| moving)
+                    .map(|r| r.to_norm(640.0, 360.0))
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            };
+            p.step(&frame, &motion)
+                .iter()
+                .any(|e| matches!(e, VisionEvent::Following(seq) if *seq == n))
+        };
+        let body = |x: f32| Some(Rect::new(x, 100.0, 60.0, 180.0));
+        let walked: Vec<bool> = (0..8)
+            .map(|i| look(body(100.0 + 12.0 * i as f32), true))
+            .collect();
+        assert!(!walked[0], "not on first sight");
+        assert!(walked[7]);
+        // Stands without any motion for nine minutes, then turns to furniture.
+        assert!((0..1080).all(|_| look(body(184.0), false)));
+        assert!(
+            (0..240)
+                .map(|_| look(body(184.0), false))
+                .skip(180)
+                .all(|f| !f)
+        );
+        assert!(look(body(184.0), true), "moves again");
+        assert!(!look(None, false), "a lost track keeps nothing going");
     }
 }

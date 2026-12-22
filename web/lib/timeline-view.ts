@@ -9,13 +9,14 @@ import type { LabelColor } from './types';
 export const LABEL_HEX: Record<LabelColor, string> = {
   red: '#ff6b61', amber: '#e8a33d', green: '#4fc27b', teal: '#35b8ad', blue: '#5a9dfa', violet: '#a583f0', pink: '#e774b0', gray: '#9aa0a6',
 };
+const STILL = '#7fb2d9';
 const MIN_SPAN = 60_000, GUTTER = 46, MAP = 12, AXIS = 20;
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200].map((s) => s * 1000);
 
 /** Nothing is missing from before the camera was set up, nor of what retention has deleted. */
 const firstFootage = () => { const t = statusStore.get()?.storage.oldest_at; return t ? ms(t) : Infinity; };
 
-export interface Hover { x: number; width: number; t: number; mark: Mark | null; gap: 'idle' | 'offline' | 'missing' | null; precise: boolean }
+export interface Hover { x: number; width: number; t: number; mark: Mark | null; /** What to say about a time without a passage. */ gap: 'idle' | 'offline' | 'missing' | 'person' | null; precise: boolean }
 export interface TimelineHooks {
   /** Instant to mark as current, or null when nothing plays. */
   playhead: () => number | null;
@@ -200,6 +201,7 @@ export class TimelineView {
       const since = this.hooks.recordingSince();
       if (inside(l.offline)) gap = 'offline';
       else if (!inside(l.recordings) && !(since !== null && t >= since)) gap = l.mode === 'motion' ? 'idle' : t < firstFootage() ? null : 'missing';
+      else if (l.motion[lowerBound(l.motion, t)]?.person && inside(l.motion)) gap = 'person';
     }
     this.hooks.onHover({ x, width: this.canvas.clientWidth, t, mark: this.markAt(x), gap, precise: this.pxPerMs() > 1 / 500 });
   }
@@ -361,11 +363,18 @@ export class TimelineView {
 
   private motion(l: Layer, W: number, y: number, h: number) {
     const g = this.g, v = this.view;
+    // Kept only because somebody was in view, without motion.
+    for (let i = lowerBound(l.motion, v.s); i < l.motion.length && l.motion[i]!.s < v.e; i++) {
+      const m = l.motion[i]!, x = this.xAt(m.s);
+      if (m.person) { g.fillStyle = STILL; g.fillRect(x, y + h - Math.max(3, h / 3), Math.max(1, this.xAt(m.e) - x), Math.max(3, h / 3)); }
+    }
     g.fillStyle = '#b9c0c6';
     let col = -1, top = 0;
     const flush = () => { if (col >= 0) g.fillRect(col, y + h - top, 1, top); };
     for (let i = lowerBound(l.motion, v.s); i < l.motion.length && l.motion[i]!.s < v.e; i++) {
-      const m = l.motion[i]!, x = this.xAt(m.s), w = this.xAt(m.e) - x, tall = Math.max(2, Math.sqrt(m.peak / l.peak) * (h - 1));
+      const m = l.motion[i]!;
+      if (m.person) continue;
+      const x = this.xAt(m.s), w = this.xAt(m.e) - x, tall = Math.max(2, Math.sqrt(m.peak / l.peak) * (h - 1));
       if (w >= 1.5) { g.fillRect(x, y + h - tall, w, tall); continue; }
       const c = Math.floor(x);
       if (c !== col) { flush(); col = c; top = 0; }

@@ -12,6 +12,7 @@ mod mkv;
 mod motion;
 mod mp4;
 mod overlay;
+mod person;
 mod recorder;
 #[cfg(feature = "replay")]
 pub mod replay;
@@ -55,6 +56,9 @@ pub struct CaptureHandle {
     pub motion: watch::Receiver<MotionState>,
     pub live: LiveFeed,
     pub stats: watch::Receiver<CaptureStats>,
+    /// `Frame::seq` of the latest frame in which somebody is being followed.
+    /// Recording goes on while this keeps coming.
+    pub followed: watch::Sender<u64>,
     threads: Vec<JoinHandle<()>>,
 }
 
@@ -119,6 +123,7 @@ fn start_with(
     let (motion_tx, motion) = watch::channel(MotionState::default());
     let (stats_tx, stats) = watch::channel(CaptureStats::default());
     let (init_tx, init) = watch::channel(None);
+    let (followed, followed_rx) = watch::channel(0);
     let (chunks, _) = broadcast::channel(LIVE_BACKLOG);
     // One second of frames bridges an encoder restart.
     let queue = cfg.camera.fps.clamp(15, 60) as usize;
@@ -139,6 +144,7 @@ fn start_with(
         decoder: jpeg::Decoder::default(),
         overlay,
         overlay_size: (width, height),
+        person: person::Person::new(followed_rx, cfg.camera.fps),
         motion: motion::Motion::new(cfg.motion.threshold, cfg.motion.hold_ms),
         pool: Pool {
             frames: vec![],
@@ -170,6 +176,7 @@ fn start_with(
         motion,
         live: LiveFeed { init, chunks },
         stats,
+        followed,
         threads,
     })
 }
@@ -216,6 +223,7 @@ struct Capture {
     overlay: overlay::Overlay,
     overlay_size: (u32, u32),
     motion: motion::Motion,
+    person: person::Person,
     pool: Pool,
     stats: CaptureStats,
     /// Counts lost frames too, so gaps are visible in the burned-in number.
@@ -238,6 +246,7 @@ impl Capture {
             self.stats.online = false;
             self.frames.send_replace(None);
             self.motion.reset();
+            self.person.reset();
             self.motion_out.send_replace(MotionState::default());
             self.publish_stats();
             let Err(e) = result else { break };
@@ -372,25 +381,28 @@ impl Capture {
             .context("drawing timestamp")?;
 
         let active = motion.active;
-        let state = MotionState {
+        let mut state = MotionState {
             active,
+            person: false,
             score: motion.score,
             regions: motion.regions,
         };
         #[cfg(feature = "replay")]
         let paced = self.hand_to_replay(&shared, &state);
+        let person = self.person.in_view(self.seq, mono_us);
+        state.person = person;
         // Every frame while something moves, twice a second otherwise.
-        if active
-            || self.motion_out.borrow().active
-            || self.idle_motion_at.elapsed() > Duration::from_millis(500)
-        {
+        let shown = self.motion_out.borrow();
+        let changed = shown.active || shown.person != person;
+        drop(shown);
+        if active || changed || self.idle_motion_at.elapsed() > Duration::from_millis(500) {
             self.idle_motion_at = Instant::now();
             self.motion_out.send_replace(state);
         }
         let input = Input {
             frame: shared.clone(),
             mono_us,
-            motion: active,
+            motion: active || person,
         };
         #[cfg(feature = "replay")]
         let sent = if paced {

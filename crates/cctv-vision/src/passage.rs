@@ -228,6 +228,12 @@ impl Person {
         self.trail.iter().filter(|s| s.moving).count() as f32 / self.trail.len().max(1) as f32
     }
 
+    /// When something last moved where this person was, or else when they came.
+    pub fn moved_at(&self) -> f64 {
+        let moved = self.trail.iter().rev().find(|s| s.moving);
+        moved.or(self.trail.first()).map_or(f64::MIN, |s| s.now)
+    }
+
     /// Never left its place and nothing moved there: an object.
     pub fn is_static(&self) -> bool {
         self.moving_share() < 0.2 && !self.displaced()

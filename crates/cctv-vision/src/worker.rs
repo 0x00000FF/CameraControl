@@ -159,7 +159,7 @@ impl Worker {
     fn send(&self, events: Vec<VisionEvent>) -> bool {
         for event in events {
             let lost = match event {
-                VisionEvent::Tracks(_) => {
+                VisionEvent::Tracks(_) | VisionEvent::Following(_) => {
                     matches!(
                         self.events.try_send(event),
                         Err(mpsc::error::TrySendError::Closed(_))

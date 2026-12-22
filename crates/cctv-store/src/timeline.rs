@@ -26,6 +26,17 @@ pub struct MotionSpan {
     pub started_at: DateTime<Utc>,
     pub ended_at: DateTime<Utc>,
     pub peak: f32,
+    pub reason: MotionReason,
+}
+
+/// Why footage was kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum MotionReason {
+    Motion,
+    /// Somebody in view who did not move enough to count as motion.
+    Person,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -113,6 +124,9 @@ impl Interval for MotionSpan {
     fn absorb(&mut self, n: Self) {
         self.ended_at = self.ended_at.max(n.ended_at);
         self.peak = self.peak.max(n.peak);
+        if n.reason == MotionReason::Motion {
+            self.reason = n.reason;
+        }
     }
 }
 
@@ -171,7 +185,7 @@ impl Store {
         .bind(to)
         .fetch_all(db);
         let motion = query_as::<_, MotionSpan>(
-            "SELECT started_at, ended_at, peak FROM motion WHERE span && tstzrange($1, $2, '[)') ORDER BY started_at",
+            "SELECT started_at, ended_at, peak, reason FROM motion WHERE span && tstzrange($1, $2, '[)') ORDER BY started_at",
         )
         .bind(from)
         .bind(to)
@@ -226,12 +240,13 @@ impl Store {
     pub async fn put_motion(&self, m: &MotionSpan) -> Result<()> {
         let start = ms(m.started_at);
         query(
-            "INSERT INTO motion(started_at, ended_at, peak) VALUES ($1,$2,$3) ON CONFLICT (started_at)
+            "INSERT INTO motion(started_at, ended_at, peak, reason) VALUES ($1,$2,$3,$4) ON CONFLICT (started_at)
              DO UPDATE SET ended_at = greatest(motion.ended_at, excluded.ended_at), peak = greatest(motion.peak, excluded.peak)",
         )
         .bind(start)
         .bind(ms(m.ended_at).max(start))
         .bind(m.peak)
+        .bind(m.reason)
         .execute(self.db()?)
         .await?;
         Ok(())

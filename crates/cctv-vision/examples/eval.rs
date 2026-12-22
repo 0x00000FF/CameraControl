@@ -228,6 +228,7 @@ fn video(e: Engine, models: &str, w: u32, h: u32) -> Result<()> {
                     updates += 1;
                     boxes += t.tracks.len();
                 }
+                VisionEvent::Following(_) => {}
                 VisionEvent::Passage(p) => {
                     passages += 1;
                     let s = (p.ended_at - p.started_at).num_milliseconds() as f32 / 1e3;

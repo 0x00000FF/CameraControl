@@ -845,6 +845,7 @@ async fn retention_by_age() {
                 started_at: t,
                 ended_at: t,
                 peak: 0.1,
+                reason: MotionReason::Person,
             })
             .await
             .unwrap();

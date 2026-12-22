@@ -236,6 +236,7 @@ pub fn replay(
         .map(|s| {
             let motion = MotionState {
                 active: s.motion.is_some(),
+                person: false,
                 score: 0.0,
                 regions: s.motion.clone().unwrap_or_default(),
             };

@@ -48,7 +48,7 @@ Changes need recent authentication (403 `reauth_required`) and are audited with 
 - `GET /api/live/snapshot.jpg`: newest frame
 - `WS /api/events`: text messages
   - `{"type":"tracks","captured_at","tracks":[TrackBox + {name|null, temp_no|null, registered, color|null}]}` where TrackBox is `{track_id, body, face, person_id, similarity}` and rects are `{x,y,w,h}` in 0..1
-  - `{"type":"motion","active","score","regions"}` (on change, max 5/s)
+  - `{"type":"motion","active","person","score","regions"}` (on change, max 5/s); `person`: somebody is being followed, moving or not, which keeps recording going
   - `{"type":"passage","passage":Passage}`
   - `{"type":"status", ...same as /api/status}` every 2 s
 
@@ -77,7 +77,7 @@ An unregistered group has `name` null and a number `temp_no`, shown as 미등록
 - `GET /api/faces/{id}.jpg`
 
 ## Timeline
-- `GET /api/timeline?from&to&person_id&label_id` → `{mode, offline:[{started_at, ended_at}], recordings:[{id, started_at, ended_at}], motion:[{started_at, ended_at, peak}], passages:[{id, started_at, ended_at, direction, person_id|null, name|null, temp_no|null, registered, color|null}]}`. Up to 31 days. Adjacent recordings and motion are merged to at most ~2000 intervals per list on long ranges (`id` is then the first recording). `offline` is time the camera or server was down. Other gaps are idle time in motion mode; in continuous mode every gap is missing footage. Filters apply to passages only.
+- `GET /api/timeline?from&to&person_id&label_id` → `{mode, offline:[{started_at, ended_at}], recordings:[{id, started_at, ended_at}], motion:[{started_at, ended_at, peak, reason:"motion"|"person"}], passages:[{id, started_at, ended_at, direction, person_id|null, name|null, temp_no|null, registered, color|null}]}`. Up to 31 days. Adjacent recordings and motion are merged to at most ~2000 intervals per list on long ranges (`id` is then the first recording). `offline` is time the camera or server was down. Other gaps are idle time in motion mode; in continuous mode every gap is missing footage. `motion` with reason `person` is time without motion in which somebody was in view. Filters apply to passages only.
 - `GET /api/timeline/thumb.jpg?t=`: nearest preview (320 px wide, one per 10 s), 404 when none within 30 s; previews exist only for recorded time
 
 ## Recordings
