@@ -317,6 +317,7 @@ pub async fn clip(clip: &Clip, engine: Arc<Engine>, o: &Options) -> Result<Outco
         n.events(last);
     }
     let seconds = n.last_s;
+    ensure!(seconds > 0.0, "no pictures came out of {}", clip.file);
     n.motion(seconds, false);
     let mut finished: HashMap<u64, (bool, Vec<Face>)> = HashMap::new();
     if let Some(p) = &mut s.pipeline.probe {

@@ -21,6 +21,8 @@ pub struct Sample {
     pub clip: String,
     pub second: f64,
     pub faces: Observations,
+    /// The track holds somebody else too, so a wrong name is the tracker's.
+    pub merged: bool,
 }
 
 fn observations(faces: &[Face]) -> Observations {
@@ -52,7 +54,8 @@ pub fn samples(outcomes: &[Outcome]) -> Vec<Sample> {
         };
         let camera = camera.split('.').next().unwrap_or(camera);
         let m = matches(o);
-        for (p, t) in o.truth.passed.iter().zip(best_tracks(o, &m)) {
+        let best = best_tracks(o, &m);
+        for (p, t) in o.truth.passed.iter().zip(best.iter().copied()) {
             let (Some(person), Some(t)) = (&p.person, t) else {
                 continue;
             };
@@ -63,6 +66,7 @@ pub fn samples(outcomes: &[Outcome]) -> Vec<Sample> {
                 clip: o.clip.id.clone(),
                 second: t.start_s,
                 faces: observations(&t.faces),
+                merged: best.iter().flatten().filter(|o| o.id == t.id).count() > 1,
             });
         }
     }
@@ -77,6 +81,9 @@ pub struct Identity {
     pub named_wrong: Rate,
     /// Of passages of people who are not enrolled.
     pub stranger_named: Rate,
+    /// Wrong names, either kind, in tracks that hold one person only: the
+    /// face model's own mistakes.
+    pub mistaken_alone: Rate,
     /// Passages in which no usable face was seen.
     pub no_face: Rate,
     /// Visitors who got one number over all their passages.
@@ -139,7 +146,7 @@ pub fn evaluate(samples: &[Sample], threshold: f32, store_too: bool) -> Identity
             let enrolled = |s: &Sample| number(&s.person) % 2 == half;
             let mut gallery: Vec<GalleryEntry> = here
                 .iter()
-                .filter(|s| s.sequence == "S1" && enrolled(s))
+                .filter(|s| s.sequence == "S1" && enrolled(s) && !s.merged)
                 .filter_map(|s| {
                     Some(GalleryEntry {
                         person_id: number(&s.person),
@@ -151,11 +158,18 @@ pub fn evaluate(samples: &[Sample], threshold: f32, store_too: bool) -> Identity
             for s in here.iter().filter(|s| s.sequence != "S1") {
                 let who = logged(&s.faces, &gallery, threshold, store_too);
                 let id = number(&s.person);
+                if !s.merged && (known.contains(&id) || !enrolled(s)) {
+                    r.mistaken_alone.add(who.is_some_and(|w| w.0 != id));
+                }
                 let mut note = |what: &str| {
                     let (w, sim) = who.unwrap_or_default();
                     r.mistakes.push(format!(
-                        "{} {:.1} s: {} {what} {} ({sim:.2})",
-                        s.clip, s.second, s.person, everybody[w as usize]
+                        "{} {:.1} s: {} {what} {} ({sim:.2}){}",
+                        s.clip,
+                        s.second,
+                        s.person,
+                        everybody[w as usize],
+                        if s.merged { ", merged track" } else { "" }
                     ));
                 };
                 if known.contains(&id) {
