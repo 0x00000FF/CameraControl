@@ -4,8 +4,10 @@
 //! No database and no global state. Only the digest, or for OpenTimestamps a
 //! blinded form of it, leaves the host; block explorers see a block height.
 
+mod bitcoin;
 mod hash;
 mod http;
+mod ots;
 mod reason;
 mod rfc3161;
 mod roots;
