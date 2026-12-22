@@ -247,11 +247,7 @@ impl Client {
     }
 
     async fn ask_calendar(&self, service: &TimestampService, uri: &str, commitment: &[u8]) -> Result<Option<Node>> {
-        #[cfg(not(test))]
         let url = ots::known_calendar(uri, &service.url)?;
-        #[cfg(test)]
-        let url = ots::known_calendar(uri, &service.url)
-            .or_else(|e| if uri == service.url { crate::http::parse_url(uri) } else { Err(e) })?;
         let path = format!("timestamp/{}", data_encoding::HEXLOWER.encode(commitment));
         let request =
             Request { url: join(&url, &path), body: None, accept: OTS_ACCEPT, limit: ots::MAX_CALENDAR_ANSWER };

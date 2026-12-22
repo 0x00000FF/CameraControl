@@ -49,6 +49,7 @@ fn operations() {
     assert_eq!(apply(Op::Unary(0xf2)), "636261");
     assert_eq!(apply(Op::Unary(0xf3)), HEX.encode(b"616263"));
     assert_eq!(apply(Op::Unary(0x02)), "a9993e364706816aba3e25717850c26c9cd0d89d");
+    assert_eq!(apply(Op::Unary(0x03)), "8eb208f7e05d987a9b044a8e98c6b087f15a0bfc");
     assert_eq!(apply(Op::Unary(OP_SHA256)), HEX.encode(&sha256(b"abc")));
     assert_eq!(Op::Unary(0x67).apply(b"abc").unwrap_err().code(), "unsupported_operation");
 }

@@ -134,8 +134,8 @@ impl Op {
             Self::Unary(OP_SHA256) => sha256(msg).to_vec(),
             Self::Unary(0xf2) => msg.iter().rev().copied().collect(),
             Self::Unary(0xf3) => data_encoding::HEXLOWER.encode(msg).into_bytes(),
-            // No calendar uses them for Bitcoin.
-            Self::Unary(0x03) => return Err(Reason::UnsupportedOperation { op: "ripemd160".into() }),
+            Self::Unary(0x03) => ripemd::Ripemd160::digest(msg).to_vec(),
+            // Only ever used with other block chains.
             Self::Unary(_) => return Err(Reason::UnsupportedOperation { op: "keccak256".into() }),
         };
         if result.len() > MAX_MSG { Err(Reason::malformed("message too long")) } else { Ok(result) }
@@ -339,7 +339,7 @@ pub(crate) fn blind(digest: &[u8; 32], nonce: [u8; 16]) -> (impl FnOnce(Node) ->
 /// out addresses below these domains.
 pub(crate) fn known_calendar(uri: &str, service_url: &str) -> Result<url::Url> {
     let unknown = || Reason::UnknownCalendar { calendar: clean(uri) };
-    let url = crate::http::check_url(uri).map_err(|_| unknown())?;
+    let url = crate::http::parse_url(uri).map_err(|_| unknown())?;
     let host = url.host_str().unwrap_or_default();
     let public = [".calendar.opentimestamps.org", ".calendar.eternitywall.com", ".calendar.catallaxy.com"];
     let own = url::Url::parse(service_url).is_ok_and(|s| s.origin() == url.origin());
