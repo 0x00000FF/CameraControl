@@ -4,7 +4,10 @@ use crate::{
     error::{Code, Fields, Problem, codes},
     run::devices::Devices,
 };
-use cctv_core::config::{EncoderKind, Settings, TimestampService};
+use cctv_core::{
+    NormRect,
+    config::{EncoderKind, Settings, TimestampService},
+};
 use cctv_store::{PathError, Roots};
 use serde_json::Value;
 use std::{
@@ -13,6 +16,9 @@ use std::{
     path::Path,
 };
 use url::Url;
+
+/// Areas without vision; more would be a sign of a wrong tool for the job.
+pub const MAX_IGNORE: usize = 16;
 
 #[derive(Default)]
 struct Found(Fields);
@@ -31,6 +37,23 @@ impl Found {
                 Problem::new(codes::OUT_OF_RANGE)
                     .with("min", min)
                     .with("max", max),
+            );
+        }
+    }
+    /// Inside the frame and not empty; a little slack for rounding in the
+    /// browser.
+    fn rect(&mut self, field: &str, r: NormRect) {
+        let inside = [r.x, r.y, r.w, r.h].iter().all(|v| (0.0..=1.0).contains(v))
+            && r.w > 0.0
+            && r.h > 0.0
+            && r.x + r.w <= 1.001
+            && r.y + r.h <= 1.001;
+        if !inside {
+            self.add(
+                field,
+                Problem::new(codes::OUT_OF_RANGE)
+                    .with("min", 0)
+                    .with("max", 1),
             );
         }
     }
@@ -101,19 +124,8 @@ pub fn settings(devices: &dyn Devices, roots: &Roots, old: &Settings, new: &Sett
     {
         controls(&mut e, &c.controls, &known);
     }
-    if let Some(d) = c.door
-        && !([d.x, d.y, d.w, d.h].iter().all(|v| (0.0..=1.0).contains(v))
-            && d.w > 0.0
-            && d.h > 0.0
-            && d.x + d.w <= 1.001
-            && d.y + d.h <= 1.001)
-    {
-        e.add(
-            "camera.door",
-            Problem::new(codes::OUT_OF_RANGE)
-                .with("min", 0)
-                .with("max", 1),
-        );
+    if let Some(d) = c.door {
+        e.rect("camera.door", d);
     }
 
     let s = &new.storage;
@@ -183,6 +195,17 @@ pub fn settings(devices: &dyn Devices, roots: &Roots, old: &Settings, new: &Sett
     e.within("vision.match_threshold", f(v.match_threshold), 0.3, 0.9);
     e.within("vision.min_face_px", v.min_face_px, 20, 400);
     e.within("vision.track_timeout_ms", v.track_timeout_ms, 500, 30_000);
+    if v.ignore.len() > MAX_IGNORE {
+        e.add(
+            "vision.ignore",
+            Problem::new(codes::OUT_OF_RANGE)
+                .with("min", 0)
+                .with("max", MAX_IGNORE),
+        );
+    }
+    for (i, r) in v.ignore.iter().enumerate() {
+        e.rect(&format!("vision.ignore.{i}"), *r);
+    }
 
     let mut ids = HashSet::new();
     if new.timestamping.services.len() > 10 {
@@ -382,5 +405,72 @@ mod tests {
         assert!(service(&t("a-1", "https://tsa.example/tsr")).is_empty());
         assert!(service(&t("../x", "file:///etc/passwd")).len() == 2);
         assert!(service(&t("a", "http://u:p@host/")).contains_key("url"));
+    }
+
+    fn check(new: &Settings) -> Fields {
+        let fake = crate::run::fake::Fake::new(60, 0);
+        let roots = Roots::new(vec![]);
+        settings(&fake, &roots, &Settings::default(), new)
+    }
+
+    #[test]
+    fn ignored_areas() {
+        let r = |x, y, w, h| NormRect { x, y, w, h };
+        let mut new = Settings::default();
+        new.vision.ignore = vec![r(0.0, 0.0, 1.0, 1.0), r(0.5, 0.25, 0.5, 0.5)];
+        assert!(check(&new).is_empty());
+
+        new.vision.ignore = vec![
+            r(0.1, 0.1, 0.2, 0.2),
+            r(0.5, 0.5, 0.0, 0.2),
+            r(0.8, 0.0, 0.3, 0.5),
+            r(-0.1, 0.0, 0.2, 0.2),
+            r(f32::NAN, 0.0, 0.2, 0.2),
+        ];
+        let bad = check(&new);
+        let keys: Vec<_> = bad.keys().map(String::as_str).collect();
+        assert_eq!(
+            keys,
+            [
+                "vision.ignore.1",
+                "vision.ignore.2",
+                "vision.ignore.3",
+                "vision.ignore.4"
+            ]
+        );
+        let p = serde_json::to_value(&bad["vision.ignore.2"]).unwrap();
+        assert_eq!(p["code"], "out_of_range");
+        assert_eq!(p["params"], serde_json::json!({"min": 0, "max": 1}));
+
+        new.vision.ignore = vec![r(0.0, 0.0, 0.1, 0.1); MAX_IGNORE + 1];
+        let bad = check(&new);
+        let p = serde_json::to_value(&bad["vision.ignore"]).unwrap();
+        assert_eq!(
+            p["params"],
+            serde_json::json!({"min": 0, "max": MAX_IGNORE})
+        );
+        assert_eq!(bad.len(), 1);
+
+        new.vision.ignore = vec![r(0.0, 0.0, 0.1, 0.1); MAX_IGNORE];
+        assert!(check(&new).is_empty());
+    }
+
+    #[test]
+    fn door() {
+        let mut new = Settings::default();
+        new.camera.door = Some(NormRect {
+            x: 0.5,
+            y: 0.0,
+            w: 0.6,
+            h: 1.0,
+        });
+        assert!(check(&new).contains_key("camera.door"));
+        new.camera.door = Some(NormRect {
+            x: 0.5,
+            y: 0.0,
+            w: 0.5,
+            h: 1.0,
+        });
+        assert!(check(&new).is_empty());
     }
 }
