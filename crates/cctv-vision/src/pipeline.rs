@@ -1,5 +1,7 @@
 //! One analysis step: detect, track, look at faces, report.
-use cctv_core::{Config, Frame, Gallery, GalleryEntry, MotionState, NormRect, TrackBox, TrackUpdate, VisionEvent};
+use cctv_core::{
+    Config, Frame, Gallery, GalleryEntry, MotionState, NormRect, TrackBox, TrackUpdate, VisionEvent,
+};
 use chrono::{DateTime, Utc};
 use std::{
     collections::HashMap,
@@ -39,7 +41,11 @@ struct Backoff {
 
 impl Backoff {
     fn new(name: &'static str) -> Self {
-        Self { name, failures: 0, retry_at: None }
+        Self {
+            name,
+            failures: 0,
+            retry_at: None,
+        }
     }
     fn ready(&self) -> bool {
         self.retry_at.is_none_or(|t| Instant::now() >= t)
@@ -173,7 +179,10 @@ impl Pipeline {
             return events;
         }
         let began = Instant::now();
-        let seen_before = self.probe.as_ref().and_then(|p| p.persons.get(&frame.seq).cloned());
+        let seen_before = self
+            .probe
+            .as_ref()
+            .and_then(|p| p.persons.get(&frame.seq).cloned());
         let found = seen_before.map_or_else(|| self.engine.persons(frame), Ok);
         let Some(found) = self.detecting.check(found) else {
             if self.detecting.failures >= GIVE_UP_AFTER {
@@ -193,18 +202,31 @@ impl Pipeline {
             if !self.regions_known {
                 return motion.active;
             }
-            let covered: f32 = motion.regions.iter().map(|m| Rect::from_norm(*m, fw, fh).intersection(r)).sum();
+            let covered: f32 = motion
+                .regions
+                .iter()
+                .map(|m| Rect::from_norm(*m, fw, fh).intersection(r))
+                .sum();
             covered > 0.05 * r.area()
         };
         self.zones.retain(|z| z.until > now);
         let mut dets = vec![];
-        for (rect, score) in found.into_iter().filter(|(r, _)| r.h >= MIN_BODY * fh && r.w > 1.0) {
+        for (rect, score) in found
+            .into_iter()
+            .filter(|(r, _)| r.h >= MIN_BODY * fh && r.w > 1.0)
+        {
             let zone = self.zones.iter_mut().find(|z| z.rect.iou(&rect) > 0.6);
-            if let Some(z) = zone && !moving(&rect) {
+            if let Some(z) = zone
+                && !moving(&rect)
+            {
                 z.until = now + ZONE_LIFETIME;
                 continue;
             }
-            dets.push(Detection { rect, score, look: Appearance::of(frame, &rect) });
+            dets.push(Detection {
+                rect,
+                score,
+                look: Appearance::of(frame, &rect),
+            });
         }
 
         let door = self.door.map(|d| Rect::from_norm(d, fw, fh));
@@ -212,8 +234,17 @@ impl Pipeline {
         let mut seen = vec![];
         for (d, id) in dets.iter().zip(&ids) {
             let Some(id) = *id else { continue };
-            let person = self.people.entry(id).or_insert_with(|| Person::new(frame, d.rect));
-            person.observe(frame, d.rect, d.score, door.map(|door| in_door(&d.rect, &door, fh)), moving(&d.rect));
+            let person = self
+                .people
+                .entry(id)
+                .or_insert_with(|| Person::new(frame, d.rect));
+            person.observe(
+                frame,
+                d.rect,
+                d.score,
+                door.map(|door| in_door(&d.rect, &door, fh)),
+                moving(&d.rect),
+            );
             seen.push((id, d.rect));
         }
 
@@ -227,7 +258,11 @@ impl Pipeline {
         events.extend(self.report(frame));
         if let Some(p) = &mut self.probe {
             let ms = |d: Duration| d.as_secs_f32() * 1e3;
-            p.spent = [ms(detected), ms(looked - tracked), ms(began.elapsed() - looked + tracked - detected)];
+            p.spent = [
+                ms(detected),
+                ms(looked - tracked),
+                ms(began.elapsed() - looked + tracked - detected),
+            ];
         }
         events
     }
@@ -246,15 +281,23 @@ impl Pipeline {
             self.searched.insert(*id, now);
         });
         let bodies: Vec<Rect> = turn.iter().map(|t| t.1).collect();
-        let Some(faces) = self.finding.check(self.engine.faces_of(frame, &bodies)) else { return };
+        let Some(faces) = self.finding.check(self.engine.faces_of(frame, &bodies)) else {
+            return;
+        };
 
         // Every body in view competes for a face, searched or not.
         let mut wanted = vec![];
-        for (b, f) in assign(seen.len(), faces.len(), |b, f| face_cost(&seen[b].1, &faces[f])) {
+        for (b, f) in assign(seen.len(), faces.len(), |b, f| {
+            face_cost(&seen[b].1, &faces[f])
+        }) {
             let id = seen[b].0;
-            let Some(person) = self.people.get_mut(&id) else { continue };
+            let Some(person) = self.people.get_mut(&id) else {
+                continue;
+            };
             person.face_now = Some(faces[f].rect);
-            let Some(c) = self.engine.candidate(frame, &faces[f]) else { continue };
+            let Some(c) = self.engine.candidate(frame, &faces[f]) else {
+                continue;
+            };
             if c.quality < QUALITY_FLOOR || !person.faces.wants(c.quality) {
                 continue;
             }
@@ -273,11 +316,20 @@ impl Pipeline {
             if !self.embedding.ready() {
                 break;
             }
-            let Some(embedding) = self.embedding.check(self.engine.embed(&c)) else { break };
-            let Some(person) = self.people.get_mut(&id) else { continue };
+            let Some(embedding) = self.embedding.check(self.engine.embed(&c)) else {
+                break;
+            };
+            let Some(person) = self.people.get_mut(&id) else {
+                continue;
+            };
             person.embedded_at = now;
             person.offer_face_snapshot(frame, c.quality);
-            person.faces.push(Observation { embedding, quality: c.quality, crop: frame_face_crop(frame, rect), aligned: c.aligned });
+            person.faces.push(Observation {
+                embedding,
+                quality: c.quality,
+                crop: frame_face_crop(frame, rect),
+                aligned: c.aligned,
+            });
             person.identify(&self.known, self.threshold);
             self.rejoin(id);
         }
@@ -285,16 +337,26 @@ impl Pipeline {
 
     /// Joins a track to one lost shortly before if the faces are the same.
     fn rejoin(&mut self, id: u64) {
-        let (Some(track), Some(consensus)) = (self.tracker.get(id), self.people[&id].faces.consensus()) else { return };
+        let (Some(track), Some(consensus)) =
+            (self.tracker.get(id), self.people[&id].faces.consensus())
+        else {
+            return;
+        };
         let older = self.tracker.tracks.iter().find(|t| {
             t.id != id
                 && t.misses > 0
                 && t.last_seen <= track.first_seen
-                && self.people.get(&t.id).and_then(|p| p.faces.consensus()).is_some_and(|c| {
-                    dot(&c.embedding, &consensus.embedding) >= self.threshold + REJOIN_EXTRA
-                })
+                && self
+                    .people
+                    .get(&t.id)
+                    .and_then(|p| p.faces.consensus())
+                    .is_some_and(|c| {
+                        dot(&c.embedding, &consensus.embedding) >= self.threshold + REJOIN_EXTRA
+                    })
         });
-        let Some(older) = older.map(|t| t.id) else { return };
+        let Some(older) = older.map(|t| t.id) else {
+            return;
+        };
         self.tracker.merge(older, id);
         self.searched.remove(&id);
         if let Some(newer) = self.people.remove(&id)
@@ -310,13 +372,18 @@ impl Pipeline {
         let current = self.gallery.load_full();
         if !Arc::ptr_eq(&current, &self.known) {
             self.known = current;
-            self.people.values_mut().for_each(|p| p.identify(&self.known, self.threshold));
+            self.people
+                .values_mut()
+                .for_each(|p| p.identify(&self.known, self.threshold));
         }
     }
 
     fn drop_objects(&mut self, now: f64) {
         let objects: Vec<(u64, Rect)> = (self.tracker.tracks.iter())
-            .filter(|t| now - t.first_seen > STATIC_AFTER && self.people.get(&t.id).is_some_and(Person::is_static))
+            .filter(|t| {
+                now - t.first_seen > STATIC_AFTER
+                    && self.people.get(&t.id).is_some_and(Person::is_static)
+            })
             .map(|t| (t.id, t.rect))
             .collect();
         for (id, rect) in objects {
@@ -327,7 +394,10 @@ impl Pipeline {
             if self.zones.len() == MAX_ZONES {
                 self.zones.remove(0);
             }
-            self.zones.push(Zone { rect, until: now + ZONE_LIFETIME });
+            self.zones.push(Zone {
+                rect,
+                until: now + ZONE_LIFETIME,
+            });
         }
     }
 
@@ -336,7 +406,11 @@ impl Pipeline {
         let mut person = self.people.remove(&id)?;
         let real = person.is_real(self.min_seen);
         if let Some(p) = &mut self.probe {
-            p.finished.push(Finished { track_id: id, real, faces: person.faces.clone() });
+            p.finished.push(Finished {
+                track_id: id,
+                real,
+                faces: person.faces.clone(),
+            });
         }
         if !real {
             tracing::debug!("track {id} was not a person passing");
@@ -370,7 +444,11 @@ impl Pipeline {
             })
             .collect();
         let was = std::mem::replace(&mut self.announced, !tracks.is_empty());
-        let update = TrackUpdate { seq: frame.seq, captured_at: frame.captured_at, tracks };
+        let update = TrackUpdate {
+            seq: frame.seq,
+            captured_at: frame.captured_at,
+            tracks,
+        };
         (was || self.announced).then_some(VisionEvent::Tracks(update))
     }
 }
@@ -378,7 +456,12 @@ impl Pipeline {
 /// How badly a face fits a body, `None` when it cannot belong to it.
 fn face_cost(body: &Rect, face: &Face) -> Option<f32> {
     let (x, y) = (face.rect.cx(), face.rect.cy());
-    let reach = Rect::new(body.x - 0.1 * body.w, body.y - 0.08 * body.h, body.w * 1.2, body.h * 1.08);
+    let reach = Rect::new(
+        body.x - 0.1 * body.w,
+        body.y - 0.08 * body.h,
+        body.w * 1.2,
+        body.h * 1.08,
+    );
     let depth = (y - body.y) / body.h.max(1.0);
     // A body cut short by the frame may be little more than a head.
     let limit = if body.h > 1.5 * body.w { 0.45 } else { 0.8 };
@@ -406,13 +489,23 @@ mod tests {
 
     #[test]
     fn face_goes_to_the_body_under_it() {
-        let face = |x: f32, y: f32| Face { rect: Rect::new(x - 20.0, y - 25.0, 40.0, 50.0), landmarks: [[0.0; 2]; 5], score: 0.9 };
-        let (a, b) = (Rect::new(0.0, 100.0, 200.0, 600.0), Rect::new(120.0, 100.0, 200.0, 600.0));
+        let face = |x: f32, y: f32| Face {
+            rect: Rect::new(x - 20.0, y - 25.0, 40.0, 50.0),
+            landmarks: [[0.0; 2]; 5],
+            score: 0.9,
+        };
+        let (a, b) = (
+            Rect::new(0.0, 100.0, 200.0, 600.0),
+            Rect::new(120.0, 100.0, 200.0, 600.0),
+        );
         let faces = [face(215.0, 150.0), face(100.0, 150.0)];
         let mut got = assign(2, 2, |i, j| face_cost(&[a, b][i], &faces[j]));
         got.sort();
         assert_eq!(got, [(0, 1), (1, 0)]);
-        assert!(face_cost(&a, &face(100.0, 550.0)).is_none(), "a face at the knees is not theirs");
+        assert!(
+            face_cost(&a, &face(100.0, 550.0)).is_none(),
+            "a face at the knees is not theirs"
+        );
     }
 
     #[test]

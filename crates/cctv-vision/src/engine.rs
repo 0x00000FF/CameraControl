@@ -37,7 +37,10 @@ impl Engine {
 
     #[doc(hidden)]
     pub fn open(models: &Path, cfg: &Vision) -> Result<Self> {
-        Ok(Self { models: Models::open(models, cfg.threads)?, min_face_px: cfg.min_face_px as f32 })
+        Ok(Self {
+            models: Models::open(models, cfg.threads)?,
+            min_face_px: cfg.min_face_px as f32,
+        })
     }
 
     /// Finds, scores and embeds the faces of an uploaded JPEG, PNG or WebP,
@@ -98,7 +101,12 @@ impl Engine {
             let (region, dx, dy) = frame_region(frame, head_region(body));
             let scale = (FACE_SIDE as f32 / region.w.max(region.h) as f32).min(1.0);
             let region = region.resize(scaled(region.w, scale), scaled(region.h, scale));
-            found.extend(self.models.faces(&region)?.iter().map(|f| f.unproject(scale, dx, dy)));
+            found.extend(
+                self.models
+                    .faces(&region)?
+                    .iter()
+                    .map(|f| f.unproject(scale, dx, dy)),
+            );
         }
         Ok(nms(found, 0.3, |f| (f.rect, f.score)))
     }
@@ -111,7 +119,10 @@ impl Engine {
         let (region, dx, dy) = frame_region(frame, grown(face.rect, 2.4));
         let local = face.unproject(1.0, -dx, -dy);
         let aligned = align(&region, &local.landmarks)?;
-        Some(Candidate { quality: quality(face, &aligned), aligned })
+        Some(Candidate {
+            quality: quality(face, &aligned),
+            aligned,
+        })
     }
 
     pub fn embed(&self, c: &Candidate) -> Result<Embedding> {
@@ -127,7 +138,12 @@ fn scaled(n: usize, scale: f32) -> usize {
 /// steeply from above is short, so the head takes up more of it.
 fn head_region(body: &Rect) -> Rect {
     let h = (body.h * 0.5).max(body.h.min(body.w * 0.9));
-    Rect::new(body.x - body.w * 0.1, body.y - body.h * 0.08, body.w * 1.2, h + body.h * 0.08)
+    Rect::new(
+        body.x - body.w * 0.1,
+        body.y - body.h * 0.08,
+        body.w * 1.2,
+        h + body.h * 0.08,
+    )
 }
 
 fn grown(r: Rect, factor: f32) -> Rect {

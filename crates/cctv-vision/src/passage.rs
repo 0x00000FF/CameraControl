@@ -59,7 +59,11 @@ impl DoorHistory {
         };
         let most = |v: &[bool]| v.iter().filter(|b| **b).count() * 2 > v.len();
         // A short track has no room for a vote at both ends.
-        if self.seen < 2 * ENDS as u32 { direction(first, last) } else { direction(most(&self.first), most(&self.last)) }
+        if self.seen < 2 * ENDS as u32 {
+            direction(first, last)
+        } else {
+            direction(most(&self.first), most(&self.last))
+        }
     }
 }
 
@@ -100,7 +104,14 @@ impl Person {
         }
     }
 
-    pub fn observe(&mut self, frame: &Arc<Frame>, rect: Rect, score: f32, door: Option<bool>, moving: bool) {
+    pub fn observe(
+        &mut self,
+        frame: &Arc<Frame>,
+        rect: Rect,
+        score: f32,
+        door: Option<bool>,
+        moving: bool,
+    ) {
         self.ended_at = frame.captured_at;
         self.seen = self.seen.saturating_add(1);
         self.seen_moving = self.seen_moving.saturating_add(moving.into());
@@ -111,7 +122,10 @@ impl Person {
         }
         let (a, b) = (&self.start, &rect);
         let grew = b.area() / a.area().max(1.0);
-        if (a.cx() - b.cx()).abs() > 0.25 * a.w || (a.cy() - b.cy()).abs() > 0.15 * a.h || !(0.67..1.5).contains(&grew) {
+        if (a.cx() - b.cx()).abs() > 0.25 * a.w
+            || (a.cy() - b.cy()).abs() > 0.15 * a.h
+            || !(0.67..1.5).contains(&grew)
+        {
             self.seen_displaced = self.seen_displaced.saturating_add(1);
         }
         self.offer_snapshot(frame, score * rect.h / frame.height as f32);
@@ -148,11 +162,16 @@ impl Person {
         let moving = self.moving_share();
         self.seen >= min_seen
             && self.best_score >= 0.55
-            && (self.displaced() || (moving >= 0.3 && !self.faces.is_empty()) || (moving >= 0.6 && self.best_score >= 0.8))
+            && (self.displaced()
+                || (moving >= 0.3 && !self.faces.is_empty())
+                || (moving >= 0.6 && self.best_score >= 0.8))
     }
 
     pub fn identify(&mut self, gallery: &[GalleryEntry], threshold: f32) {
-        self.identity = self.faces.consensus().and_then(|c| identify(&c, gallery, threshold));
+        self.identity = self
+            .faces
+            .consensus()
+            .and_then(|c| identify(&c, gallery, threshold));
     }
 
     /// This lost person was found again as `newer`.
@@ -201,11 +220,18 @@ impl Person {
 mod tests {
     use super::*;
 
-    const DOOR: Rect = Rect { x: 557.0, y: 108.0, w: 499.0, h: 918.0 };
+    const DOOR: Rect = Rect {
+        x: 557.0,
+        y: 108.0,
+        w: 499.0,
+        h: 918.0,
+    };
 
     fn walk(places: &[Rect]) -> Direction {
         let mut h = DoorHistory::default();
-        places.iter().for_each(|r| h.push(in_door(r, &DOOR, 1080.0)));
+        places
+            .iter()
+            .for_each(|r| h.push(in_door(r, &DOOR, 1080.0)));
         h.direction()
     }
     fn doorway() -> Rect {
@@ -218,8 +244,30 @@ mod tests {
     #[test]
     fn door_rule() {
         let half = Rect::new(900.0, 260.0, 320.0, 800.0);
-        assert_eq!(walk(&[doorway(), doorway(), doorway(), half, room(), room(), room()]), Direction::In);
-        assert_eq!(walk(&[room(), room(), room(), half, doorway(), doorway(), doorway()]), Direction::Out);
+        assert_eq!(
+            walk(&[
+                doorway(),
+                doorway(),
+                doorway(),
+                half,
+                room(),
+                room(),
+                room()
+            ]),
+            Direction::In
+        );
+        assert_eq!(
+            walk(&[
+                room(),
+                room(),
+                room(),
+                half,
+                doorway(),
+                doorway(),
+                doorway()
+            ]),
+            Direction::Out
+        );
         assert_eq!(walk(&[room(); 8]), Direction::Unknown);
         assert_eq!(walk(&[doorway(); 8]), Direction::Unknown);
         assert_eq!(walk(&[]), Direction::Unknown);
@@ -237,16 +285,36 @@ mod tests {
     fn walking_at_the_camera_in_front_of_the_door_is_leaving_it() {
         let close = Rect::new(600.0, 400.0, 420.0, 680.0);
         assert!(!in_door(&close, &DOOR, 1080.0));
-        assert_eq!(walk(&[doorway(), doorway(), doorway(), close, close, close]), Direction::In);
+        assert_eq!(
+            walk(&[doorway(), doorway(), doorway(), close, close, close]),
+            Direction::In
+        );
     }
 
     #[test]
     fn one_odd_box_at_the_end_is_outvoted() {
-        assert_eq!(walk(&[doorway(), doorway(), doorway(), room(), room(), room(), doorway()]), Direction::In);
+        assert_eq!(
+            walk(&[
+                doorway(),
+                doorway(),
+                doorway(),
+                room(),
+                room(),
+                room(),
+                doorway()
+            ]),
+            Direction::In
+        );
     }
 
     fn frame() -> Arc<Frame> {
-        Arc::new(Frame { seq: 0, captured_at: Utc::now(), width: 64, height: 64, nv12: vec![128; 64 * 96] })
+        Arc::new(Frame {
+            seq: 0,
+            captured_at: Utc::now(),
+            width: 64,
+            height: 64,
+            nv12: vec![128; 64 * 96],
+        })
     }
 
     #[test]
@@ -254,15 +322,29 @@ mod tests {
         let f = frame();
         let seen = |n: u32, step: f32, score: f32, moving: bool| {
             let mut p = Person::new(&f, Rect::new(0.0, 0.0, 10.0, 30.0));
-            (0..n).for_each(|i| p.observe(&f, Rect::new(i as f32 * step, 0.0, 10.0, 30.0), score, None, moving));
+            (0..n).for_each(|i| {
+                p.observe(
+                    &f,
+                    Rect::new(i as f32 * step, 0.0, 10.0, 30.0),
+                    score,
+                    None,
+                    moving,
+                )
+            });
             p
         };
         assert!(seen(6, 3.0, 0.8, true).is_real(3), "walked, no face");
-        assert!(seen(6, 0.0, 0.9, true).is_real(3), "stood in the door, no face");
+        assert!(
+            seen(6, 0.0, 0.9, true).is_real(3),
+            "stood in the door, no face"
+        );
         assert!(!seen(2, 9.0, 0.9, true).is_real(3), "too short");
         assert!(!seen(50, 0.0, 0.9, false).is_real(3), "object");
         assert!(seen(50, 0.0, 0.9, false).is_static());
-        assert!(!seen(6, 3.0, 0.5, true).is_real(3), "never detected with confidence");
+        assert!(
+            !seen(6, 3.0, 0.5, true).is_real(3),
+            "never detected with confidence"
+        );
     }
 
     #[test]

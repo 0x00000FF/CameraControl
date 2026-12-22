@@ -43,17 +43,27 @@ impl Model {
     fn open(dir: &Path, file: &str, threads: usize) -> Result<Self> {
         let path = dir.join(file);
         let session = Mutex::new(Some(load(&path, threads)?));
-        Ok(Self { path, threads, session })
+        Ok(Self {
+            path,
+            threads,
+            session,
+        })
     }
 
-    fn run<R>(&self, side: usize, input: &[f32], read: impl FnOnce(&SessionOutputs) -> Result<R>) -> Result<R> {
+    fn run<R>(
+        &self,
+        side: usize,
+        input: &[f32],
+        read: impl FnOnce(&SessionOutputs) -> Result<R>,
+    ) -> Result<R> {
         let mut slot = self.session.lock().unwrap_or_else(PoisonError::into_inner);
         let mut session = match slot.take() {
             Some(s) => s,
             None => load(&self.path, self.threads)?,
         };
         let result = (|| {
-            let tensor = TensorRef::from_array_view(([1usize, 3, side, side], input)).map_err(ort_err)?;
+            let tensor =
+                TensorRef::from_array_view(([1usize, 3, side, side], input)).map_err(ort_err)?;
             let outputs = session.run(ort::inputs![tensor]).map_err(ort_err)?;
             read(&outputs)
         })()
@@ -78,14 +88,22 @@ fn environment() -> Result<&'static Environment> {
     if let Some(env) = ENV.get() {
         return Ok(env);
     }
-    let env = ort::init().with_name("cctv").with_telemetry(false).build().map_err(ort_err)?;
+    let env = ort::init()
+        .with_name("cctv")
+        .with_telemetry(false)
+        .build()
+        .map_err(ort_err)?;
     // The published models trigger harmless warnings by the hundred.
     env.set_log_level(LogLevel::Error);
     Ok(ENV.get_or_init(|| env))
 }
 
 fn load(path: &Path, threads: usize) -> Result<Session> {
-    ensure!(path.is_file(), "model {} not found; run scripts/fetch-models.sh", path.display());
+    ensure!(
+        path.is_file(),
+        "model {} not found; run scripts/fetch-models.sh",
+        path.display()
+    );
     let build = || -> Result<Session> {
         Session::builder(environment()?)
             .map_err(ort_err)?
@@ -103,9 +121,15 @@ fn load(path: &Path, threads: usize) -> Result<Session> {
 }
 
 fn output<'a>(outputs: &'a SessionOutputs, name: &str, len: usize) -> Result<&'a [f32]> {
-    let value = outputs.get(name).with_context(|| format!("no output {name}"))?;
+    let value = outputs
+        .get(name)
+        .with_context(|| format!("no output {name}"))?;
     let (_, data) = value.try_extract_tensor::<f32>().map_err(ort_err)?;
-    ensure!(data.len() == len, "output {name} has {} values, expected {len}", data.len());
+    ensure!(
+        data.len() == len,
+        "output {name} has {} values, expected {len}",
+        data.len()
+    );
     Ok(data)
 }
 
@@ -133,24 +157,45 @@ impl Models {
         let input = small.to_tensor(PERSON_SIDE, 114.0, false);
         let cells: usize = [8, 16, 32].iter().map(|s| (PERSON_SIDE / s).pow(2)).sum();
         let found = self.person.run(PERSON_SIDE, &input, |out| {
-            Ok(decode_persons(output(out, "output", cells * 85)?, PERSON_SIDE))
+            Ok(decode_persons(
+                output(out, "output", cells * 85)?,
+                PERSON_SIDE,
+            ))
         })?;
         Ok(found
             .into_iter()
-            .map(|(r, s)| (Rect::new(r.x / scale, r.y / scale, r.w / scale, r.h / scale).clip(fw, fh), s))
+            .map(|(r, s)| {
+                (
+                    Rect::new(r.x / scale, r.y / scale, r.w / scale, r.h / scale).clip(fw, fh),
+                    s,
+                )
+            })
             .collect())
     }
 
     /// Faces in an image no larger than [`FACE_SIDE`] on either side.
     pub fn faces(&self, img: &Bgr) -> Result<Vec<Face>> {
-        ensure!(img.w <= FACE_SIDE && img.h <= FACE_SIDE, "face input {}x{} too large", img.w, img.h);
+        ensure!(
+            img.w <= FACE_SIDE && img.h <= FACE_SIDE,
+            "face input {}x{} too large",
+            img.w,
+            img.h
+        );
         let input = img.to_tensor(FACE_SIDE, 0.0, false);
         self.face.run(FACE_SIDE, &input, |out| {
             let mut faces = Vec::new();
             for stride in [8, 16, 32] {
                 let n = (FACE_SIDE / stride).pow(2);
-                let get = |kind: &str, width: usize| output(out, &format!("{kind}_{stride}"), n * width);
-                decode_faces(stride, get("cls", 1)?, get("obj", 1)?, get("bbox", 4)?, get("kps", 10)?, &mut faces);
+                let get =
+                    |kind: &str, width: usize| output(out, &format!("{kind}_{stride}"), n * width);
+                decode_faces(
+                    stride,
+                    get("cls", 1)?,
+                    get("obj", 1)?,
+                    get("bbox", 4)?,
+                    get("kps", 10)?,
+                    &mut faces,
+                );
             }
             Ok(nms(faces, FACE_NMS, |f| (f.rect, f.score)))
         })
@@ -158,7 +203,10 @@ impl Models {
 
     /// L2-normalised feature of an aligned 112x112 face.
     pub fn embed(&self, aligned: &Bgr) -> Result<Embedding> {
-        ensure!(aligned.w == ALIGNED && aligned.h == ALIGNED, "face is not aligned");
+        ensure!(
+            aligned.w == ALIGNED && aligned.h == ALIGNED,
+            "face is not aligned"
+        );
         let input = aligned.to_tensor(ALIGNED, 0.0, true);
         let raw = self.embed.run(ALIGNED, &input, |out| {
             let mut e = [0f32; EMBEDDING_DIM];
@@ -192,7 +240,14 @@ fn decode_persons(out: &[f32], side: usize) -> Vec<(Rect, f32)> {
 }
 
 /// OpenCV `FaceDetectorYN::postProcess` for one stride.
-fn decode_faces(stride: usize, cls: &[f32], obj: &[f32], bbox: &[f32], kps: &[f32], faces: &mut Vec<Face>) {
+fn decode_faces(
+    stride: usize,
+    cls: &[f32],
+    obj: &[f32],
+    bbox: &[f32],
+    kps: &[f32],
+    faces: &mut Vec<Face>,
+) {
     let n = FACE_SIDE / stride;
     let s = stride as f32;
     for i in 0..n * n {
@@ -236,7 +291,12 @@ mod tests {
     #[test]
     fn yunet_cells_decode_to_pixels() {
         let n = (FACE_SIDE / 32) * (FACE_SIDE / 32);
-        let (mut cls, mut obj, mut bbox, mut kps) = (vec![0.0; n], vec![0.0; n], vec![0.0; n * 4], vec![0.0; n * 10]);
+        let (mut cls, mut obj, mut bbox, mut kps) = (
+            vec![0.0; n],
+            vec![0.0; n],
+            vec![0.0; n * 4],
+            vec![0.0; n * 10],
+        );
         let i = FACE_SIDE / 32 + 3;
         (cls[i], obj[i]) = (0.81, 1.5);
         bbox[i * 4] = 0.25;
@@ -258,7 +318,8 @@ mod tests {
         let bad = m.run(64, &[0.0; 3 * 64 * 64], |_| Ok(()));
         assert!(format!("{:#}", bad.unwrap_err()).contains(EMBED_FILE));
         assert!(m.session.lock().unwrap().is_none());
-        m.run(ALIGNED, &[0.0; 3 * ALIGNED * ALIGNED], |_| Ok(())).unwrap();
+        m.run(ALIGNED, &[0.0; 3 * ALIGNED * ALIGNED], |_| Ok(()))
+            .unwrap();
         assert!(m.session.lock().unwrap().is_some());
     }
 

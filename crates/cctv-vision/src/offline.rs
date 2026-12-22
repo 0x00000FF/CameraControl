@@ -29,7 +29,13 @@ impl Stepper {
         let period = |fps: u32| TimeDelta::microseconds(1_000_000 / i64::from(fps));
         let mut pipeline = Pipeline::new(engine, cfg, gallery);
         pipeline.probe = Some(Box::<Probe>::default());
-        Self { pipeline, busy: period(fps), calm: period(fps.min(CALM_FPS)), next: None, calmed: false }
+        Self {
+            pipeline,
+            busy: period(fps),
+            calm: period(fps.min(CALM_FPS)),
+            next: None,
+            calmed: false,
+        }
     }
 
     /// Analyses the frame if the worker would; `None` when it would sleep.

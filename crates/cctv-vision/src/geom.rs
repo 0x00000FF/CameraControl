@@ -50,7 +50,12 @@ impl Rect {
     }
     pub fn to_norm(self, w: f32, h: f32) -> NormRect {
         let c = self.clip(w, h);
-        NormRect { x: c.x / w, y: c.y / h, w: c.w / w, h: c.h / h }
+        NormRect {
+            x: c.x / w,
+            y: c.y / h,
+            w: c.w / w,
+            h: c.h / h,
+        }
     }
     pub fn from_norm(r: NormRect, w: f32, h: f32) -> Rect {
         Rect::new(r.x * w, r.y * h, r.w * w, r.h * h)
@@ -72,7 +77,11 @@ pub fn nms<T>(mut items: Vec<T>, threshold: f32, key: impl Fn(&T) -> (Rect, f32)
 
 /// Minimum-cost one-to-one assignment. `None` forbids a pair. As many
 /// allowed pairs as possible are made, then the total cost is minimal.
-pub fn assign(rows: usize, cols: usize, cost: impl Fn(usize, usize) -> Option<f32>) -> Vec<(usize, usize)> {
+pub fn assign(
+    rows: usize,
+    cols: usize,
+    cost: impl Fn(usize, usize) -> Option<f32>,
+) -> Vec<(usize, usize)> {
     const FORBIDDEN: f64 = 1e6;
     if rows == 0 || cols == 0 {
         return vec![];

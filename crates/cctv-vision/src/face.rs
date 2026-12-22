@@ -26,7 +26,9 @@ impl Face {
         let r = self.rect;
         Face {
             rect: Rect::new(r.x / scale + dx, r.y / scale + dy, r.w / scale, r.h / scale),
-            landmarks: self.landmarks.map(|[x, y]| [x / scale + dx, y / scale + dy]),
+            landmarks: self
+                .landmarks
+                .map(|[x, y]| [x / scale + dx, y / scale + dy]),
             score: self.score,
         }
     }
@@ -47,7 +49,9 @@ impl Similarity {
     /// form equals the SVD solution in OpenCV's `FaceRecognizerSF`.
     pub fn fit(src: &[[f32; 2]; 5], dst: &[[f32; 2]; 5]) -> Option<Self> {
         let mean = |p: &[[f32; 2]; 5]| {
-            let s = p.iter().fold([0f64; 2], |s, q| [s[0] + f64::from(q[0]), s[1] + f64::from(q[1])]);
+            let s = p.iter().fold([0f64; 2], |s, q| {
+                [s[0] + f64::from(q[0]), s[1] + f64::from(q[1])]
+            });
             [s[0] / 5.0, s[1] / 5.0]
         };
         let (ms, md) = (mean(src), mean(dst));
@@ -115,7 +119,10 @@ pub fn frontality(lm: &[[f32; 2]; 5]) -> f32 {
     let mid = |a: [f32; 2], b: [f32; 2]| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
     let (eyes, mouth) = (mid(lm[0], lm[1]), mid(lm[3], lm[4]));
     let eye = [lm[1][0] - lm[0][0], lm[1][1] - lm[0][1]];
-    let (d_eye, d_vert) = (eye[0].hypot(eye[1]), (mouth[0] - eyes[0]).hypot(mouth[1] - eyes[1]));
+    let (d_eye, d_vert) = (
+        eye[0].hypot(eye[1]),
+        (mouth[0] - eyes[0]).hypot(mouth[1] - eyes[1]),
+    );
     if d_eye < 1.0 || d_vert < 1.0 {
         return 0.0;
     }
@@ -124,7 +131,9 @@ pub fn frontality(lm: &[[f32; 2]; 5]) -> f32 {
     let yaw = (nose[0] * u[0] + nose[1] * u[1]).abs() / d_eye;
     let drop = (nose[1] * u[0] - nose[0] * u[1]) / d_vert;
     let width = d_eye / d_vert / 0.87;
-    (1.0 - ramp(yaw, 0.08, 0.5)) * (1.0 - ramp((drop - 0.5).abs(), 0.12, 0.45)) * ramp(width, 0.25, 0.75)
+    (1.0 - ramp(yaw, 0.08, 0.5))
+        * (1.0 - ramp((drop - 0.5).abs(), 0.12, 0.45))
+        * ramp(width, 0.25, 0.75)
 }
 
 /// Variance of the Laplacian over the inner face, on the aligned crop so it
@@ -138,7 +147,8 @@ pub fn sharpness(aligned: &Bgr) -> f32 {
     let (mut sum, mut sq, mut n) = (0f64, 0f64, 0f64);
     for y in 24..104 {
         for x in 24..88 {
-            let l = grey(x - 1, y) + grey(x + 1, y) + grey(x, y - 1) + grey(x, y + 1) - 4.0 * grey(x, y);
+            let l = grey(x - 1, y) + grey(x + 1, y) + grey(x, y - 1) + grey(x, y + 1)
+                - 4.0 * grey(x, y);
             sum += f64::from(l);
             sq += f64::from(l * l);
             n += 1.0;
@@ -162,7 +172,10 @@ mod tests {
 
     fn transform(p: [f32; 2], s: f32, deg: f32, t: [f32; 2]) -> [f32; 2] {
         let (sin, cos) = deg.to_radians().sin_cos();
-        [s * (cos * p[0] - sin * p[1]) + t[0], s * (sin * p[0] + cos * p[1]) + t[1]]
+        [
+            s * (cos * p[0] - sin * p[1]) + t[0],
+            s * (sin * p[0] + cos * p[1]) + t[1],
+        ]
     }
 
     #[test]

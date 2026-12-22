@@ -68,7 +68,8 @@ impl Observations {
     pub fn push(&mut self, o: Observation) {
         self.items.push(o);
         if self.items.len() > MAX_OBSERVATIONS {
-            let worst = (0..self.items.len()).min_by(|&a, &b| self.items[a].quality.total_cmp(&self.items[b].quality));
+            let worst = (0..self.items.len())
+                .min_by(|&a, &b| self.items[a].quality.total_cmp(&self.items[b].quality));
             self.items.swap_remove(worst.unwrap_or(0));
         }
     }
@@ -81,17 +82,37 @@ impl Observations {
     /// someone passing close by does not blur the result.
     pub fn consensus(&self) -> Option<Consensus<'_>> {
         let support = |o: &Observation| -> f32 {
-            o.quality * self.items.iter().map(|p| p.quality * dot(&o.embedding, &p.embedding).max(0.0)).sum::<f32>()
+            o.quality
+                * self
+                    .items
+                    .iter()
+                    .map(|p| p.quality * dot(&o.embedding, &p.embedding).max(0.0))
+                    .sum::<f32>()
         };
-        let pivot = self.items.iter().max_by(|a, b| support(a).total_cmp(&support(b)))?;
-        let members: Vec<_> =
-            self.items.iter().filter(|o| dot(&o.embedding, &pivot.embedding) >= SAME_CLUSTER).collect();
+        let pivot = self
+            .items
+            .iter()
+            .max_by(|a, b| support(a).total_cmp(&support(b)))?;
+        let members: Vec<_> = self
+            .items
+            .iter()
+            .filter(|o| dot(&o.embedding, &pivot.embedding) >= SAME_CLUSTER)
+            .collect();
         let mut sum = [0f32; EMBEDDING_DIM];
         for o in &members {
-            sum.iter_mut().zip(&o.embedding).for_each(|(s, v)| *s += v * o.quality);
+            sum.iter_mut()
+                .zip(&o.embedding)
+                .for_each(|(s, v)| *s += v * o.quality);
         }
-        let best = members.iter().copied().max_by(|a, b| a.quality.total_cmp(&b.quality))?;
-        Some(Consensus { embedding: normalised(sum).unwrap_or(best.embedding), best, members })
+        let best = members
+            .iter()
+            .copied()
+            .max_by(|a, b| a.quality.total_cmp(&b.quality))?;
+        Some(Consensus {
+            embedding: normalised(sum).unwrap_or(best.embedding),
+            best,
+            members,
+        })
     }
 }
 
@@ -100,7 +121,9 @@ fn ranked(e: &Embedding, gallery: &[GalleryEntry]) -> Vec<(i64, f32)> {
     let mut best: HashMap<i64, f32> = HashMap::new();
     for g in gallery {
         let s = dot(e, &g.embedding);
-        best.entry(g.person_id).and_modify(|b| *b = b.max(s)).or_insert(s);
+        best.entry(g.person_id)
+            .and_modify(|b| *b = b.max(s))
+            .or_insert(s);
     }
     let mut v: Vec<_> = best.into_iter().collect();
     v.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -112,14 +135,22 @@ fn ranked(e: &Embedding, gallery: &[GalleryEntry]) -> Vec<(i64, f32)> {
 pub fn identify(c: &Consensus, gallery: &[GalleryEntry], threshold: f32) -> Option<(i64, f32)> {
     let scores = ranked(&c.embedding, gallery);
     let &(person, similarity) = scores.first()?;
-    let needed = if c.members.len() == 1 { threshold + SINGLE_EXTRA } else { threshold };
+    let needed = if c.members.len() == 1 {
+        threshold + SINGLE_EXTRA
+    } else {
+        threshold
+    };
     if similarity < needed || scores.get(1).is_some_and(|r| similarity - r.1 < MARGIN) {
         return None;
     }
     let votes = c
         .members
         .iter()
-        .filter(|o| ranked(&o.embedding, gallery).first().is_some_and(|&(p, s)| p == person && s >= threshold * 0.8))
+        .filter(|o| {
+            ranked(&o.embedding, gallery)
+                .first()
+                .is_some_and(|&(p, s)| p == person && s >= threshold * 0.8)
+        })
         .count();
     (votes * 2 >= c.members.len()).then_some((person, similarity))
 }
@@ -136,7 +167,12 @@ mod tests {
         normalised(e).unwrap()
     }
     fn obs(embedding: Embedding, quality: f32) -> Observation {
-        Observation { embedding, quality, crop: Bgr::new(1, 1), aligned: Bgr::new(1, 1) }
+        Observation {
+            embedding,
+            quality,
+            crop: Bgr::new(1, 1),
+            aligned: Bgr::new(1, 1),
+        }
     }
     fn track(items: Vec<Observation>) -> Observations {
         Observations { items }
@@ -145,7 +181,10 @@ mod tests {
         identify(&t.consensus().unwrap(), g, 0.4).map(|r| r.0)
     }
     fn entry(person_id: i64, embedding: Embedding) -> GalleryEntry {
-        GalleryEntry { person_id, embedding }
+        GalleryEntry {
+            person_id,
+            embedding,
+        }
     }
 
     #[test]
@@ -175,7 +214,11 @@ mod tests {
     #[test]
     fn several_entries_of_one_person_are_not_rivals() {
         let t = track(vec![obs(face(0, 0.1, 1), 0.8), obs(face(0, 0.1, 1), 0.8)]);
-        let g = [entry(7, face(0, 0.0, 2)), entry(7, face(0, 0.05, 3)), entry(8, face(5, 0.0, 2))];
+        let g = [
+            entry(7, face(0, 0.0, 2)),
+            entry(7, face(0, 0.05, 3)),
+            entry(8, face(5, 0.0, 2)),
+        ];
         assert_eq!(who(&t, &g), Some(7));
     }
 

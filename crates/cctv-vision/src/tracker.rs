@@ -27,8 +27,13 @@ pub struct Appearance([f32; CHROMA_BINS * CHROMA_BINS + LUMA_BINS]);
 impl Appearance {
     pub fn of(frame: &Frame, body: &Rect) -> Self {
         let (fw, fh) = (frame.width as usize, frame.height as usize);
-        let torso = Rect::new(body.x + body.w * 0.2, body.y + body.h * 0.2, body.w * 0.6, body.h * 0.4)
-            .clip(fw as f32, fh as f32);
+        let torso = Rect::new(
+            body.x + body.w * 0.2,
+            body.y + body.h * 0.2,
+            body.w * 0.6,
+            body.h * 0.4,
+        )
+        .clip(fw as f32, fh as f32);
         let mut hist = [0f32; CHROMA_BINS * CHROMA_BINS + LUMA_BINS];
         const N: usize = 32;
         // Indoor chroma sits in a narrow band around neutral.
@@ -48,11 +53,19 @@ impl Appearance {
 
     /// Bhattacharyya coefficient, colour and brightness weighed equally.
     pub fn likeness(&self, o: &Self) -> f32 {
-        self.0.iter().zip(&o.0).map(|(a, b)| (a * b).sqrt()).sum::<f32>() / 2.0
+        self.0
+            .iter()
+            .zip(&o.0)
+            .map(|(a, b)| (a * b).sqrt())
+            .sum::<f32>()
+            / 2.0
     }
 
     fn blend(&mut self, o: &Self, rate: f32) {
-        self.0.iter_mut().zip(&o.0).for_each(|(a, b)| *a += (b - *a) * rate);
+        self.0
+            .iter_mut()
+            .zip(&o.0)
+            .for_each(|(a, b)| *a += (b - *a) * rate);
     }
 }
 
@@ -82,13 +95,21 @@ impl Track {
         // Trust the motion for half a second, then wait where it leads.
         let dt = (now - self.last_seen).clamp(0.0, 0.5) as f32;
         let r = self.rect;
-        Rect::new(r.x + self.velocity[0] * dt, r.y + self.velocity[1] * dt, r.w, r.h)
+        Rect::new(
+            r.x + self.velocity[0] * dt,
+            r.y + self.velocity[1] * dt,
+            r.w,
+            r.h,
+        )
     }
 
     fn observe(&mut self, d: &Detection, now: f64, isolated: bool) {
         let dt = (now - self.last_seen) as f32;
         if dt > 0.01 {
-            let v = [(d.rect.cx() - self.rect.cx()) / dt, (d.rect.cy() - self.rect.cy()) / dt];
+            let v = [
+                (d.rect.cx() - self.rect.cx()) / dt,
+                (d.rect.cy() - self.rect.cy()) / dt,
+            ];
             let rate = if self.hits < 3 { 0.7 } else { 0.4 };
             for (old, new) in self.velocity.iter_mut().zip(v) {
                 *old += (new - *old) * rate;
@@ -113,7 +134,10 @@ pub struct Tracker {
 impl Tracker {
     /// `first_id` should differ between runs so ids stay unique in the log.
     pub fn new(first_id: u64) -> Self {
-        Self { tracks: vec![], next_id: first_id }
+        Self {
+            tracks: vec![],
+            next_id: first_id,
+        }
     }
 
     /// Takes one frame's detections; `now` is in seconds. Returns the track
@@ -123,21 +147,25 @@ impl Tracker {
         let mut matched = vec![false; self.tracks.len()];
         let predicted: Vec<Rect> = self.tracks.iter().map(|t| t.predicted(now)).collect();
 
-        let mut round = |tracks: &[Track], allow: &dyn Fn(&Track, &Rect, &Detection) -> Option<f32>| {
-            let rows: Vec<usize> = (0..tracks.len()).filter(|&i| !matched[i]).collect();
-            let cols: Vec<usize> = (0..dets.len()).filter(|&i| owner[i].is_none()).collect();
-            let pairs = assign(rows.len(), cols.len(), |r, c| {
-                allow(&tracks[rows[r]], &predicted[rows[r]], &dets[cols[c]])
-            });
-            for (r, c) in pairs {
-                owner[cols[c]] = Some(rows[r]);
-                matched[rows[r]] = true;
-            }
-        };
+        let mut round =
+            |tracks: &[Track], allow: &dyn Fn(&Track, &Rect, &Detection) -> Option<f32>| {
+                let rows: Vec<usize> = (0..tracks.len()).filter(|&i| !matched[i]).collect();
+                let cols: Vec<usize> = (0..dets.len()).filter(|&i| owner[i].is_none()).collect();
+                let pairs = assign(rows.len(), cols.len(), |r, c| {
+                    allow(&tracks[rows[r]], &predicted[rows[r]], &dets[cols[c]])
+                });
+                for (r, c) in pairs {
+                    owner[cols[c]] = Some(rows[r]);
+                    matched[rows[r]] = true;
+                }
+            };
         // Clear boxes by overlap, then weak ones, then people who were lost.
         round(&self.tracks, &|t, at, d| {
             let (iou, like) = (at.iou(&d.rect), t.look.likeness(&d.look));
-            (d.score >= STRONG && t.misses <= FRESH_MISSES && iou >= 0.2 && (like >= SAME_LIKENESS || (t.misses == 0 && iou >= 0.7)))
+            (d.score >= STRONG
+                && t.misses <= FRESH_MISSES
+                && iou >= 0.2
+                && (like >= SAME_LIKENESS || (t.misses == 0 && iou >= 0.7)))
                 .then_some(1.0 - iou + 0.5 * (1.0 - like))
         });
         round(&self.tracks, &|t, at, d| {
@@ -150,8 +178,11 @@ impl Tracker {
             let apart = (at.cx() - d.rect.cx()).hypot(at.cy() - d.rect.cy()) / size;
             let reach = 0.35 + 0.6 * (now - t.last_seen) as f32;
             let ratio = d.rect.area() / at.area().max(1.0);
-            (d.score >= STRONG && like >= REVIVE_LIKENESS && apart <= reach.min(1.2) && (0.3..3.3).contains(&ratio))
-                .then_some(apart + 1.0 - like)
+            (d.score >= STRONG
+                && like >= REVIVE_LIKENESS
+                && apart <= reach.min(1.2)
+                && (0.3..3.3).contains(&ratio))
+            .then_some(apart + 1.0 - like)
         });
 
         for (i, t) in self.tracks.iter_mut().enumerate() {
@@ -163,7 +194,10 @@ impl Tracker {
             .enumerate()
             .map(|(i, d)| {
                 if let Some(k) = owner[i] {
-                    let isolated = dets.iter().enumerate().all(|(j, o)| j == i || o.rect.iou(&d.rect) < 0.1);
+                    let isolated = dets
+                        .iter()
+                        .enumerate()
+                        .all(|(j, o)| j == i || o.rect.iou(&d.rect) < 0.1);
                     self.tracks[k].observe(d, now, isolated);
                     return Some(self.tracks[k].id);
                 }
@@ -197,7 +231,12 @@ impl Tracker {
     /// Removes and returns tracks unseen for longer than `timeout` seconds.
     pub fn expire(&mut self, now: f64, timeout: f64) -> Vec<u64> {
         let gone = |t: &Track| now - t.last_seen > timeout;
-        let ids = self.tracks.iter().filter(|t| gone(t)).map(|t| t.id).collect();
+        let ids = self
+            .tracks
+            .iter()
+            .filter(|t| gone(t))
+            .map(|t| t.id)
+            .collect();
         self.tracks.retain(|t| !gone(t));
         ids
     }
@@ -205,10 +244,17 @@ impl Tracker {
     /// `newer` turned out to be the lost person `older`, who goes on with the
     /// newer position.
     pub fn merge(&mut self, older: u64, newer: u64) {
-        let Some(n) = self.get(newer).cloned() else { return };
+        let Some(n) = self.get(newer).cloned() else {
+            return;
+        };
         self.remove(newer);
         if let Some(o) = self.tracks.iter_mut().find(|t| t.id == older) {
-            *o = Track { id: older, first_seen: o.first_seen, hits: o.hits + n.hits, ..n };
+            *o = Track {
+                id: older,
+                first_seen: o.first_seen,
+                hits: o.hits + n.hits,
+                ..n
+            };
         }
     }
 }
@@ -225,7 +271,11 @@ pub(crate) mod tests {
         Appearance(h)
     }
     fn det(x: f32, colour: usize, score: f32) -> Detection {
-        Detection { rect: Rect::new(x, 100.0, 100.0, 300.0), score, look: look(colour) }
+        Detection {
+            rect: Rect::new(x, 100.0, 100.0, 300.0),
+            score,
+            look: look(colour),
+        }
     }
 
     #[test]
@@ -233,7 +283,10 @@ pub(crate) mod tests {
         let mut t = Tracker::new(1);
         for i in 0..30 {
             // 60 px a frame: consecutive boxes overlap little without motion.
-            assert_eq!(t.update(&[det(i as f32 * 60.0, 1, 0.8)], i as f64 * 0.1), [Some(1)]);
+            assert_eq!(
+                t.update(&[det(i as f32 * 60.0, 1, 0.8)], i as f64 * 0.1),
+                [Some(1)]
+            );
         }
         assert_eq!(t.tracks[0].hits, 30);
     }
@@ -308,6 +361,9 @@ pub(crate) mod tests {
         t.merge(1, 2);
         assert_eq!(t.tracks.len(), 1);
         let m = &t.tracks[0];
-        assert_eq!((m.id, m.first_seen, m.last_seen, m.hits, m.rect.x), (1, 0.0, 1.0, 2, 900.0));
+        assert_eq!(
+            (m.id, m.first_seen, m.last_seen, m.hits, m.rect.x),
+            (1, 0.0, 1.0, 2, 900.0)
+        );
     }
 }

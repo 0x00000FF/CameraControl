@@ -19,7 +19,11 @@ pub struct Bgr {
 
 impl Bgr {
     pub fn new(w: usize, h: usize) -> Self {
-        Self { w, h, data: vec![0; w * h * 3] }
+        Self {
+            w,
+            h,
+            data: vec![0; w * h * 3],
+        }
     }
 
     /// Decodes JPEG, PNG or WebP and applies the EXIF orientation that phone
@@ -37,13 +41,19 @@ impl Bgr {
         let rgb = img.into_rgb8();
         let (w, h) = (rgb.width() as usize, rgb.height() as usize);
         let mut data = rgb.into_raw();
-        data.as_chunks_mut::<3>().0.iter_mut().for_each(|p| p.swap(0, 2));
+        data.as_chunks_mut::<3>()
+            .0
+            .iter_mut()
+            .for_each(|p| p.swap(0, 2));
         Ok(Self { w, h, data })
     }
 
     pub fn encode_jpeg(&self, quality: u8) -> Result<Vec<u8>> {
         let mut rgb = self.data.clone();
-        rgb.as_chunks_mut::<3>().0.iter_mut().for_each(|p| p.swap(0, 2));
+        rgb.as_chunks_mut::<3>()
+            .0
+            .iter_mut()
+            .for_each(|p| p.swap(0, 2));
         let mut out = Vec::new();
         JpegEncoder::new_with_quality(&mut out, quality).encode(
             &rgb,
@@ -56,7 +66,11 @@ impl Bgr {
 
     fn px(&self, x: usize, y: usize) -> [i32; 3] {
         let i = (y * self.w + x) * 3;
-        [self.data[i] as i32, self.data[i + 1] as i32, self.data[i + 2] as i32]
+        [
+            self.data[i] as i32,
+            self.data[i + 1] as i32,
+            self.data[i + 2] as i32,
+        ]
     }
 
     /// Bilinear sample; `border` outside pixels are zero as in warpAffine.
@@ -148,8 +162,15 @@ fn pixel_bounds(r: Rect, w: usize, h: usize) -> (usize, usize, usize, usize) {
 
 pub fn check_frame(f: &Frame) -> Result<()> {
     let (w, h) = (f.width as usize, f.height as usize);
-    ensure!(w >= 2 && h >= 2 && w % 2 == 0 && h % 2 == 0, "bad frame size {w}x{h}");
-    ensure!(f.nv12.len() >= w * h * 3 / 2, "short NV12 buffer: {} bytes for {w}x{h}", f.nv12.len());
+    ensure!(
+        w >= 2 && h >= 2 && w % 2 == 0 && h % 2 == 0,
+        "bad frame size {w}x{h}"
+    );
+    ensure!(
+        f.nv12.len() >= w * h * 3 / 2,
+        "short NV12 buffer: {} bytes for {w}x{h}",
+        f.nv12.len()
+    );
     Ok(())
 }
 
@@ -260,12 +281,39 @@ mod tests {
 
     #[test]
     fn nv12_round_trip_keeps_colour() {
-        for colour in [[0u8, 0, 255], [0, 255, 0], [255, 0, 0], [255, 255, 255], [0, 0, 0], [30, 90, 200]] {
+        for colour in [
+            [0u8, 0, 255],
+            [0, 255, 0],
+            [255, 0, 0],
+            [255, 255, 255],
+            [0, 0, 0],
+            [30, 90, 200],
+        ] {
             let mut img = Bgr::new(8, 8);
-            img.data.as_chunks_mut::<3>().0.iter_mut().for_each(|p| p.copy_from_slice(&colour));
-            for back in [frame_to_bgr(&frame(&img)), frame_resized(&frame(&img), 4, 4)] {
-                for (a, b) in back.data.as_chunks::<3>().0.iter().next().unwrap().iter().zip(colour) {
-                    assert!((i32::from(*a) - i32::from(b)).abs() <= 4, "{colour:?} became {:?}", &back.data[..3]);
+            img.data
+                .as_chunks_mut::<3>()
+                .0
+                .iter_mut()
+                .for_each(|p| p.copy_from_slice(&colour));
+            for back in [
+                frame_to_bgr(&frame(&img)),
+                frame_resized(&frame(&img), 4, 4),
+            ] {
+                for (a, b) in back
+                    .data
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .next()
+                    .unwrap()
+                    .iter()
+                    .zip(colour)
+                {
+                    assert!(
+                        (i32::from(*a) - i32::from(b)).abs() <= 4,
+                        "{colour:?} became {:?}",
+                        &back.data[..3]
+                    );
                 }
             }
         }
@@ -282,8 +330,15 @@ mod tests {
 
     #[test]
     fn tensor_is_planar_padded_and_ordered() {
-        let img = Bgr { w: 1, h: 1, data: vec![1, 2, 3] };
-        assert_eq!(img.to_tensor(2, 9.0, false), [1., 9., 9., 9., 2., 9., 9., 9., 3., 9., 9., 9.]);
+        let img = Bgr {
+            w: 1,
+            h: 1,
+            data: vec![1, 2, 3],
+        };
+        assert_eq!(
+            img.to_tensor(2, 9.0, false),
+            [1., 9., 9., 9., 2., 9., 9., 9., 3., 9., 9., 9.]
+        );
         assert_eq!(img.to_tensor(1, 9.0, true), [3., 2., 1.]);
     }
 

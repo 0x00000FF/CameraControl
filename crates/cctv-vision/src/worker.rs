@@ -40,7 +40,10 @@ pub fn start(
     let fps = cfg.vision.fps.max(1);
     let mut worker = Worker {
         pipeline: Pipeline::new(engine.clone(), cfg, gallery.clone()),
-        fresh: { let cfg = cfg.clone(); Box::new(move || Pipeline::new(engine.clone(), &cfg, gallery.clone())) },
+        fresh: {
+            let cfg = cfg.clone();
+            Box::new(move || Pipeline::new(engine.clone(), &cfg, gallery.clone()))
+        },
         busy: Duration::from_secs(1) / fps,
         calm: Duration::from_secs(1) / fps.min(CALM_FPS),
         frames,
@@ -144,7 +147,10 @@ impl Worker {
         for event in events {
             let lost = match event {
                 VisionEvent::Tracks(_) => {
-                    matches!(self.events.try_send(event), Err(mpsc::error::TrySendError::Closed(_)))
+                    matches!(
+                        self.events.try_send(event),
+                        Err(mpsc::error::TrySendError::Closed(_))
+                    )
                 }
                 VisionEvent::Passage(_) => self.runtime.block_on(async {
                     let give_up = async {
