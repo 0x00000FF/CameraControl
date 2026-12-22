@@ -1,0 +1,21 @@
+# Installs the system from the browser, then removes this unit and itself.
+# Runs as root: it creates the service user, the directories, the database
+# cluster and the other units.
+[Unit]
+Description=CCTV installer
+Documentation=https://github.com/0x00000FF/CameraControl
+After=network.target cctv-web.service
+
+[Service]
+ExecStart=@PREFIX@/bin/cctv-installer --kind systemd --repo @ROOT@ --front @BIND@ --api-port @API_PORT@ --socket /run/cctv-installer/installer.sock --state /var/lib/cctv-installer
+RuntimeDirectory=cctv-installer
+StateDirectory=cctv-installer
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=2
+UMask=0022
+LimitCORE=0
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

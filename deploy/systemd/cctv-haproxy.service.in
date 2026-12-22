@@ -7,7 +7,7 @@ StartLimitIntervalSec=0
 [Service]
 Type=notify
 DynamicUser=yes
-Environment=CCTV_BIND=@BIND@ CCTV_API=@API@ CCTV_WEB=127.0.0.1:@WEB_PORT@
+Environment=CCTV_BIND=@BIND@ CCTV_API=@API@ CCTV_WEB=127.0.0.1:@WEB_PORT@ CCTV_INSTALLER=unix@/run/cctv-installer/installer.sock
 ExecStart=@HAPROXY@ -Ws -f @PREFIX@/share/cctv/haproxy.cfg
 Restart=always
 RestartSec=3

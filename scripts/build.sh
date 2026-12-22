@@ -6,11 +6,11 @@ cd "$(dirname "$0")/.."
 for c in cargo npm cmake clang curl; do
   command -v "$c" >/dev/null || { echo "missing build tool: $c" >&2; exit 1; }
 done
-cargo build --release --locked -p cctv-server
+cargo build --release --locked -p cctv-server -p cctv-installer
 (cd web && npm ci && npm run build
   # Next leaves static files out of the standalone server.
   rm -rf .next/standalone/.next/static .next/standalone/public
   cp -r .next/static .next/standalone/.next/static
   if [ -d public ]; then cp -r public .next/standalone/public; fi)
 scripts/fetch-models.sh "${MODELS_DIR:-$PWD/models}"
-echo "Built. Next: sudo deploy/systemd/install.sh --storage <directory for footage>"
+echo "Built. Next: sudo deploy/systemd/install.sh"

@@ -1,8 +1,7 @@
 [Unit]
 Description=CCTV web console (Next.js)
 Documentation=https://github.com/0x00000FF/CameraControl
-After=network.target cctv.service
-Wants=cctv.service
+After=network.target
 StartLimitIntervalSec=0
 
 [Service]
