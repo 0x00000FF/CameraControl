@@ -18,6 +18,10 @@ const MAX_UNREGISTERED: usize = 5;
 const LEARN_REGISTERED: f32 = 0.60;
 const LEARN_UNREGISTERED: f32 = 0.50;
 const LEARN_MIN_QUALITY: f32 = 0.5;
+/// Quality a face needs to make a new visitor. A blurred or badly lit face
+/// resembles nobody, not even the same person a minute later, so each such
+/// passage would become a visitor of its own.
+pub(crate) const NEW_VISITOR_QUALITY: f32 = 0.8;
 /// How far the best registered person must lead every other one before a face
 /// is given to them that vision left open.
 const CLEAR_LEAD: f32 = 0.05;

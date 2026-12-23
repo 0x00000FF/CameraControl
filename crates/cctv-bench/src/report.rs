@@ -81,20 +81,21 @@ pub fn print(all: &[Outcome], failures: bool) -> Result<()> {
     if !samples.is_empty() {
         println!("\n{} passages of identified people", samples.len());
         println!(
-            "| Threshold | Store looks too | Named right | Wrong name | Stranger named | Wrong, track of one person | No face | Visitor keeps number | Number shared |\n|---|---|---|---|---|---|---|---|---|"
+            "| Threshold | Store looks too | Named right | Wrong name | Stranger named | Wrong, track of one person | No face | Visitor keeps number | Number shared | Too poor for a number |\n|---|---|---|---|---|---|---|---|---|---|"
         );
         for store in [false] {
             for t in [0.30f32, 0.363, 0.40, 0.45, 0.50] {
                 let r = identity::evaluate(&samples, t, store);
                 println!(
-                    "| {t} | {store} | {} | {} | {} | {} | {} | {} | {} |",
+                    "| {t} | {store} | {} | {} | {} | {} | {} | {} | {} | {} |",
                     r.named_right,
                     r.named_wrong,
                     r.stranger_named,
                     r.mistaken_alone,
                     r.no_face,
                     r.visitors_one_number,
-                    r.numbers_shared
+                    r.numbers_shared,
+                    r.no_number
                 );
                 if failures && t == 0.40 && store {
                     r.mistakes.iter().for_each(|m| println!("<!-- {m} -->"));

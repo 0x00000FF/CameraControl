@@ -80,6 +80,9 @@ pub fn samples(outcomes: &[Outcome]) -> Vec<Sample> {
     out
 }
 
+/// As NEW_VISITOR_QUALITY in cctv-store.
+const NEW_VISITOR_QUALITY: f32 = 0.8;
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Identity {
     pub people: usize,
@@ -95,6 +98,8 @@ pub struct Identity {
     pub no_face: Personal,
     /// Visitors who got one number over all their passages.
     pub visitors_one_number: Personal,
+    /// Passages with a face that got no number, because it was too poor.
+    pub no_number: Personal,
     /// Visitor numbers that stand for more than one person.
     pub numbers_shared: Rate,
     pub mistakes: Vec<String>,
@@ -216,7 +221,13 @@ pub fn evaluate(samples: &[Sample], threshold: f32, store_too: bool) -> Identity
                     let Some(c) = s.faces.consensus() else {
                         continue;
                     };
-                    let n = logged(&s.faces, &gallery, threshold, true).map_or_else(
+                    let found = logged(&s.faces, &gallery, threshold, true);
+                    let poor = found.is_none() && c.best.quality < NEW_VISITOR_QUALITY;
+                    r.no_number.add(&s.person, poor);
+                    if poor {
+                        continue;
+                    }
+                    let n = found.map_or_else(
                         || {
                             next += 1;
                             next

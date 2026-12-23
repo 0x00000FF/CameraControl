@@ -153,6 +153,21 @@ async fn a_returning_stranger_is_the_same_person() {
 }
 
 #[tokio::test]
+async fn a_poor_face_joins_a_visitor_but_makes_none() {
+    let r = rig().await;
+    let get = async |e, quality| {
+        let mut p = passage(Utc::now(), None, None);
+        p.face = Some(sample(e, quality));
+        (r.store.insert_passage(key(), Arc::new(p)).await).unwrap()
+    };
+    let first = get(face(1, 0, 0.0), 0.75).await;
+    assert!(first.person.is_none() && first.has_face, "kept, but nobody");
+    let visitor = get(face(1, 0, 0.0), 0.85).await.person.unwrap();
+    let again = get(face(1, 1, 0.3), 0.75).await.person.unwrap();
+    assert_eq!(again.id, visitor.id);
+}
+
+#[tokio::test]
 async fn retrying_a_passage_logs_it_once() {
     let r = rig().await;
     let (k, p) = (

@@ -6,7 +6,7 @@ use crate::{
     like,
     locations::Location,
     ms, number_in,
-    people::{Identity, erase_biometrics, new_crop_path},
+    people::{Identity, NEW_VISITOR_QUALITY, erase_biometrics, new_crop_path},
     trash, untrash,
 };
 use cctv_core::{Direction, FaceSample, Passage};
@@ -240,6 +240,7 @@ impl Store {
                     registered: true, ..
                 }
                 | Identity::Ambiguous => None,
+                Identity::Stranger if f.quality < NEW_VISITOR_QUALITY => None,
                 Identity::Stranger => {
                     let id = query_scalar(
                         "INSERT INTO people(temp_no, registered, created_at) VALUES (nextval('temp_no'), false, $1) RETURNING id",
