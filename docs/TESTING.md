@@ -254,6 +254,22 @@ A track is not logged if it was seen through the open door only: always inside t
 
 Two of the four dropped entries were on somebody who does use the door: one waited in a crowded lobby for 17 s, the other came into view half a second before the end of the clip. Without the limit on the movement of the feet, 15 entries of the tuning part were lost. Names cannot change: ChokePoint has no door area.
 
+### Two boxes on one person
+
+At the real door somebody who raised an arm was taken for two people for 0.9 s, and logged twice. Such a second track is now joined to the first: it begins within 0.15 s of it, lasts at most 1.5 s, has no face and no direction, and in half of the looks they share 80 % of the smaller box lies in the other. Played from the recording, the second entry came in 6 of 10 shifted schedules at 15/s before and in none now, at 10, 15 and 30/s; the other entries of 22 door recordings are the same.
+
+On the held-out parts at 15/s, before and after are equal in every figure:
+
+| | MEVA | ChokePoint |
+|---|---|---|
+| Found | 411.9 of 441 | 681 of 681 |
+| Direction right / wrong | 288.4 / 6.0 of 332 | no door |
+| Entry with a wrong direction | 4.4 of 320 | no door |
+| Split / merged | 27.0 / 60.7 | 1.2 / 2.3 |
+| Wrong name, or stranger named | no names | 0 of 478, 0 of 521 |
+
+These figures do not see everything, because people in the background and in ChokePoint's dense crowds (S5) are not annotated. The entries that went were therefore looked at. Without the condition on the beginning, 6 to 12 of about 1,080 went on MEVA and 18 to 24 of about 1,215 on ChokePoint, many of them real people behind somebody nearer. With it 0 to 2 and 1 to 5 go. Those on MEVA are second boxes; among those in the crowds there is still a real person now and then, who came into view in the same moment as the one in front, without a face.
+
 ### Not measured yet
 
 - CAVIAR with the code that shows names sooner, and MEVA's held-out part with the rule about two people on a track.
