@@ -14,7 +14,7 @@ use crate::{
     face::Face,
     geom::{Rect, assign},
     identity::{MAX_OBSERVATIONS, Observation, Observations, dot},
-    passage::{Person, Step, in_door},
+    passage::{Person, Step, beyond_door, in_door},
     tracker::{Detection, Tracker},
 };
 
@@ -307,6 +307,7 @@ impl Pipeline {
                 rect: d.rect,
                 score: d.score,
                 inside: door.map(|door| in_door(&d.rect, &door, fh)),
+                beyond: door.is_some_and(|door| beyond_door(&d.rect, &door, fh)),
                 moving: moving(&d.rect),
                 light_changed,
             };
@@ -558,7 +559,8 @@ impl Pipeline {
             self.people.insert(next, person);
             return None;
         }
-        let real = person.is_real(self.min_seen);
+        let outside = person.passed_outside();
+        let real = !outside && person.is_real(self.min_seen);
         if let Some(p) = &mut self.probe {
             p.finished.push(Finished {
                 track_id: id,
@@ -568,7 +570,12 @@ impl Pipeline {
             });
         }
         if !real {
-            tracing::debug!("track {id} was not a person passing");
+            let what = if outside {
+                "passed by outside"
+            } else {
+                "was no person"
+            };
+            tracing::debug!("track {id} {what}, so it is not logged");
             return None;
         }
         person.identify(&self.known, self.threshold);

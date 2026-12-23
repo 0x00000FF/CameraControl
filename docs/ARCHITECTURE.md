@@ -44,7 +44,7 @@ Rules
 - Camera, storage directory, video format, recording, motion and recognition are `Settings`: stored in PostgreSQL, edited in the admin screen, applied without restarting the server. No path is hardcoded. Until a camera and a storage directory are chosen the server runs in setup state and captures nothing.
 - A settings change restarts only the parts it affects, by cancelling them and starting them with a newly assembled `Config`; the open recording is finalised first.
 - Each storage directory gets a marker file with an id known to the database. A missing marker means the disk is not mounted: do not write there. After moving to a new directory, older footage stays where it is, indexed, playable and under retention.
-- Entry vs exit: a track first seen in the door area and leaving it is `in`; the reverse is `out`; otherwise `unknown`.
+- Entry vs exit: a track first seen in the door area and leaving it is `in`; the reverse is `out`; otherwise `unknown`. Who is only seen passing by outside, through the open door, is followed but not logged.
 - Passwords: Argon2id. TOTP secrets are encrypted with the same key file as embeddings; recovery codes are stored hashed. A lost second factor is reset only on the host (`cctv-server --config <file> reset-auth <user>`).
 - The burned-in timestamp is evidence: on every recorded frame, from the capture clock, never missing. If it cannot be drawn, that is an error, not a silent skip.
 - A passage without a usable face is still logged.

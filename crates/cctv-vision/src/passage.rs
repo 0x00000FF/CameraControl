@@ -33,6 +33,14 @@ const LOST_SECONDS: f64 = 1.0;
 /// Likeness of clothes to count as one passage. On MEVA, 95 % of bodies are
 /// this much like themselves a moment later, and under 5 % of others are.
 const SAME_BODY: f32 = 0.95;
+/// Part of the door area's height, from below, that belongs to the threshold.
+/// At the first real door the feet of people in the corridor behind it stayed
+/// 0.27 above the lower edge, and those of who came through got to within 0.07.
+const THRESHOLD_ZONE: f32 = 0.15;
+/// How far the feet of somebody passing by move up or down, as a part of their
+/// height. There it was at most 0.12; who comes or leaves through a door on
+/// MEVA, but is seen no nearer, moves by 0.24 and more in most cases.
+const PASSING_BY: f32 = 0.2;
 /// Looks averaged for how somebody was dressed at first.
 const FIRST_LOOKS: u32 = 10;
 /// A face is drawn for so long without being seen again.
@@ -44,6 +52,12 @@ pub fn in_door(body: &Rect, door: &Rect, frame_h: f32) -> bool {
     let feet_limit = door.bottom() + 0.025 * frame_h;
     let mostly_inside = body.intersection(door) >= 0.6 * body.area();
     mostly_inside && body.cx() >= door.x && body.cx() <= door.right() && body.bottom() <= feet_limit
+}
+
+/// Whether a body is seen through the open door: its feet are above the lowest
+/// part of the door area, where the threshold is.
+pub fn beyond_door(body: &Rect, door: &Rect, frame_h: f32) -> bool {
+    in_door(body, door, frame_h) && body.bottom() < door.bottom() - THRESHOLD_ZONE * door.h
 }
 
 pub fn direction(started_in_door: bool, ended_in_door: bool) -> Direction {
@@ -78,6 +92,8 @@ pub struct Step {
     pub score: f32,
     /// In the door area, if there is one.
     pub inside: Option<bool>,
+    /// Behind the open door, short of the threshold.
+    pub beyond: bool,
     pub moving: bool,
     /// The lights were just switched or the camera is adjusting to them.
     pub light_changed: bool,
@@ -273,6 +289,22 @@ impl Person {
             && (self.displaced()
                 || (moving >= 0.3 && !self.faces.is_empty())
                 || (moving >= 0.6 && best >= 0.8))
+    }
+
+    /// Only ever seen through the open door, and neither coming nearer nor
+    /// going away: somebody passing by outside.
+    pub fn passed_outside(&self) -> bool {
+        let of = |pick: fn(f32, f32) -> f32, v: fn(&Rect) -> f32| {
+            self.trail.iter().map(|s| v(&s.rect)).reduce(pick)
+        };
+        let (Some(near), Some(far), Some(tall)) = (
+            of(f32::max, Rect::bottom),
+            of(f32::min, Rect::bottom),
+            of(f32::max, |r| r.h),
+        ) else {
+            return false;
+        };
+        self.trail.iter().all(|s| s.beyond) && near - far < PASSING_BY * tall
     }
 
     pub fn direction(&self) -> Direction {
@@ -531,6 +563,29 @@ mod tests {
     }
 
     #[test]
+    fn who_passes_by_outside_is_told_from_who_steps_into_the_doorway() {
+        let f = frame();
+        let seen = |feet: &[f32]| {
+            let mut p = Person::new(&f, 0.0);
+            for (i, feet) in feet.iter().enumerate() {
+                let r = Rect::new(600.0 + 40.0 * i as f32, 200.0, 200.0, feet - 200.0);
+                let mut s = step(i as u32, r, 0.9, true);
+                s.beyond = beyond_door(&r, &DOOR, 1080.0);
+                p.observe(&f, s);
+            }
+            p.passed_outside()
+        };
+        assert!(seen(&[650.0, 700.0, 730.0, 700.0]));
+        assert!(!seen(&[600.0, 700.0, 850.0]), "comes nearer");
+        assert!(!seen(&[650.0, 780.0, 1000.0, 780.0, 650.0]), "turned back");
+        let beside = Rect::new(1300.0, 200.0, 150.0, 400.0);
+        assert!(
+            !beyond_door(&beside, &DOOR, 1080.0),
+            "in the room, far away"
+        );
+    }
+
+    #[test]
     fn one_odd_box_at_the_end_is_outvoted() {
         assert_eq!(
             walk(&[
@@ -553,6 +608,7 @@ mod tests {
             rect,
             score,
             inside: None,
+            beyond: false,
             moving,
             light_changed: false,
         }
@@ -694,6 +750,7 @@ mod tests {
                     rect: Rect::new(x, 100.0, 200.0, 600.0),
                     score: 0.9,
                     inside: None,
+                    beyond: false,
                     moving: true,
                     light_changed,
                 });

@@ -195,6 +195,19 @@ The larger difference in earlier versions of this page had three causes. The sco
 
 Wrong directions come from crowds, not from the direction rule: of the nine in one run on the tuning part, nearly all are tracks that went from one person to another in a full doorway.
 
+### Passing by outside an open door
+
+A track is not logged if it was seen through the open door only: always inside the door area, the feet never in its lowest 15 % and moving up or down by less than a fifth of the height. At the first real door this removed all 16 false entries of people in the corridor and none of the 14 entries of people in the room. On MEVA, with the settings of the section above, at 15/s:
+
+| | Tuning, before | now | Held out, before | now |
+|---|---|---|---|---|
+| Found | 217.0 of 223 | 216.5 | 413.1 of 441 | 411.9 |
+| Direction right | 161.3 of 205 | 161.4 of 204 | 288.4 of 333 | 288.4 of 332 |
+| Direction wrong | 5.8 | 5.8 | 6.0 | 6.0 |
+| Entries dropped in one run | | 1 of 670 | | 3 of 1083 |
+
+Two of the four dropped entries were on somebody who does use the door: one waited in a crowded lobby for 17 s, the other came into view half a second before the end of the clip. Without the limit on the movement of the feet, 15 entries of the tuning part were lost. Names cannot change: ChokePoint has no door area.
+
 ### Not measured yet
 
 - CAVIAR with the code that shows names sooner, and MEVA's held-out part with the rule about two people on a track.
