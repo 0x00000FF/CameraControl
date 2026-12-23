@@ -270,6 +270,25 @@ On the held-out parts at 15/s, before and after are equal in every figure:
 
 These figures do not see everything, because people in the background and in ChokePoint's dense crowds (S5) are not annotated. The entries that went were therefore looked at. Without the condition on the beginning, 6 to 12 of about 1,080 went on MEVA and 18 to 24 of about 1,215 on ChokePoint, many of them real people behind somebody nearer. With it 0 to 2 and 1 to 5 go. Those on MEVA are second boxes; among those in the crowds there is still a real person now and then, who came into view in the same moment as the one in front, without a face.
 
+### One person taken for two by their faces
+
+At the real door somebody turned and bent their head while walking. Two of their faces were unlike the earlier ones but like each other, so the rule about two people on a track withheld the name, although both were like the person named. Now a face outside the main group is no sign of a second person if it is at least 0.40 like the person named.
+
+The limit was chosen on ChokePoint's tuning part, with passages of two people joined to one track as above. The target was set first: at most 1 more stranger per 10,000 under the other's name. Eight draws, 33,284 cases:
+
+| Outside faces are ignored if | Strangers under a name | More, per 10,000 |
+|---|---|---|
+| never (before) | 1214 | |
+| at least 0.35 like the person | 1221 | 2.1 |
+| the same, and more like them than like anybody else known | 1221 | 2.1 |
+| **at least 0.40** | 1217 | 0.9 |
+| at least 0.45 | 1216 | 0.6 |
+| no rule about two people at all | 1894 | 204 |
+
+ChokePoint in full at 15/s, means of six shifted schedules, is the same before and after: held out, 473.8 of 478 named, 0 wrong names, 0 of 521 strangers named. MEVA is played without registered people, so its figures cannot change, and do not.
+
+103 recordings of one day at the door, ten schedules each, with six faces of the one registered person: 7 of 385 entries gained the name, none lost it. All 7 are in three recordings, which were looked at: each shows one person throughout.
+
 ### Not measured yet
 
 - CAVIAR with the code that shows names sooner, and MEVA's held-out part with the rule about two people on a track.

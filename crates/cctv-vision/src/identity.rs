@@ -20,6 +20,9 @@ const SAME_CLUSTER: f32 = 0.25;
 const SECOND_PERSON: f32 = 0.4;
 /// A face less like the person named than this does not support the name.
 const FITS_NAME: f32 = 0.35;
+/// A face unlike the others of its track is still no sign of a second person
+/// if it is this much like the person named: they turned or bent their head.
+const TURNED_AWAY: f32 = 0.40;
 
 pub fn dot(a: &Embedding, b: &Embedding) -> f32 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
@@ -257,13 +260,14 @@ pub fn identify(
     let Some((person, similarity)) = vote(c, gallery, threshold) else {
         return Ok(None);
     };
-    let fits = |e: &Embedding| {
+    let fits = |e: &Embedding, limit: f32| {
         let mut theirs = gallery.iter().filter(|g| g.person_id == person);
-        theirs.any(|g| dot(e, &g.embedding) >= FITS_NAME)
+        theirs.any(|g| dot(e, &g.embedding) >= limit)
     };
     let members = c.members.iter().map(|o| &o.embedding);
     let odd: Vec<&Embedding> = (c.odd.iter().copied())
-        .chain(members.filter(|e| !fits(e)))
+        .filter(|e| !fits(e, TURNED_AWAY))
+        .chain(members.filter(|e| !fits(e, FITS_NAME)))
         .collect();
     let second =
         (odd.iter().enumerate()).any(|(i, a)| odd[..i].iter().any(|b| dot(a, b) >= SECOND_PERSON));
@@ -381,6 +385,34 @@ mod tests {
         );
         t.items.extend([mix(8), mix(9)]);
         assert_eq!(says(&t), Err(SecondPerson));
+    }
+
+    #[test]
+    fn odd_faces_like_the_person_named_are_no_second_person() {
+        // The same person from the side: like another of their entries, but
+        // not like the faces seen so far.
+        let (front, side) = (face(0, 0.0, 2), face(5, 0.0, 2));
+        let g = [entry(1, front), entry(1, side), entry(2, face(6, 0.0, 2))];
+        let says = |odd: [Embedding; 2], others: bool| {
+            let mut t = track((3..7).map(|i| obs(face(0, 0.4, i), 0.8)).collect());
+            for (i, e) in odd.into_iter().enumerate() {
+                if others {
+                    t.push_other((9.0 + i as f64, e));
+                } else {
+                    t.items.push(obs(e, 0.5));
+                }
+            }
+            identify(&t.consensus().unwrap(), &g, 0.4)
+        };
+        for others in [false, true] {
+            let same = says([face(5, 0.3, 8), face(5, 0.3, 9)], others);
+            assert!(matches!(same, Ok(Some((1, _)))), "{same:?}");
+            // Like the other person known, and like nobody known.
+            for axis in [6, 7] {
+                let who = says([face(axis, 0.3, 8), face(axis, 0.3, 9)], others);
+                assert_eq!(who, Err(SecondPerson), "axis {axis}");
+            }
+        }
     }
 
     #[test]
