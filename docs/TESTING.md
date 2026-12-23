@@ -158,6 +158,18 @@ Since then the newest face alone may also clear the stricter limit, once all fac
 
 In one of the schedules, 86 of 450 names on the tuning part were late or missing: 35 by that rule, 6 with it, on the held-out part 12 and 5 of 87. The others wait for a face that is like the registered one, and a third of those fell between two looks.
 
+The wrong names in that table were two events, and neither was a name given too early. A registered person was named rightly and left, and their track went on with the next person: 2.07 s later on the tuning part, where the old name stayed for 0.37 s, and 0.67 s later on the held-out part, where it stayed for about 1 s in one schedule and one look in another. Now the name is hidden when a track goes on after somebody was missed for more than 0.3 s, and when a clear face is less than 0.35 like the person named. It comes back with the first new face that reaches the log's limit. Chosen on the tuning part, then played once on the held-out part, both with four schedules:
+
+| Live, 15/s | Tuning, before | Now | Held out, before | Now |
+|---|---|---|---|---|
+| Passages shown with a wrong name | 1 of 3600 | 0 | 2 of 4168 | 0 |
+| Name within 150 ms of the first usable face | 80.2 % | 80.2 % | 81.5 % | 81.5 % |
+| Looks with the right name, after it first appeared | 99.66 % | 99.57 % | 99.94 % | 99.85 % |
+| In the log: registered person named | 447.6 of 450 | 447.1 | 474.5 of 478 | 474.0 |
+| In the log: wrong name, or stranger named | 0 | 0 | 0 | 0 |
+
+The log moves a little because more faces are looked at while a name is hidden. The clips hold no change of person without a gap, so that was simulated: half-way through 444 passages the faces became another person's. The old name then stayed for 100 ms (95 %: 167 ms) instead of 167 (300). ChokePoint shows people from the front; at a door where they turn sideways the name will be hidden more often than here.
+
 ### Speed
 
 Played at the camera's pace with the encoder running, nothing else on the machine but the live server (0.11 cores) and its desktop; load 0.3 to 3.5. Ryzen 5 8600G. Times count from the arrival of a frame in vision until its result leaves; in an earlier measurement on the real camera, a frame arrived about 22 ms after the kernel's timestamp.
