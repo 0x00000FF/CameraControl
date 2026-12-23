@@ -148,6 +148,16 @@ The live view needs 0.10 more similarity than the log. The live rules were simul
 
 On the tuning part, two strangers were shown with a name at the log's threshold and none at the stricter one.
 
+Since then the newest face alone may also clear the stricter limit, once all faces together speak for the same person at the log's limit. Before, a face that would have shown the name had it come first waited until it had pulled up the mean of poorer ones. Measured by playing recordings of ChokePoint through the pipeline itself at 15/s, half of the people registered, means of four shifted schedules. Computing time is not included, and the table above came from a simulation, so the two do not compare:
+
+| Live, 15/s | Tuning, before | Now | Held out, before | Now |
+|---|---|---|---|---|
+| Name within 150 ms of the first usable face | 77.7 % | 80.2 % | 81.0 % | 81.5 % |
+| Stranger shown with a name, 4 x 450 and 4 x 562 passages | 0 | 0 | 2 | 2 |
+| Registered person shown as somebody else, 4 x 450 and 4 x 480 | 1 | 1 | 0 | 0 |
+
+In one of the schedules, 86 of 450 names on the tuning part were late or missing: 35 by that rule, 6 with it, on the held-out part 12 and 5 of 87. The others wait for a face that is like the registered one, and a third of those fell between two looks.
+
 ### Speed
 
 Played at the camera's pace with the encoder running, nothing else on the machine but the live server (0.11 cores) and its desktop; load 0.3 to 3.5. Ryzen 5 8600G. Times count from the arrival of a frame in vision until its result leaves; in an earlier measurement on the real camera, a frame arrived about 22 ms after the kernel's timestamp.
@@ -193,7 +203,31 @@ The larger difference in earlier versions of this page had three causes. The sco
 
 **The default is 15.** The rule was set before looking at the held-out part: the highest rate that is within the spread of 10/s everywhere. At 30/s the tuning part still has more splits; 15/s finds as many people on one part and more on the other, shows names sooner and needs about a tenth to a quarter more processor time.
 
-Wrong directions come from crowds, not from the direction rule: of the nine in one run on the tuning part, nearly all are tracks that went from one person to another in a full doorway.
+Wrong directions on the held-out part, looked at one by one in a run at 10/s (8 of 328):
+
+| Cause | Cases |
+|---|---|
+| One track went over three people who came in closely behind each other | 3 |
+| The person was never followed: hidden behind somebody nearer, or small and far away behind others, whose track was counted | 2 |
+| Followed rightly, but first seen when already inside, so that the way after that decided | 1 |
+| Logged rightly, and in addition a fragment of half a second with the wrong direction | 1 |
+| Logged rightly: the annotation begins after the person had passed behind somebody, whose track was counted | 1 |
+
+### Telling people apart by their bodies
+
+A model that recognises bodies was tried where a match in tracking is not plain, and left out. It was Intel's person-reidentification-retail-0288 (Open Model Zoo, Apache-2.0, 0.18 million parameters, 2 ms per body on one thread), converted to ONNX with the same results to 4e-6. The common OSNet files are published under MIT, but were trained on data sets for research only.
+
+By itself it is much better than the colour of clothes: of two overlapping people half a second to 1.5 s later, colour takes the wrong one in 30 % and the model in 4 %. In tracking, on MEVA's tuning part with ten shifted schedules, the best of the settings tried gave:
+
+| | 10/s, colour | with the model | 15/s, colour | with the model | 30/s, colour | with the model |
+|---|---|---|---|---|---|---|
+| Switches | 106.6 | 106.6 | 111.8 | 111.3 | 135.5 | 137.6 |
+| Split, of 217 | 44.3 | 42.6 | 44.8 | 44.1 | 49.3 | 48.4 |
+| Merged, of about 210 | 44.0 | 41.2 | 44.1 | 42.5 | 46.5 | 43.1 |
+| Direction wrong, of 204 | 6.8 | 6.3 | 5.8 | 5.5 | 5.3 | 5.3 |
+| Entry with a wrong direction | 5.2 | 6.4 | 5.7 | 5.9 | 3.2 | 5.3 |
+
+The goal was fewer switches, so the held-out part was not used. There is little for the model to refuse. In about six of ten switches both tracks were there already and nothing was missed in between: somebody is hidden, and their annotated box lies on the neighbour. Where a track passes from one annotated person to another, that takes 1.2 s in the middle, and neighbouring boxes stay alike all the while. Of six such cases looked at, only one was a real change of person. Splitting a track whose looks drift away is no way out either: the two least alike pairs were one person walking from the dark into the light.
 
 ### Passing by outside an open door
 
