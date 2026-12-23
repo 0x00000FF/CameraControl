@@ -252,6 +252,7 @@ pub fn replay(
         .collect();
     let memory = Memory(steps.into_iter().map(|s| (s.frame, s)).collect());
     let mut stepper = Stepper::new(Arc::new(memory), &cfg, Gallery::default());
+    stepper.jitter = o.jitter;
     let mut notes = run::Notes::default();
     for (frame, motion) in &frames {
         if let Some(events) = stepper.offer(frame, motion) {

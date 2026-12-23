@@ -21,6 +21,10 @@ pub struct Stepper {
     calm: TimeDelta,
     next: Option<DateTime<Utc>>,
     calmed: bool,
+    /// Other than zero, looks come a frame early or late by chance, or a frame
+    /// is left out at full rate. Which frames are looked at decides much, so
+    /// rules are compared over several such seeds.
+    pub jitter: u64,
 }
 
 impl Stepper {
@@ -35,6 +39,7 @@ impl Stepper {
             calm: period(fps.min(CALM_FPS)),
             next: None,
             calmed: false,
+            jitter: 0,
         }
     }
 
@@ -48,8 +53,22 @@ impl Stepper {
             return None;
         }
         self.calmed = !motion.active;
-        self.next = Some(frame.captured_at + if motion.active { self.busy } else { self.calm });
+        let wait = if motion.active { self.busy } else { self.calm };
+        self.next = Some(frame.captured_at + wait + self.chance(frame.seq, wait));
         Some(self.pipeline.step(frame, motion))
+    }
+
+    fn chance(&self, seq: u64, wait: TimeDelta) -> TimeDelta {
+        const FRAME: TimeDelta = TimeDelta::milliseconds(33);
+        let dice = (seq ^ (self.jitter << 32)).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40;
+        match dice % 30 {
+            _ if self.jitter == 0 => TimeDelta::zero(),
+            0..3 if wait <= FRAME * 3 / 2 => FRAME,
+            _ if wait <= FRAME * 3 / 2 => TimeDelta::zero(),
+            0..10 => -FRAME,
+            20.. => FRAME,
+            _ => TimeDelta::zero(),
+        }
     }
 
     pub fn finish(&mut self) -> Vec<VisionEvent> {

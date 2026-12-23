@@ -5,7 +5,7 @@
 //!                    [--only TEXT] [--part tune|held] [--jobs N] [--threads N]
 //!                    [--real-time [--enrol DIR]] [--software] [--keep] [--again]
 //!   cctv-bench record ... --memory DIR [--every N]     what the models see, once
-//!   cctv-bench again  ... --memory DIR --whole DIR [--fps N]    rules only, in seconds
+//!   cctv-bench again  ... --memory DIR --whole DIR [--fps N] [--jitter SEED]    rules only, in seconds
 //!   cctv-bench score --out DIR [--part tune|held] [--only TEXT] [--failures]
 //!   cctv-bench truth --manifest FILE --footage DIR [--only TEXT]
 mod identity;
@@ -114,6 +114,7 @@ fn options(a: &Args) -> Result<run::Options> {
             .map(|v| v.parse())
             .transpose()
             .context("--fps")?,
+        jitter: a.number("jitter", 0)? as u64,
         software: a.flags.contains("software"),
         keep: a.flags.contains("keep"),
     })

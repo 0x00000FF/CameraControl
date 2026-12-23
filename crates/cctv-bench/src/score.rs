@@ -224,15 +224,26 @@ pub fn matches(o: &Outcome) -> Matches {
     Matches { on }
 }
 
+/// Looks that make up as much time as three at 10 per second, so that results
+/// at different rates can be compared.
+fn least_looks(o: &Outcome) -> u32 {
+    let mut apart: Vec<u64> = o.steps.windows(2).map(|w| w[1] - w[0]).collect();
+    apart.sort_unstable();
+    let usual = apart.get(apart.len() / 2).copied().unwrap_or(1).max(1);
+    (0.3 * f64::from(o.clip.fps) / usual as f64)
+        .round()
+        .max(1.0) as u32
+}
+
 /// Tracks that cover a substantial part of one ground-truth passage.
-fn substantial(on: &[(u64, u64)]) -> Vec<(u64, u32)> {
+fn substantial(on: &[(u64, u64)], least: u32) -> Vec<(u64, u32)> {
     let mut count: BTreeMap<u64, u32> = BTreeMap::new();
     on.iter()
         .for_each(|(_, t)| *count.entry(*t).or_default() += 1);
     let all = on.len() as f32;
     let mut v: Vec<_> = count
         .into_iter()
-        .filter(|(_, n)| *n >= 3.min(on.len() as u32) && *n as f32 >= 0.15 * all)
+        .filter(|(_, n)| *n >= least.min(on.len() as u32) && *n as f32 >= 0.15 * all)
         .collect();
     v.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
     v
@@ -263,9 +274,10 @@ pub fn best_tracks<'a>(o: &'a Outcome, m: &Matches) -> Vec<Option<&'a Track>> {
         .filter(|t| t.logged)
         .map(|t| (t.id, t))
         .collect();
+    let least = least_looks(o);
     m.on.iter()
         .map(|on| {
-            substantial(on)
+            substantial(on, least)
                 .iter()
                 .find_map(|(t, _)| logged.get(t).copied())
         })
@@ -344,10 +356,11 @@ impl Score {
         let mut people_on: HashMap<u64, u32> = HashMap::new();
         let mut touched: Vec<u64> = vec![];
         let owners = owners(&m);
+        let least = least_looks(o);
         for (i, (p, on)) in o.truth.passed.iter().zip(&m.on).enumerate() {
             let (from, to) = (p.first() as f64 / fps, p.last() as f64 / fps);
             touched.extend(on.iter().map(|x| x.1));
-            let tracks: Vec<_> = substantial(on)
+            let tracks: Vec<_> = substantial(on, least)
                 .into_iter()
                 .filter(|t| logged.contains_key(&t.0))
                 .collect();
@@ -479,7 +492,7 @@ mod tests {
     #[test]
     fn short_visits_of_a_track_do_not_count() {
         let on: Vec<(u64, u64)> = (0..20).map(|f| (f, if f < 18 { 1 } else { 2 })).collect();
-        assert_eq!(substantial(&on), [(1, 18)]);
-        assert_eq!(substantial(&[(0, 7), (1, 7)]), [(7, 2)]);
+        assert_eq!(substantial(&on, 3), [(1, 18)]);
+        assert_eq!(substantial(&[(0, 7), (1, 7)], 3), [(7, 2)]);
     }
 }

@@ -37,6 +37,8 @@ pub struct Options {
     pub keep: bool,
     /// Known people, for real-time runs.
     pub gallery: Vec<GalleryEntry>,
+    /// Only for `again`, see `Stepper::jitter`.
+    pub jitter: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
