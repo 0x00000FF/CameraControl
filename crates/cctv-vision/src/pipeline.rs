@@ -565,6 +565,17 @@ impl Pipeline {
         }
         let outside = person.passed_outside();
         let real = !outside && person.is_real(self.min_seen);
+        if real {
+            let host = self.people.iter_mut().find(|(_, p)| {
+                person.is_fragment_of(p) && !p.passed_outside() && p.is_real(self.min_seen)
+            });
+            if let Some((host, p)) = host {
+                tracing::debug!("track {id} was a part of {host}");
+                p.parts.append(&mut person.parts);
+                p.parts.push(id);
+                return None;
+            }
+        }
         if let Some(p) = &mut self.probe {
             p.finished.push(Finished {
                 track_id: id,
@@ -704,9 +715,9 @@ mod tests {
         assert!(!ignored(&Rect::new(1050.0, 200.0, 200.0, 700.0), &[]));
     }
 
-    /// Sees one person wherever the test puts them.
+    /// Sees people wherever the test puts them.
     #[derive(Default)]
-    struct Stub(std::sync::Mutex<Option<Rect>>);
+    struct Stub(std::sync::Mutex<Vec<Rect>>);
     impl Eyes for Stub {
         fn persons(&self, _: &Frame) -> anyhow::Result<Vec<(Rect, f32)>> {
             Ok(self.0.lock().unwrap().iter().map(|r| (*r, 0.9)).collect())
@@ -731,8 +742,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn follows_who_stands_still_but_not_who_is_gone_or_an_object() {
+    fn config() -> Config {
         let (boot, settings) = (
             cctv_core::config::BootConfig {
                 database: cctv_core::config::Database { url: String::new() },
@@ -747,13 +757,90 @@ mod tests {
         let mut settings = settings;
         settings.camera.device = Some("/dev/null".into());
         settings.storage.data_dir = Some("/".into());
-        let cfg = Config::assemble(&boot, &settings).unwrap();
+        Config::assemble(&boot, &settings).unwrap()
+    }
+
+    /// Plays a scene at 10 looks a second until everybody is gone, and returns
+    /// the passages.
+    fn play(scene: impl Fn(usize) -> Vec<Rect>) -> Vec<cctv_core::Passage> {
+        let eyes = Arc::new(Stub::default());
+        let mut p = Pipeline::new(eyes.clone(), &config(), Gallery::default());
+        let t0 = Utc::now();
+        let mut out = vec![];
+        for i in 0..100 {
+            let people = scene(i);
+            let motion = MotionState {
+                active: true,
+                regions: people.iter().map(|r| r.to_norm(640.0, 360.0)).collect(),
+                ..Default::default()
+            };
+            *eyes.0.lock().unwrap() = people;
+            let frame = Arc::new(Frame {
+                seq: i as u64 + 1,
+                captured_at: t0 + TimeDelta::milliseconds(100 * i as i64),
+                width: 640,
+                height: 360,
+                nv12: vec![128; 640 * 360 * 3 / 2],
+            });
+            out.extend(p.step(&frame, &motion));
+        }
+        out.extend(p.flush());
+        out.into_iter()
+            .filter_map(|e| match e {
+                VisionEvent::Passage(p) => Some(*p),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Somebody who walks to the left while seen.
+    fn walker(i: usize, seen: std::ops::Range<usize>) -> Option<Rect> {
+        let x = 400.0 - 4.0 * i as f32;
+        seen.contains(&i).then(|| Rect::new(x, 100.0, 120.0, 250.0))
+    }
+
+    /// Their raised arm, taken for a person of its own.
+    fn arm(i: usize, seen: std::ops::Range<usize>) -> Option<Rect> {
+        let body = walker(i, 0..100)?;
+        seen.contains(&i)
+            .then(|| Rect::new(body.x + 70.0, body.y + 5.0, 45.0, 180.0))
+    }
+
+    #[test]
+    fn a_second_box_on_somebody_is_no_passage_of_its_own() {
+        let seen = |i| (walker(i, 0..60).into_iter().chain(arm(i, 1..9))).collect();
+        let got = play(seen);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].joined_track_ids.len(), 1, "its boxes belong here");
+    }
+
+    #[test]
+    fn two_people_side_by_side_are_two_passages() {
+        // The second one is seen for a moment only, shoulder to shoulder.
+        for apart in [130.0, 70.0] {
+            let other = |i| walker(i, 1..9).map(|r| Rect::new(r.x + apart, r.y, r.w, r.h));
+            let got = play(|i| walker(i, 0..60).into_iter().chain(other(i)).collect());
+            assert_eq!(got.len(), 2, "{apart} px apart");
+            assert!(got.iter().all(|p| p.joined_track_ids.is_empty()));
+        }
+    }
+
+    #[test]
+    fn somebody_seen_for_a_moment_behind_another_is_a_passage() {
+        // In the picture they are as much inside the nearer one as an arm is.
+        let got = play(|i| walker(i, 0..60).into_iter().chain(arm(i, 20..28)).collect());
+        assert_eq!(got.len(), 2);
+    }
+
+    #[test]
+    fn follows_who_stands_still_but_not_who_is_gone_or_an_object() {
+        let cfg = config();
         let eyes = Arc::new(Stub::default());
         let mut p = Pipeline::new(eyes.clone(), &cfg, Gallery::default());
         let (t0, mut n) = (Utc::now(), 0u64);
         // Two looks a second, as at people who stand still.
         let mut look = |at: Option<Rect>, moving: bool| {
-            *eyes.0.lock().unwrap() = at;
+            *eyes.0.lock().unwrap() = at.into_iter().collect();
             n += 1;
             let frame = Arc::new(Frame {
                 seq: n,

@@ -33,6 +33,13 @@ const LOST_SECONDS: f64 = 1.0;
 /// Somebody missed for longer may be somebody else when the track goes on, so
 /// their name is not shown before their face is seen again.
 const AWAY_SECONDS: f64 = 0.3;
+/// A second box on somebody, such as a raised arm, does not last longer, and
+/// comes with the first one: later it may be a person behind them.
+const FRAGMENT_SECONDS: f64 = 1.5;
+const FRAGMENT_BEGINS: f64 = 0.15;
+/// So much of the smaller box lies in the other when both are one person. Two
+/// people next to each other overlap less.
+const NESTED: f32 = 0.8;
 /// Likeness of clothes to count as one passage. On MEVA, 95 % of bodies are
 /// this much like themselves a moment later, and under 5 % of others are.
 const SAME_BODY: f32 = 0.95;
@@ -304,6 +311,37 @@ impl Person {
             && (self.displaced()
                 || (moving >= 0.3 && !self.faces.is_empty())
                 || (moving >= 0.6 && best >= 0.8))
+    }
+
+    /// Whether this was only a second box on `other`: short, seen from the same
+    /// moment on, without a face or a direction, and mostly one box inside the
+    /// other.
+    pub fn is_fragment_of(&self, other: &Person) -> bool {
+        let other = &other.trail;
+        let (Some(first), Some(last), Some(theirs)) =
+            (self.trail.first(), self.trail.last(), other.first())
+        else {
+            return false;
+        };
+        if last.now - first.now > FRAGMENT_SECONDS
+            || (first.now - theirs.now).abs() > FRAGMENT_BEGINS
+            || !self.faces.is_empty()
+            || self.direction() != Direction::Unknown
+        {
+            return false;
+        }
+        let from = other.partition_point(|s| s.now < first.now);
+        let nested: Vec<bool> = (other[from..].iter())
+            .take_while(|o| o.now <= last.now)
+            .filter_map(|o| Some((o, self.trail.iter().find(|s| s.now == o.now)?)))
+            .map(|(o, s)| {
+                let smaller = s.rect.area().min(o.rect.area());
+                s.rect.intersection(&o.rect) >= NESTED * smaller
+            })
+            .collect();
+        nested.len() >= 2
+            && nested.len() * 2 >= self.trail.len()
+            && nested.iter().filter(|n| **n).count() * 2 >= nested.len()
     }
 
     /// Only ever seen through the open door, and neither coming nearer nor
