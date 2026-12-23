@@ -20,11 +20,11 @@ $B score --out /data/out/now --part held                          # tables; --fa
 Rules can be tried without running the models each time:
 
 ```sh
-$B record $A --out /data/out/rec --memory /data/memory
+$B record $A --out /data/out/rec --memory /data/memory --every 1
 $B again  $A --out /data/out/try --memory /data/memory --whole /data/out/now --fps 15
 ```
 
-`again` takes motion, recording files and speed from the full run given with `--whole`. `--real-time` plays at the camera's pace and is the only mode whose latency means anything; run it alone on the machine and note `uptime`.
+`--jitter 1`, `2` and so on shift the looks by chance; compare rules over several of them. `again` takes motion, recording files and speed from the full run given with `--whole`. `--real-time` plays at the camera's pace and is the only mode whose latency means anything; run it alone on the machine and note `uptime`.
 
 ## Rules for judging a change
 
@@ -164,17 +164,36 @@ On top comes the wait for the next look: 50, 33 or 17 ms on average.
 
 ### How often to look
 
-Full runs on the tuning part, 121 min for each rate:
+One frame earlier or later decides whether somebody is split in a crowd: on MEVA's tuning part, shifting the looks at 10/s by a frame here and there gives anything from 38 to 48 split passages of 218. A single run therefore says little about a rate or a rule. Below, `record --every 1` kept what the models saw in every frame, and `again --jitter 0` to `9` (ChokePoint: `5`) played it back; the figures are means, with the lowest and highest in brackets. "Before" is commit 08dea1b.
 
-| | 10/s | 15/s | 30/s |
-|---|---|---|---|
-| MEVA, found | 97.8 % | 97.3 % | 98.2 % |
-| Split | 17.0 % | 24.4 % | 27.4 % |
-| Logged twice | 7.8 % | 10.6 % | 12.3 % |
-| Merged | 19.2 % | 22.0 % | 23.2 % |
-| Direction wrong | 8 of 205 | 4 of 204 | 3 of 206 |
+| MEVA, tuning part | 10/s, before | now | 15/s, before | now | 30/s, before | now |
+|---|---|---|---|---|---|---|
+| Found, of 223 | 217.8 | 217.9 | 217.0 | 217.0 | 217.7 | 217.6 |
+| Split, of 218 | 44.6 (38-48) | 44.4 (39-48) | 46.1 (41-49) | 45.4 (39-49) | 51.8 (49-57) | 49.6 (47-54) |
+| Logged twice | 19.8 | 19.7 | 21.3 | 20.9 | 25.4 | 22.5 |
+| Merged, of about 210 | 44.4 (38-47) | 44.0 (38-47) | 44.5 (40-49) | 44.1 (40-50) | 46.9 (45-48) | 46.5 (45-49) |
+| Direction wrong, of 205 | 7.0 | 6.8 | 5.5 | 5.8 | 4.5 | 5.3 |
 
-ChokePoint had no wrong name and no named stranger at any rate. The default stays at 10: the log is cleanest there. Why more looks split more tracks is not known yet.
+| MEVA, held-out part | 10/s, before | now | 15/s, before | now | 30/s, before | now |
+|---|---|---|---|---|---|---|
+| Found, of 441 | 408.5 | 408.5 | 413.0 | 413.1 | 416.2 | 416.1 |
+| Split | 28.4 (26-32) | 28.5 (25-32) | 27.2 (25-30) | 27.0 (25-30) | 27.7 (23-31) | 27.8 (23-31) |
+| Logged twice | 12.4 | 11.8 | 12.4 | 11.4 | 12.8 | 12.3 |
+| Merged, of about 370 | 59.6 (53-63) | 60.4 (53-64) | 58.9 (55-63) | 60.7 (56-64) | 58.9 (56-62) | 58.8 (56-62) |
+| Direction wrong, of about 330 | 6.7 | 6.9 | 6.2 | 6.0 | 4.9 | 3.2 |
+
+| ChokePoint, held-out part | 10/s, before | now | 15/s, before | now | 30/s, before | now |
+|---|---|---|---|---|---|---|
+| Right name, of 478 | 473.7 | 473.7 | 473.8 | 473.8 | 475.0 | 475.0 |
+| Wrong name, or stranger named | 0 | 0 | 0 | 0 | 0 | 0 |
+| Split, of 681 | 4.2 | 4.2 | 1.7 | 1.5 | 0.7 | 1.0 |
+| Merged, of 680 | 4.7 | 4.7 | 2.8 | 2.7 | 1.8 | 2.2 |
+
+The larger difference in earlier versions of this page had three causes. The score counted three looks as a passage at every rate, which is 0.3 s at 10/s and 0.1 s at 30/s; it now goes by time. The run at 10/s had been a lucky one. And a box had to overlap the expected place more at a high rate, which is changed. Making a track wait 0.19 s before odd faces split it brought the rates closest together on the tuning part, but merged twice as many people on ChokePoint's held-out part (4.7 to 9.8 of 680 at 10/s), so it was dropped. After that the held-out part was played once more with the overlap rule alone. Smoothing the speed or the clothes by time, not starting a second track on the same body and a longer shortest track made no difference.
+
+**The default is 15.** The rule was set before looking at the held-out part: the highest rate that is within the spread of 10/s everywhere. At 30/s the tuning part still has more splits; 15/s finds as many people on one part and more on the other, shows names sooner and needs about a tenth to a quarter more processor time.
+
+Wrong directions come from crowds, not from the direction rule: of the nine in one run on the tuning part, nearly all are tracks that went from one person to another in a full doorway.
 
 ### Not measured yet
 
