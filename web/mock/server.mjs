@@ -174,7 +174,7 @@ const settings = {
     video: { codec: 'h264', encoder: 'auto', vaapi_device: '/dev/dri/renderD128', bitrate_kbps: 4000, segment_seconds: 60 },
     recording: { mode: CONTINUOUS ? 'continuous' : 'motion', pre_roll_seconds: 5, post_roll_seconds: 10 },
     motion: { threshold: 0.004, hold_ms: 3000 },
-    timestamping: { enabled: true, services: [{ id: 'freetsa', name: 'freeTSA.org', kind: 'rfc3161', url: 'https://freetsa.org/tsr', enabled: true, ca_pem: null }, { id: 'ots-alice', name: 'OpenTimestamps Alice', kind: 'opentimestamps', url: 'https://alice.btc.calendar.opentimestamps.org', enabled: true, ca_pem: null }] },
+    timestamping: { enabled: true, services: [{ id: 'freetsa', name: 'freeTSA.org', kind: 'rfc3161', url: 'https://freetsa.org/tsr', enabled: true, ca_pem: null }, { id: 'ots-alice', name: 'OpenTimestamps Alice', kind: 'opentimestamps', url: 'https://alice.btc.calendar.opentimestamps.org', enabled: true, ca_pem: null }, { id: 'own-1', name: '계약 TSA', kind: 'rfc3161', url: 'https://tsa.example.kr/tsa', enabled: false, ca_pem: null, auth: { type: 'basic', username: 'cctv', password: 'mock' } }] },
     vision: { enabled: true, fps: 10, threads: 4, match_threshold: 0.4, min_face_px: 48, track_timeout_ms: 2000, ignore: [{ x: 0.74, y: 0.08, w: 0.2, h: 0.46 }] },
   },
 };
@@ -200,7 +200,7 @@ function retentionOut() {
   const line = Date.now() - settings.value.storage.retention_days * DAY, old = recs.filter((r) => r.e < line);
   return { paused: kept.paused, reason: kept.paused ? kept.reason : null, would_delete: { recordings: old.length, passages: passages.filter((p) => Date.parse(p.ended_at) < line).length, bytes: old.reduce((a, r) => a + clipOf(r).bytes, 0), oldest_at: old.length ? iso(old[0].s) : null } };
 }
-const presets = [...settings.value.timestamping.services, { id: 'digicert', name: 'DigiCert', kind: 'rfc3161', url: 'http://timestamp.digicert.com', enabled: false, ca_pem: null }, { id: 'sectigo', name: 'Sectigo', kind: 'rfc3161', url: 'http://timestamp.sectigo.com', enabled: false, ca_pem: null }].map((p) => ({ ...p, enabled: false }));
+const presets = [...settings.value.timestamping.services.slice(0, 2), { id: 'digicert', name: 'DigiCert', kind: 'rfc3161', url: 'http://timestamp.digicert.com', enabled: false, ca_pem: null }, { id: 'sectigo', name: 'Sectigo', kind: 'rfc3161', url: 'http://timestamp.sectigo.com', enabled: false, ca_pem: null }].map((p) => ({ ...p, enabled: false }));
 const hashes = new Map();
 function sha(x) { const { file } = clipOf(x); if (!hashes.has(file)) hashes.set(file, createHash('sha256').update(readFileSync(file)).digest('hex')); return hashes.get(file); }
 const restamped = new Map();
@@ -215,10 +215,25 @@ const encoders = [['vaapi', 'h264', true], ['vaapi', 'hevc', true], ['vaapi', 'a
 const roots = ['/srv/cctv', '/mnt/backup'], dirs = new Set(['/srv/cctv', '/srv/cctv/footage', '/srv/cctv/old', '/srv/cctv/old/2025', '/mnt/backup', '/mnt/backup/cctv']);
 const volumes = [{ path: '/srv/cctv', fs: 'ext4', total_bytes: 982e9, free_bytes: 611e9, writable: true }, { path: '/mnt/backup', fs: 'xfs', total_bytes: 4e12, free_bytes: 3.4e12, writable: false }];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SECRETS = { basic: ['password', 'has_password'], client_cert: ['key_pem', 'has_key'] };
+const originOf = (u) => { try { return new URL(u).origin; } catch { return null; } };
+/** As the server: secrets are shown as null, and null brings back the stored one, for the same server. */
+function hideLogins(v) {
+  const out = structuredClone(v);
+  for (const { auth } of out.timestamping.services) if (auth) { const [k, flag] = SECRETS[auth.type]; auth[flag] = !!auth[k]; auth[k] = null; }
+  return out;
+}
+function restoreLogin(x) {
+  if (!x.auth) return true;
+  const [k, flag] = SECRETS[x.auth.type], old = settings.value.timestamping.services.find((y) => y.id === x.id && y.auth?.type === x.auth.type && originOf(y.url) === originOf(x.url));
+  delete x.auth[flag];
+  x.auth[k] ??= old?.auth[k] ?? null;
+  return x.auth[k] !== null;
+}
 async function settingsApi(m, parts, q, req, json, done, user) {
   const s = sessions.get(cookieOf(req)), what = parts.slice(1).join('/');
   if (m !== 'GET' && Date.now() - s.fresh > 10 * MIN) throw new Fail(403, 'reauth_required', 'reauth required');
-  const out = () => ({ settings: settings.value, version: settings.version, missing: missingSettings(), system_timezone: TZ });
+  const out = () => ({ settings: hideLogins(settings.value), version: settings.version, missing: missingSettings(), system_timezone: TZ });
   if (!what && m === 'GET') return json(out());
   if (!what && m === 'PUT') {
     const b = await readJson(req), v = b.settings, fields = {};
@@ -228,6 +243,7 @@ async function settingsApi(m, parts, q, req, json, done, user) {
     if (v.camera.door && outside(v.camera.door)) fields['camera.door'] = { code: 'out_of_range', params: { min: 0, max: 1 }, message: 'must be between 0 and 1' };
     if (v.vision.ignore.length > 16) fields['vision.ignore'] = { code: 'out_of_range', params: { min: 0, max: 16 }, message: 'must be between 0 and 16' };
     v.vision.ignore.forEach((r, i) => { if (outside(r)) fields[`vision.ignore.${i}`] = { code: 'out_of_range', params: { min: 0, max: 1 }, message: 'must be between 0 and 1' }; });
+    v.timestamping.services.forEach((x, i) => { if (!restoreLogin(x)) fields[`timestamping.services.${i}.auth.${SECRETS[x.auth.type][0]}`] = { code: 'required', params: {}, message: 'required' }; });
     if (!v.camera.name.trim()) fields['camera.name'] = { code: 'required', params: {}, message: 'required' };
     if (Object.keys(fields).length) throw Object.assign(new Fail(422, 'invalid_settings', 'invalid settings'), { fields });
     if (v.camera.fps === 60 && settings.value.camera.fps !== 60 && !q.has('force')) { await sleep(2500); throw new Fail(422, 'camera_failed', 'no frames'); }
@@ -238,7 +254,7 @@ async function settingsApi(m, parts, q, req, json, done, user) {
     return json({ ...out(), restarted: ['capture'] });
   }
   if (what === 'timestamp-presets') return json(presets);
-  if (what === 'timestamp-test') { const b = await readJson(req); await sleep(500); const ok = !b.url.includes('bad'); return json({ ok, time: ok ? iso(Date.now()) : null, latency_ms: 412, error: ok ? null : { code: 'stamp_connection_failed', params: { host: new URL(b.url).host, detail: 'invalid peer certificate' }, message: 'The TLS certificate could not be verified' } }); }
+  if (what === 'timestamp-test') { const b = await readJson(req); await sleep(500); if (!restoreLogin(b)) return json({ ok: false, time: null, latency_ms: 0, error: { code: 'required', params: {}, message: 'A value is needed.' } }); const ok = !b.url.includes('bad'); return json({ ok, time: ok ? iso(Date.now()) : null, latency_ms: 412, error: ok ? null : { code: 'stamp_connection_failed', params: { host: new URL(b.url).host, detail: 'invalid peer certificate' }, message: 'The TLS certificate could not be verified' } }); }
   if (what === 'cameras') return json(cameras);
   if (what === 'camera/controls') { if (m === 'PUT') { for (const [k, x] of Object.entries(await readJson(req))) { const c = cameraControls.find((y) => y.name === k); if (!c) throw bad(`unknown control ${k}`); c.value = x; } return done(); } return json(activity()); }
   if (what === 'encoders') return json(encoders);

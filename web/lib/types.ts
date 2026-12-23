@@ -113,7 +113,11 @@ export interface Settings {
   timestamping: { enabled: boolean; services: TimestampService[] };
 }
 export type TimestampKind = 'rfc3161' | 'opentimestamps';
-export interface TimestampService { id: string; name: string; kind: TimestampKind; url: string; enabled: boolean; ca_pem?: string | null }
+export interface TimestampService { id: string; name: string; kind: TimestampKind; url: string; enabled: boolean; ca_pem?: string | null; auth?: TimestampAuth | null }
+/** The server shows a secret as null, with whether there is one; null sent back keeps it. */
+export type TimestampAuth =
+  | { type: 'basic'; username: string; password: string | null; has_password?: boolean }
+  | { type: 'client_cert'; cert_pem: string; key_pem: string | null; has_key?: boolean };
 export interface TimestampTest { ok: boolean; time: string | null; latency_ms: number; error: Reason | null }
 export interface Stamp { service_id: string; name: string; kind: TimestampKind; status: 'queued' | 'pending' | 'confirmed' | 'failed'; time: string | null; bitcoin_block: number | null; error: Reason | null }
 export interface Verdict { sha256_ok: boolean; timestamps: (Stamp & { valid: boolean; reason: Reason | null })[] }
