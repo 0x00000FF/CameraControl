@@ -100,8 +100,9 @@ fn blend(dt: f32, time: f32) -> f32 {
 /// How much a box must overlap where the track is expected. Boxes shortly after
 /// each other overlap well, so one that does not is the next person in line.
 fn least_overlap(since: f64) -> f32 {
-    let (lax, strict, slope) = (0.2, 0.5, 2.3);
-    (strict - (since as f32 - 0.067) * slope).clamp(lax, strict)
+    // Not stricter at a high frame rate: a box also changes its shape at once,
+    // when a leg or an arm comes into view.
+    (0.65 - since as f32 * 2.3).clamp(0.2, 0.35)
 }
 
 impl Track {
@@ -258,7 +259,6 @@ impl Tracker {
         ids
     }
 
-    /// `newer` turned out to be the lost person `older`, who goes on with the
     /// The track was taken over by somebody else at `cut`: they get an id of
     /// their own, and the first person counts as lost since then.
     pub fn split(&mut self, id: u64, cut: f64, last: Rect) -> Option<u64> {
@@ -272,6 +272,7 @@ impl Tracker {
         Some(new)
     }
 
+    /// `newer` turned out to be the lost person `older`, who goes on with the
     /// newer position.
     pub fn merge(&mut self, older: u64, newer: u64) {
         let Some(n) = self.get(newer).cloned() else {
