@@ -79,6 +79,8 @@ pub struct Step {
     /// In the door area, if there is one.
     pub inside: Option<bool>,
     pub moving: bool,
+    /// The lights were just switched or the camera is adjusting to them.
+    pub light_changed: bool,
 }
 
 struct Snapshot {
@@ -167,11 +169,18 @@ impl Person {
         let size = a.h.max(b.h).max(1.0);
         let apart = (a.cx() - b.cx()).hypot(a.cy() - b.cy()) / size;
         let ratio = a.h / b.h.max(1.0);
-        if apart > 0.25 || !(0.5..=2.0).contains(&ratio) {
+        let light_changed = end.light_changed || start.light_changed;
+        // While the picture is white nobody is detected, but they walk on.
+        let reach = match light_changed {
+            true => 0.25f32.max(0.2 + 0.3 * gap as f32),
+            false => 0.25,
+        };
+        if apart > reach || !(0.5..=2.0).contains(&ratio) {
             return None;
         }
         let like = self.looks.as_ref()?.1.likeness(&next.looks.as_ref()?.0);
-        if like < SAME_BODY {
+        // Clothes change their colour with the light; the place has to do.
+        if like < SAME_BODY && !light_changed {
             return None;
         }
         let clear = |p: &Person| p.faces.best_quality() >= CLEAR;
@@ -545,6 +554,7 @@ mod tests {
             score,
             inside: None,
             moving,
+            light_changed: false,
         }
     }
 
@@ -674,7 +684,7 @@ mod tests {
             height: 1080,
             nv12: vec![],
         });
-        let person = |from: f64, x: f32, colour: usize| {
+        let seen = |from: f64, x: f32, colour: usize, light_changed: bool| {
             let mut p = Person::new(&frame, from);
             for i in 0..5 {
                 let now = from + f64::from(i) * 0.1;
@@ -685,17 +695,22 @@ mod tests {
                     score: 0.9,
                     inside: None,
                     moving: true,
+                    light_changed,
                 });
             }
             p.observe_look(&crate::tracker::tests::look(colour));
             p
         };
+        let person = |from, x, colour| seen(from, x, colour, false);
         let ended = person(0.0, 500.0, 1);
         assert!(ended.gap_to(&person(1.0, 550.0, 1)).is_some());
         assert!(ended.gap_to(&person(1.0, 550.0, 5)).is_none(), "clothes");
         assert!(ended.gap_to(&person(1.0, 900.0, 1)).is_none(), "place");
         assert!(ended.gap_to(&person(2.0, 550.0, 1)).is_none(), "time");
         assert!(ended.gap_to(&person(0.1, 550.0, 1)).is_none(), "both there");
+
+        assert!(ended.gap_to(&seen(1.0, 550.0, 5, true)).is_some(), "lights");
+        assert!(ended.gap_to(&seen(1.0, 900.0, 5, true)).is_none(), "place");
 
         // Lost twice: every id under which boxes went out is in the passage.
         let (mut first, mut second) = (ended, person(1.0, 550.0, 1));

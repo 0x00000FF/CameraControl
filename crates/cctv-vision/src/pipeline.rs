@@ -4,7 +4,7 @@ use cctv_core::{
 };
 use chrono::{DateTime, Utc};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -36,6 +36,9 @@ const REJOIN_EXTRA: f32 = 0.1;
 /// Somebody around whom nothing has moved for so long is taken for an object:
 /// recording does not go on for them.
 const STILL_LIMIT: f64 = 600.0;
+/// Change of the mean brightness (0..255) that cannot come from people alone:
+/// on MEVA they change it by up to 27 within a second, light by over 100.
+const LIGHT_STEP: f32 = 30.0;
 /// Failures in a row after which live tracks are closed.
 const GIVE_UP_AFTER: u32 = 3;
 
@@ -96,6 +99,31 @@ impl Clock {
     }
 }
 
+/// How bright the picture was lately.
+#[derive(Default)]
+struct Light {
+    lately: VecDeque<(f64, f32)>,
+}
+
+impl Light {
+    /// Whether the whole picture became much brighter or darker within the
+    /// last second, as when the lights are switched on.
+    fn changed(&mut self, frame: &Frame, now: f64) -> bool {
+        let (w, h) = (frame.width as usize, frame.height as usize);
+        let (mut sum, mut n) = (0.0, 0.0);
+        for y in (0..h).step_by((h / 36).max(1)) {
+            for x in (0..w).step_by((w / 64).max(1)) {
+                sum += frame.nv12.get(y * w + x).copied().map_or(0.0, f32::from);
+                n += 1.0;
+            }
+        }
+        self.lately.retain(|(at, _)| now - at <= 1.0);
+        self.lately.push_back((now, sum / f32::max(n, 1.0)));
+        let of = |pick: fn(f32, f32) -> f32, from| self.lately.iter().map(|l| l.1).fold(from, pick);
+        of(f32::max, 0.0) - of(f32::min, 255.0) >= LIGHT_STEP
+    }
+}
+
 /// Place of an object that keeps being detected as a person.
 struct Zone {
     rect: Rect,
@@ -150,6 +178,7 @@ pub struct Pipeline {
     searched: HashMap<u64, f64>,
     zones: Vec<Zone>,
     clock: Clock,
+    light: Light,
     frame_size: (u32, u32),
     /// Capture reports where motion is, so an empty list means nowhere.
     regions_known: bool,
@@ -179,6 +208,7 @@ impl Pipeline {
             searched: HashMap::new(),
             zones: vec![],
             clock: Clock::default(),
+            light: Light::default(),
             frame_size: (0, 0),
             regions_known: false,
             pending: None,
@@ -261,6 +291,7 @@ impl Pipeline {
             });
         }
 
+        let light_changed = self.light.changed(frame, now);
         let door = self.door.map(|d| Rect::from_norm(d, fw, fh));
         let ids = self.tracker.update(&dets, now);
         let mut seen = vec![];
@@ -277,6 +308,7 @@ impl Pipeline {
                 score: d.score,
                 inside: door.map(|door| in_door(&d.rect, &door, fh)),
                 moving: moving(&d.rect),
+                light_changed,
             };
             person.observe(frame, step);
             person.observe_look(&d.look);
