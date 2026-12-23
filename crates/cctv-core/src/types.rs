@@ -120,7 +120,7 @@ pub struct Passage {
 
 pub struct FaceSample {
     pub embedding: Embedding,
-    /// 0..1, combining size, sharpness, frontality and detector score.
+    /// 0..1, combining size, sharpness, exposure, frontality and detector score.
     pub quality: f32,
     pub crop_jpeg: Vec<u8>,
 }

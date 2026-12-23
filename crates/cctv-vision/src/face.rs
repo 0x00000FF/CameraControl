@@ -136,34 +136,61 @@ pub fn frontality(lm: &[[f32; 2]; 5]) -> f32 {
         * ramp(width, 0.25, 0.75)
 }
 
-/// Variance of the Laplacian over the inner face, on the aligned crop so it
-/// does not depend on the face's size in the frame.
-pub fn sharpness(aligned: &Bgr) -> f32 {
-    let grey = |x: usize, y: usize| {
-        let i = (y * aligned.w + x) * 3;
-        let p = &aligned.data[i..i + 3];
-        0.114 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.299 * f32::from(p[2])
-    };
+fn grey(img: &Bgr, x: usize, y: usize) -> f32 {
+    let i = (y * img.w + x) * 3;
+    let p = &img.data[i..i + 3];
+    0.114 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.299 * f32::from(p[2])
+}
+
+fn variance(values: impl Iterator<Item = f32>) -> f32 {
     let (mut sum, mut sq, mut n) = (0f64, 0f64, 0f64);
-    for y in 24..104 {
-        for x in 24..88 {
-            let l = grey(x - 1, y) + grey(x + 1, y) + grey(x, y - 1) + grey(x, y + 1)
-                - 4.0 * grey(x, y);
-            sum += f64::from(l);
-            sq += f64::from(l * l);
-            n += 1.0;
-        }
+    for v in values.map(f64::from) {
+        sum += v;
+        sq += v * v;
+        n += 1.0;
     }
     (sq / n - (sum / n).powi(2)) as f32
 }
 
+/// How much of the contrast of the inner face is fine detail: the variance of
+/// the Laplacian over that of the brightness. The Laplacian alone takes a
+/// blurred face in strong light for a sharper one than a clear face in the
+/// dark. On the aligned crop, so it does not depend on the size in the frame.
+pub fn detail(aligned: &Bgr) -> f32 {
+    let inner = || (24..104).flat_map(|y| (24..88).map(move |x| (x, y)));
+    let g = |x, y| grey(aligned, x, y);
+    let edges = variance(
+        inner().map(|(x, y)| g(x - 1, y) + g(x + 1, y) + g(x, y - 1) + g(x, y + 1) - 4.0 * g(x, y)),
+    );
+    // The constant keeps noise on an even area from counting as detail.
+    edges / (variance(inner().map(|(x, y)| g(x, y))) + 8.0)
+}
+
+/// 1 for a well lit face, 0 for one that is white or black. Looks at the area
+/// from the eyes to the mouth only: hair and background may be anything.
+pub fn exposure(aligned: &Bgr) -> f32 {
+    let (mut white, mut sum, mut n) = (0.0, 0.0, 0.0);
+    for (x, y) in (44..100).flat_map(|y| (34..78).map(move |x| (x, y))) {
+        let v = grey(aligned, x, y);
+        sum += v;
+        n += 1.0;
+        if v >= 235.0 {
+            white += 1.0;
+        }
+    }
+    (1.0 - ramp(white / n, 0.05, 0.8)) * ramp(sum / n, 5.0, 40.0)
+}
+
 /// Weighted geometric mean, so one bad factor cannot be hidden by the rest.
+/// Fitted on ChokePoint, also blurred, darkened and overexposed, to how much a
+/// face resembles the same person in other recordings.
 pub fn quality(face: &Face, aligned: &Bgr) -> f32 {
     let size = ramp(face.rect.w.min(face.rect.h), 16.0, 112.0);
-    // Starts low: SFace still separates people well on visibly soft faces.
-    let sharp = ramp(sharpness(aligned).max(1.0).ln(), 0.0, 250f32.ln());
-    let score = ramp(face.score, 0.5, 0.9);
-    size.powf(0.25) * sharp.powf(0.25) * frontality(&face.landmarks).powf(0.35) * score.powf(0.15)
+    let sharp = ramp(detail(aligned).max(1e-4).ln(), 0.008f32.ln(), 0.1f32.ln());
+    let score = ramp(face.score, 0.5, 0.93);
+    size.powf(0.25)
+        * (sharp * exposure(aligned) * score).sqrt()
+        * frontality(&face.landmarks).powf(0.25)
 }
 
 #[cfg(test)]
@@ -204,6 +231,42 @@ mod tests {
         let out = align(&img, &TEMPLATE).unwrap();
         let inner = (60 * ALIGNED + 60) * 3;
         assert_eq!(out.data[inner..inner + 30], img.data[inner..inner + 30]);
+    }
+
+    /// A face-like pattern: brightness and contrast as given, then blurred
+    /// along a line of `blur` pixels.
+    fn pattern(mean: f32, contrast: f32, blur: usize) -> Bgr {
+        let at = |x: usize, y: usize| {
+            let (x, y) = (x as f32, y as f32);
+            let shape = (x * 0.09).sin() + (y * 0.08).cos();
+            let v = shape + 0.8 * ((x * 0.9).sin() + (y * 0.7).cos());
+            (mean + contrast * v).clamp(0.0, 255.0)
+        };
+        let mut img = Bgr::new(ALIGNED, ALIGNED);
+        for y in 0..ALIGNED {
+            for x in 0..ALIGNED {
+                let v = (0..blur).map(|k| at(x + k, y + k)).sum::<f32>() / blur as f32;
+                let i = (y * ALIGNED + x) * 3;
+                img.data[i..i + 3].fill(v.round() as u8);
+            }
+        }
+        img
+    }
+
+    #[test]
+    fn blurred_white_and_black_faces_are_poor() {
+        let face = Face {
+            rect: Rect::new(0.0, 0.0, 100.0, 120.0),
+            landmarks: TEMPLATE,
+            score: 0.92,
+        };
+        let q = |mean, contrast, blur| quality(&face, &pattern(mean, contrast, blur));
+        let good = q(130.0, 25.0, 1);
+        assert!(good > 0.9, "{good}");
+        assert!(q(60.0, 8.0, 1) > 0.9, "dim, but all there");
+        assert!(q(130.0, 25.0, 16) < 0.6 * good, "moved");
+        assert!(q(250.0, 25.0, 1) < 0.6 * good, "washed out");
+        assert!(q(8.0, 4.0, 1) < 0.6 * good, "black");
     }
 
     #[test]
