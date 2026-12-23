@@ -221,7 +221,7 @@ export const ja: Record<MessageKey, string> = {
   edit_door: '領域を編集',
   door_label: '出入口の領域。左 {x}、上 {y}、幅 {w}、高さ {h}。矢印キーで移動、Shift+矢印でサイズ変更、Deleteで削除',
   door: '出入口',
-  draw_door: '出入口の上をドラッグして領域を描いてください',
+  draw_door: '出入口の上を、出入口に立った人の足元が写る位置までドラッグしてください',
   clear: '消去',
   no_door: 'なし: 入室と退室を区別できません',
   add_door: '領域を追加',

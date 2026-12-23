@@ -220,7 +220,7 @@ export const ko = {
   edit_door: '영역 편집',
   door_label: '출입문 영역. 왼쪽 {x}, 위 {y}, 너비 {w}, 높이 {h}. 화살표로 이동, Shift와 화살표로 크기 조절, Delete로 삭제',
   door: '출입문',
-  draw_door: '문 위를 끌어 영역을 그리세요',
+  draw_door: '문 위를 끌어 그리되, 문간에 선 사람의 발이 보이는 곳까지 내려 그리세요',
   clear: '지우기',
   no_door: '없음: 입장과 퇴장을 가릴 수 없습니다',
   add_door: '영역 추가',

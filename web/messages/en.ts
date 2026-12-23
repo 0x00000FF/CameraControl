@@ -221,7 +221,7 @@ export const en: Record<MessageKey, string> = {
   edit_door: 'Edit area',
   door_label: 'Door area. Left {x}, top {y}, width {w}, height {h}. Arrows move it, Shift with arrows resizes it, Delete removes it',
   door: 'Door',
-  draw_door: 'Drag over the door to draw the area',
+  draw_door: 'Drag over the door, down to where the feet of somebody standing in the doorway appear',
   clear: 'Clear',
   no_door: 'None: entering and leaving cannot be told apart',
   add_door: 'Add area',
