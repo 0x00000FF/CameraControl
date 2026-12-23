@@ -11,6 +11,7 @@ fn service(id: &str, kind: TimestampKind, ca: Option<&str>) -> TimestampService 
         url: "https://x.example".into(),
         enabled: true,
         ca_pem: ca.map(str::to_owned),
+        auth: None,
     }
 }
 

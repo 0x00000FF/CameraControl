@@ -9,6 +9,7 @@ fn service(kind: TimestampKind, url: &str) -> TimestampService {
         url: url.into(),
         enabled: true,
         ca_pem: None,
+        auth: None,
     }
 }
 
@@ -421,4 +422,97 @@ async fn live_bundle() {
         crate::bundle("recording.mp4", &digest, &pairs).unwrap(),
     )
     .unwrap();
+}
+
+#[tokio::test]
+async fn basic_login_is_sent_to_the_authority_only() {
+    let (url, task) = serve(vec![http("401 Unauthorized", b""), http("500 Oops", b"")]).await;
+    let mut s = service(TimestampKind::Rfc3161, &url);
+    s.auth = Some(TimestampAuth::Basic {
+        username: "Aladdin".into(),
+        password: "open sesame".into(),
+    });
+    let c = client(NOWHERE);
+    let e = c.stamp(&s, &[0; 32]).await.unwrap_err();
+    assert!(matches!(e, Reason::HttpStatus { status: 401, .. }), "{e}");
+    s.auth = None;
+    c.stamp(&s, &[0; 32]).await.unwrap_err();
+    let requests = task.await.unwrap();
+    let heads: Vec<_> = requests
+        .iter()
+        .map(|r| String::from_utf8_lossy(r).into_owned())
+        .collect();
+    // From RFC 7617.
+    assert!(heads[0].contains(": Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==\r\n"));
+    assert!(!heads[1].to_lowercase().contains("authorization"));
+}
+
+#[tokio::test]
+async fn unusable_client_certificates_are_refused() {
+    let cert = include_str!("../tests/fixtures/local-root.pem");
+    let (own_cert, own_key) = crate::http::tests::certificate("own");
+    let cases = [
+        ("hello", own_key.as_str(), "invalid_client_cert"),
+        (
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+            &own_key,
+            "invalid_client_cert",
+        ),
+        // It would be shown in the settings.
+        (
+            &format!("{own_cert}{own_key}"),
+            &own_key,
+            "invalid_client_cert",
+        ),
+        (&own_cert, "", "invalid_client_key"),
+        (&own_cert, "sesame", "invalid_client_key"),
+        (
+            &own_cert,
+            "-----BEGIN PRIVATE KEY-----\nc2VzYW1l\n-----END PRIVATE KEY-----\n",
+            "invalid_client_key",
+        ),
+        (
+            &own_cert,
+            "-----BEGIN ENCRYPTED PRIVATE KEY-----\nc2VzYW1l\n-----END ENCRYPTED PRIVATE KEY-----\n",
+            "invalid_client_key",
+        ),
+        // Of another certificate.
+        (cert, &own_key, "invalid_client_key"),
+    ];
+    let mut s = service(TimestampKind::Rfc3161, "https://tsa.example/");
+    for (cert_pem, key_pem, code) in cases {
+        s.auth = Some(TimestampAuth::ClientCert {
+            cert_pem: cert_pem.into(),
+            key_pem: key_pem.into(),
+        });
+        let e = check_service(&s).unwrap_err();
+        assert_eq!(e.code(), code, "{e}");
+        assert!(!e.to_string().contains("sesame") && !e.to_string().contains("c2Vz"));
+        // Nothing is sent; the client could not reach this address anyway.
+        assert_eq!(
+            client(NOWHERE)
+                .stamp(&s, &[0; 32])
+                .await
+                .unwrap_err()
+                .code(),
+            code
+        );
+    }
+    s.auth = Some(TimestampAuth::ClientCert {
+        cert_pem: own_cert,
+        key_pem: own_key,
+    });
+    check_service(&s).unwrap();
+    // The guard holds for this client too.
+    s.url = "https://localhost:1/".into();
+    let e = Client::new()
+        .unwrap()
+        .stamp(&s, &[0; 32])
+        .await
+        .unwrap_err();
+    assert_eq!(e.code(), "address_refused");
+    s.url = "http://tsa.example/".into();
+    assert_eq!(check_service(&s).unwrap_err(), Reason::HttpsRequired);
+    s.kind = TimestampKind::OpenTimestamps;
+    assert_eq!(check_service(&s).unwrap_err(), Reason::WrongServiceKind);
 }

@@ -1318,6 +1318,10 @@ fn stamping(ids: &[&str]) -> Settings {
                 url: "https://tsa.example".into(),
                 enabled: true,
                 ca_pem: None,
+                auth: Some(cctv_core::config::TimestampAuth::Basic {
+                    username: "u".into(),
+                    password: "p".into(),
+                }),
             })
             .collect();
     })
@@ -1369,6 +1373,11 @@ async fn digests_and_stamps_outlive_the_footage() {
     let later = now + Duration::hours(1);
     let job = r.store.due_stamp(later, &[]).await.unwrap().unwrap();
     assert_eq!((job.sha256, job.stamp.state), ([2; 32], StampState::Queued));
+    // The login is given for the request, and kept nowhere else.
+    assert!(job.stamp.service.auth.is_some());
+    let id = r.store.evidence(new).await.unwrap().unwrap().id;
+    let kept = r.store.stamps(&[id]).await.unwrap();
+    assert!(kept.len() == 2 && kept.iter().all(|s| s.service.auth.is_none()));
     let other = r
         .store
         .due_stamp(later, std::slice::from_ref(&job.stamp.service.id))

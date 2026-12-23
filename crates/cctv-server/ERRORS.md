@@ -89,6 +89,8 @@ Every `error`, `error.fields.*` and `reason` is `{code, params, message}`. A cod
 | `duplicate_id` | - | `id` | The id {id} is used twice. |
 | `invalid_url` | - |  | Must be an http or https address without credentials. |
 | `invalid_certificate` | - |  | Not a PEM certificate. |
+| `invalid_private_key` | - |  | Not an unencrypted PEM private key, or not the key of this certificate. |
+| `https_required` | - |  | A client certificate needs an https address. |
 | `invalid_config` | - | `detail` | The configuration file is not usable: {detail} |
 | `database_newer` | 409 |  | The database was written by a newer version of this program. |
 | `database_foreign` | 409 |  | The database belongs to another program. |
@@ -121,6 +123,9 @@ From cctv-attest, in `timestamps[].error`, `timestamps[].reason` and the test of
 | `stamp_unsupported_scheme` | `scheme` | only http and https URLs are supported, not {scheme} |
 | `stamp_credentials_in_url` |  | the service URL must not contain a user name or password |
 | `stamp_invalid_ca_pem` | `detail` | the CA certificate is not usable: {detail} |
+| `stamp_invalid_client_cert` | `detail` | the client certificate is not usable: {detail} |
+| `stamp_invalid_client_key` | `detail` | the key of the client certificate is not usable: {detail} |
+| `stamp_https_required` |  | a client certificate needs an https URL |
 | `stamp_wrong_service_kind` |  | the operation does not apply to this kind of service |
 | `stamp_address_refused` | `host` | {host} is a loopback, link-local, metadata or otherwise refused address |
 | `stamp_dns_failed` | `host` | could not resolve {host} |

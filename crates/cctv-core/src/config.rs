@@ -388,6 +388,27 @@ pub struct TimestampService {
     /// PEM root for a TSA that public trust stores do not know.
     #[serde(default)]
     pub ca_pem: Option<String>,
+    /// For a TSA that needs a login; only with `Rfc3161`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<TimestampAuth>,
+}
+
+/// Holds secrets: must not leave the server, and `Debug` does not show them.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TimestampAuth {
+    /// HTTP Basic.
+    Basic { username: String, password: String },
+    /// TLS client certificate, chain included, and its unencrypted key.
+    ClientCert { cert_pem: String, key_pem: String },
+}
+impl std::fmt::Debug for TimestampAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Basic { .. } => "Basic(<redacted>)",
+            Self::ClientCert { .. } => "ClientCert(<redacted>)",
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -512,6 +533,31 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// TOML, as this crate has no JSON; the derived code is the same.
+    #[test]
+    fn timestamp_auth_is_optional_and_not_shown() {
+        const OLD: &str =
+            "id='a'\nname='A'\nkind='rfc3161'\nurl='https://tsa.example'\nenabled=true\n";
+        let old: TimestampService = toml::from_str(OLD).unwrap();
+        assert_eq!(old.auth, None);
+        // So that an earlier version can still read it.
+        assert!(!toml::to_string(&old).unwrap().contains("auth"));
+        for (auth, secret) in [
+            ("type='basic'\nusername='u'\npassword='hush'", "hush"),
+            ("type='client_cert'\ncert_pem='c'\nkey_pem='hush'", "hush"),
+        ] {
+            let s: TimestampService = toml::from_str(&format!("{OLD}[auth]\n{auth}")).unwrap();
+            assert!(!format!("{s:?}").contains(secret));
+            assert_eq!(
+                toml::from_str::<TimestampService>(&toml::to_string(&s).unwrap()).unwrap(),
+                s
+            );
+        }
+        assert!(
+            toml::from_str::<TimestampService>(&format!("{OLD}[auth]\ntype='digest'")).is_err()
+        );
+    }
 
     #[test]
     fn timezone_follows_system_unless_set() {

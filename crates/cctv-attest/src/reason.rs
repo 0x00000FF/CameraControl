@@ -25,6 +25,12 @@ pub enum Reason {
     CredentialsInUrl,
     #[error("the CA certificate is not usable: {detail}")]
     InvalidCaPem { detail: String },
+    #[error("the client certificate is not usable: {detail}")]
+    InvalidClientCert { detail: String },
+    #[error("the key of the client certificate is not usable: {detail}")]
+    InvalidClientKey { detail: String },
+    #[error("a client certificate needs an https URL")]
+    HttpsRequired,
     #[error("the operation does not apply to this kind of service")]
     WrongServiceKind,
 

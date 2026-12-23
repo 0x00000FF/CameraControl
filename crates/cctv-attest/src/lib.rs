@@ -16,7 +16,7 @@ mod rfc3161;
 mod roots;
 mod types;
 pub use bundle::bundle;
-pub use client::{Client, check_service, verify};
+pub use client::{Client, check_auth, check_service, verify};
 pub use hash::hash_file;
 pub use presets::{min_interval, presets};
 pub use reason::{Reason, Result};

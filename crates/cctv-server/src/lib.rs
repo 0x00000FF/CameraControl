@@ -3,6 +3,7 @@ pub mod api;
 pub mod audit;
 pub mod auth;
 pub mod error;
+mod login;
 pub mod provision;
 pub mod reinstall;
 pub mod run;

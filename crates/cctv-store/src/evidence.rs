@@ -186,11 +186,19 @@ pub(crate) async fn apply_settings(c: &mut PgConnection, s: &Settings) -> Result
     for x in wanted {
         query("UPDATE stamps SET service = $2 WHERE proof IS NULL AND service_id = $1 AND service <> $2")
             .bind(&x.id)
-            .bind(Json(x))
+            .bind(Json(without_login(x)))
             .execute(&mut *c)
             .await?;
     }
     Ok(())
+}
+
+/// As kept with every recording: the login stays in the settings alone.
+fn without_login(x: &TimestampService) -> TimestampService {
+    TimestampService {
+        auth: None,
+        ..x.clone()
+    }
 }
 
 async fn enqueue(c: &mut PgConnection, evidence_id: i64, s: &Settings) -> Result<u64> {
@@ -205,7 +213,7 @@ async fn enqueue(c: &mut PgConnection, evidence_id: i64, s: &Settings) -> Result
         )
         .bind(evidence_id)
         .bind(&x.id)
-        .bind(Json(x))
+        .bind(Json(without_login(x)))
         .execute(&mut *c)
         .await?
         .rows_affected();
@@ -343,7 +351,8 @@ impl Store {
         Ok(n)
     }
 
-    /// The next request to make, leaving out some services.
+    /// The next request to make, leaving out some services. Its service holds
+    /// the login, unlike those of `stamps`.
     pub async fn due_stamp(&self, now: DateTime<Utc>, not: &[String]) -> Result<Option<StampJob>> {
         let row: Option<(i64, Vec<u8>, i32, DateTime<Utc>, String)> = query_as(
             "SELECT s.evidence_id, e.sha256, s.tries, s.queued_at, s.service_id
@@ -357,12 +366,21 @@ impl Store {
         let Some((id, sha256, tries, queued_at, service)) = row else {
             return Ok(None);
         };
-        let stamp = self
+        let mut stamp = self
             .stamps(&[id])
             .await?
             .into_iter()
             .find(|s| s.service.id == service)
             .ok_or(Error::NotFound)?;
+        if stamp.proof.is_none() {
+            // With its login. Address and login come from the same version of
+            // the settings, so that no login goes to a former address.
+            let (now, _) = self.settings().await?;
+            let now = now.timestamping.services;
+            if let Some(x) = now.into_iter().find(|x| x.id == service) {
+                stamp.service = x;
+            }
+        }
         Ok(Some(StampJob {
             stamp,
             sha256: digest(sha256)?,

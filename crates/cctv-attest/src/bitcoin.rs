@@ -67,6 +67,7 @@ async fn text(http: &Http, url: String) -> Result<String> {
             url,
             body: None,
             accept: "text/plain",
+            basic: None,
             limit: 1024,
         })
         .await?

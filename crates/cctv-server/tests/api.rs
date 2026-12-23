@@ -1005,3 +1005,59 @@ async fn a_database_outage_stops_the_api_but_not_the_recording() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn logins_of_timestamp_services() {
+    let (r, c) = rig().await;
+    let put = async |s: &Value| {
+        let version = c.get("/api/settings").await.1["version"].clone();
+        c.put("/api/settings", json!({"version": version, "settings": s}))
+            .await
+    };
+    let mut s = c.get("/api/settings").await.1["settings"].clone();
+    s["timestamping"] = json!({"enabled": true, "services": [{
+        "id": "kr", "name": "kr", "kind": "rfc3161", "url": "https://tsa.example/", "enabled": true,
+        "auth": {"type": "basic", "username": "u", "password": "sesame"},
+    }]});
+    let (status, v) = put(&s).await;
+    assert_eq!(status, 200, "{v}");
+    let shown = &v["settings"]["timestamping"]["services"][0]["auth"];
+    assert_eq!(
+        shown,
+        &json!({"type": "basic", "username": "u", "password": null, "has_password": true})
+    );
+    let stored = async || {
+        let s = r.app.store.settings().await.unwrap().0;
+        format!("{}", json!(s.timestamping.services[0].auth))
+    };
+    assert!(stored().await.contains("sesame"));
+
+    // What was read can be sent back, also for a test.
+    let mut s = c.get("/api/settings").await.1["settings"].clone();
+    assert!(!s.to_string().contains("sesame"));
+    assert_eq!(put(&s).await.0, 200);
+    assert!(stored().await.contains("sesame"));
+    let service = |s: &Value| s["timestamping"]["services"][0].clone();
+    let (_, v) = c.post("/api/settings/timestamp-test", service(&s)).await;
+    assert_eq!(v["ok"], true, "{v}");
+
+    // But not sent to another server.
+    s["timestamping"]["services"][0]["url"] = "https://other.example/".into();
+    let (_, v) = c.post("/api/settings/timestamp-test", service(&s)).await;
+    assert_eq!(
+        (&v["ok"], &v["error"]["code"]),
+        (&json!(false), &json!("required"))
+    );
+    let (status, v) = put(&s).await;
+    assert_eq!(status, 422);
+    assert_eq!(
+        v["error"]["fields"]["timestamping.services.0.auth.password"]["code"],
+        "required"
+    );
+    s["timestamping"]["services"][0]["auth"] = Value::Null;
+    assert_eq!(put(&s).await.0, 200);
+    assert_eq!(stored().await, "null");
+    let (_, log) = c.get("/api/audit").await;
+    assert!(log.to_string().contains("tsa.example"));
+    assert!(!log.to_string().contains("sesame"));
+}

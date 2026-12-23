@@ -40,7 +40,7 @@ pub fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     Option::deserialize(d).map(Some)
 }
 
-fn invalid_text(field: &str, min: usize, max: usize) -> ApiError {
+pub fn invalid_text(field: &str, min: usize, max: usize) -> ApiError {
     ApiError::from(codes::INVALID_TEXT)
         .with("field", field)
         .with("min", min)

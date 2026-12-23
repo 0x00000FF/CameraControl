@@ -73,6 +73,7 @@ pub fn presets() -> Vec<TimestampService> {
         url: url.into(),
         enabled: false,
         ca_pem: ca.map(str::to_owned),
+        auth: None,
     })
     .collect()
 }

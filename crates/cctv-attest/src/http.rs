@@ -10,10 +10,13 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::{ACCEPT, CONTENT_TYPE, RETRY_AFTER};
 use url::{Host, Url};
 
+use rustls_pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
+
 use crate::reason::{Reason, Result, clean};
 
 const USER_AGENT: &str = "timestamp-client/1.0";
 const TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_PEM: usize = 64 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Loopback, link-local (which includes most metadata services), other metadata
@@ -140,6 +143,8 @@ pub(crate) struct Request<'a> {
     /// POSTed with this content type; GET without.
     pub body: Option<(&'a str, Vec<u8>)>,
     pub accept: &'a str,
+    /// User name and password.
+    pub basic: Option<(&'a str, &'a str)>,
     pub limit: usize,
 }
 
@@ -148,23 +153,82 @@ pub(crate) enum Answer {
     NotFound,
 }
 
+/// Every client is made here, so that none lacks a precaution.
+fn builder(guard: bool) -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .timeout(TIMEOUT)
+        .connect_timeout(CONNECT_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .referer(false)
+        // A proxy would do its own name resolution.
+        .no_proxy()
+        .pool_idle_timeout(Duration::from_secs(20))
+        .dns_resolver(Arc::new(GuardedResolver { guard }))
+}
+
+/// Certificate and key for TLS. Says which of the two is wrong, and never
+/// quotes them.
+fn identity(cert_pem: &str, key_pem: &str) -> Result<reqwest::Identity> {
+    let bad_cert = |detail: &str| Reason::InvalidClientCert {
+        detail: detail.into(),
+    };
+    let bad_key = |detail: &str| Reason::InvalidClientKey {
+        detail: detail.into(),
+    };
+    if cert_pem.len() > MAX_PEM {
+        return Err(bad_cert("larger than 64 KiB"));
+    }
+    if key_pem.len() > MAX_PEM {
+        return Err(bad_key("larger than 64 KiB"));
+    }
+    // The certificate is shown to every user, so a key must not hide in it.
+    if cert_pem.contains("PRIVATE KEY") {
+        return Err(bad_cert("it also contains a private key"));
+    }
+    let certs: Vec<_> = CertificateDer::pem_slice_iter(cert_pem.as_bytes())
+        .collect::<Result<_, _>>()
+        .map_err(|_| bad_cert("not a PEM certificate"))?;
+    if certs.is_empty() {
+        return Err(bad_cert("not a PEM certificate"));
+    }
+    if certs
+        .iter()
+        .any(|c| webpki::anchor_from_trusted_cert(c).is_err())
+    {
+        return Err(bad_cert("not an X.509 certificate"));
+    }
+    if key_pem.contains("ENCRYPTED") {
+        return Err(bad_key("it is encrypted; remove its passphrase first"));
+    }
+    PrivateKeyDer::from_pem_slice(key_pem.as_bytes())
+        .map_err(|_| bad_key("not a PEM private key"))?;
+    reqwest::Identity::from_pem(format!("{cert_pem}\n{key_pem}").as_bytes())
+        .map_err(|_| bad_key("not a PEM private key"))
+}
+
 impl Http {
     pub fn new(guard: bool) -> Result<Self> {
-        let client = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .timeout(TIMEOUT)
-            .connect_timeout(CONNECT_TIMEOUT)
-            .redirect(reqwest::redirect::Policy::none())
-            .referer(false)
-            // A proxy would do its own name resolution.
-            .no_proxy()
-            .pool_idle_timeout(Duration::from_secs(20))
-            .dns_resolver(Arc::new(GuardedResolver { guard }))
-            .build()
-            .map_err(|e| Reason::Internal {
-                detail: clean(&format!("HTTP client: {e}")),
-            })?;
+        let client = builder(guard).build().map_err(|e| Reason::Internal {
+            detail: clean(&format!("HTTP client: {e}")),
+        })?;
         Ok(Self { client, guard })
+    }
+
+    /// Like this one, but presents a client certificate. For one service only:
+    /// connections are not shared with others.
+    pub fn with_certificate(&self, cert_pem: &str, key_pem: &str) -> Result<Self> {
+        let client = builder(self.guard)
+            .identity(identity(cert_pem, key_pem)?)
+            .build()
+            // All else is as in `new`.
+            .map_err(|_| Reason::InvalidClientKey {
+                detail: "of an unsupported kind, or not the key of this certificate".into(),
+            })?;
+        Ok(Self {
+            client,
+            guard: self.guard,
+        })
     }
 
     pub async fn send(&self, req: Request<'_>) -> Result<Answer> {
@@ -177,6 +241,10 @@ impl Http {
                 .header(CONTENT_TYPE, content_type)
                 .body(body),
             None => self.client.get(req.url),
+        };
+        let builder = match req.basic {
+            Some((user, password)) => builder.basic_auth(user, Some(password)),
+            None => builder,
         };
         let mut resp = builder
             .header(ACCEPT, req.accept)
@@ -294,11 +362,91 @@ pub(crate) mod tests {
         v
     }
 
+    /// A new self-signed certificate for localhost and its key, by the
+    /// `openssl` command, so that no key is in the repository.
+    pub fn certificate(name: &str) -> (String, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let out = std::process::Command::new("openssl")
+            .args("req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2".split(' '))
+            .args(["-subj", &format!("/CN={name}")])
+            .args(["-addext", "subjectAltName=DNS:localhost"])
+            .args(["-addext", "basicConstraints=critical,CA:FALSE"])
+            .args(["-keyout", "key.pem", "-out", "cert.pem"])
+            .current_dir(&dir)
+            .output()
+            .expect("the openssl command");
+        assert!(out.status.success(), "{out:?}");
+        let read = |f: &str| std::fs::read_to_string(dir.path().join(f)).unwrap();
+        (read("cert.pem"), read("key.pem"))
+    }
+
+    /// Against a server that insists on a certificate.
+    #[tokio::test]
+    async fn client_certificate_is_presented() {
+        struct Server(std::process::Child);
+        impl Drop for Server {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let (server_cert, server_key) = certificate("server");
+        let (own_cert, own_key) = certificate("client");
+        let dir = tempfile::tempdir().unwrap();
+        for (name, text) in [
+            ("server.pem", &format!("{server_cert}{server_key}")),
+            ("client.pem", &own_cert),
+        ] {
+            std::fs::write(dir.path().join(name), text).unwrap();
+        }
+        let port = {
+            let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            free.local_addr().unwrap().port()
+        };
+        let _server = Server(
+            std::process::Command::new("openssl")
+                .args(["s_server", "-accept", &format!("127.0.0.1:{port}")])
+                .args("-cert server.pem -CAfile client.pem -Verify 1 -verify_return_error -www -quiet".split(' '))
+                .current_dir(&dir)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .expect("the openssl command"),
+        );
+        // Only the trust in the server differs from the real client.
+        let trust = reqwest::Certificate::from_pem(server_cert.as_bytes()).unwrap();
+        let client = |b: reqwest::ClientBuilder| Http {
+            client: b.tls_certs_only([trust.clone()]).build().unwrap(),
+            guard: false,
+        };
+        let with = client(builder(false).identity(identity(&own_cert, &own_key).unwrap()));
+        let url = format!("https://localhost:{port}/");
+        let ask = async |c: &Http| {
+            let mut r = get(&url);
+            r.limit = 100_000;
+            c.send(r).await
+        };
+        let mut answer = ask(&with).await;
+        for _ in 0..100 {
+            if answer.is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            answer = ask(&with).await;
+        }
+        if let Err(e) = answer {
+            panic!("{e}");
+        }
+        assert!(ask(&client(builder(false))).await.is_err());
+    }
+
     fn get(url: &str) -> Request<'static> {
         Request {
             url: parse_url(url).unwrap(),
             body: None,
             accept: "*/*",
+            basic: None,
             limit: 100,
         }
     }

@@ -6,7 +6,7 @@ use crate::{
 };
 use cctv_core::{
     NormRect,
-    config::{EncoderKind, Settings, TimestampService},
+    config::{EncoderKind, Settings, TimestampAuth, TimestampKind, TimestampService},
 };
 use cctv_store::{PathError, Roots};
 use serde_json::Value;
@@ -285,7 +285,48 @@ pub fn service(t: &TimestampService) -> Fields {
     {
         e.code("ca_pem", codes::INVALID_CERTIFICATE);
     }
+    auth(&mut e, t);
     e.0
+}
+
+fn auth(e: &mut Found, t: &TimestampService) {
+    if t.auth.is_some() && t.kind != TimestampKind::Rfc3161 {
+        e.add(
+            "auth",
+            Problem::detail(codes::INVALID_VALUE, "only for RFC 3161 services"),
+        );
+        return;
+    }
+    match &t.auth {
+        None => {}
+        Some(TimestampAuth::Basic { username, password }) => {
+            e.text("auth.username", username, 200);
+            if username.contains(':') {
+                e.add(
+                    "auth.username",
+                    Problem::detail(codes::INVALID_VALUE, "no colon is possible"),
+                );
+            }
+            // Some give out a user name only.
+            if !password.is_empty()
+                && (password.chars().count() > 200 || password.chars().any(char::is_control))
+            {
+                let p = crate::util::invalid_text("auth.password", 0, 200);
+                e.add("auth.password", p.into_problem());
+            }
+        }
+        Some(TimestampAuth::ClientCert { .. }) => {
+            use cctv_attest::Reason;
+            match cctv_attest::check_auth(t) {
+                Ok(()) => {}
+                Err(Reason::HttpsRequired) => e.code("url", codes::HTTPS_REQUIRED),
+                Err(Reason::InvalidClientKey { .. }) => {
+                    e.code("auth.key_pem", codes::INVALID_PRIVATE_KEY);
+                }
+                Err(_) => e.code("auth.cert_pem", codes::INVALID_CERTIFICATE),
+            }
+        }
+    }
 }
 
 /// For a camera that cannot be asked.
@@ -355,25 +396,30 @@ pub fn changes(old: &Settings, new: &Settings) -> Value {
         }
     }
     let value = |s: &Settings| {
-        let mut v = crate::util::tidy(s);
+        let mut v = crate::login::shown(s);
         for t in v["timestamping"]["services"]
             .as_array_mut()
             .into_iter()
             .flatten()
         {
             // Long, and of no use in the log.
-            if let Some(p) = t["ca_pem"].as_str() {
-                t["ca_pem"] = format!(
-                    "sha256:{}",
-                    data_encoding::HEXLOWER.encode(&crate::util::sha256(p))
-                )
-                .into();
+            let short = |v: &mut Value| {
+                if let Some(p) = v.as_str() {
+                    let sum = data_encoding::HEXLOWER.encode(&crate::util::sha256(p));
+                    *v = format!("sha256:{sum}").into();
+                }
+            };
+            short(&mut t["ca_pem"]);
+            if let Some(cert) = t.pointer_mut("/auth/cert_pem") {
+                short(cert);
             }
         }
         v
     };
+    let mut after = value(new);
+    crate::login::mark_replaced(&mut after, old, new);
     let mut out = Default::default();
-    walk(String::new(), &value(old), &value(new), &mut out);
+    walk(String::new(), &value(old), &after, &mut out);
     Value::Object(out)
 }
 
@@ -401,10 +447,53 @@ mod tests {
             url: url.into(),
             enabled: true,
             ca_pem: None,
+            auth: None,
         };
         assert!(service(&t("a-1", "https://tsa.example/tsr")).is_empty());
         assert!(service(&t("../x", "file:///etc/passwd")).len() == 2);
         assert!(service(&t("a", "http://u:p@host/")).contains_key("url"));
+
+        let with = |auth, url| {
+            let mut t = t("a", url);
+            t.auth = Some(auth);
+            t
+        };
+        let basic = |u: &str, p: &str| {
+            let (username, password) = (u.into(), p.into());
+            with(
+                TimestampAuth::Basic { username, password },
+                "http://tsa.example/",
+            )
+        };
+        let long = "x".repeat(201);
+        assert!(service(&basic("u", "p")).is_empty());
+        assert!(service(&basic("u", "")).is_empty());
+        for u in ["", " ", "a:b", "a\nb", &long] {
+            assert!(service(&basic(u, "p")).contains_key("auth.username"), "{u}");
+        }
+        for p in ["a\nb", &long] {
+            let e = service(&basic("u", p));
+            assert!(!e["auth.password"].message.contains(p));
+        }
+        let mut ots = basic("u", "p");
+        ots.kind = TimestampKind::OpenTimestamps;
+        assert!(service(&ots).contains_key("auth"));
+        let cert = |c: &str, k: &str| {
+            let (cert_pem, key_pem) = (c.into(), k.into());
+            with(
+                TimestampAuth::ClientCert { cert_pem, key_pem },
+                "https://tsa.example/",
+            )
+        };
+        let some = include_str!("../../cctv-attest/tests/fixtures/local-root.pem");
+        assert_eq!(
+            service(&cert("x", "x"))["auth.cert_pem"].code,
+            "invalid_certificate"
+        );
+        assert_eq!(
+            service(&cert(some, "x"))["auth.key_pem"].code,
+            "invalid_private_key"
+        );
     }
 
     fn check(new: &Settings) -> Fields {

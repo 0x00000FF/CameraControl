@@ -1,4 +1,4 @@
-use cctv_core::config::{TimestampKind, TimestampService};
+use cctv_core::config::{TimestampAuth, TimestampKind, TimestampService};
 use url::Url;
 
 use crate::http::{Answer, Http, Request, check_url};
@@ -10,11 +10,30 @@ use crate::{bitcoin, rfc3161};
 
 const OTS_ACCEPT: &str = "application/vnd.opentimestamps.v1";
 
-/// Checks the URL and `ca_pem` of a service without contacting it. A host name
+/// Checks the URL, `ca_pem` and `auth` of a service without contacting it. A host name
 /// is checked again, after resolution, on every connection.
 pub fn check_service(service: &TimestampService) -> Result<()> {
     check_url(&service.url)?;
     Custom::parse(service.ca_pem.as_deref())?;
+    check_auth(service)
+}
+
+/// The part of [`check_service`] about `auth`.
+pub fn check_auth(service: &TimestampService) -> Result<()> {
+    if service.auth.is_some() && service.kind != TimestampKind::Rfc3161 {
+        return Err(Reason::WrongServiceKind);
+    }
+    if let Some(TimestampAuth::ClientCert { cert_pem, key_pem }) = &service.auth {
+        Http::new(true)?.with_certificate(cert_pem, key_pem)?;
+        if !service
+            .url
+            .trim()
+            .to_ascii_lowercase()
+            .starts_with("https:")
+        {
+            return Err(Reason::HttpsRequired);
+        }
+    }
     Ok(())
 }
 
@@ -125,16 +144,33 @@ impl Client {
             TimestampKind::Rfc3161 => {
                 // Before a request is spent on it.
                 Custom::parse(service.ca_pem.as_deref())?;
+                let own;
+                let (http, basic) = match &service.auth {
+                    None => (&self.http, None),
+                    Some(TimestampAuth::Basic { username, password }) => {
+                        (&self.http, Some((username.as_str(), password.as_str())))
+                    }
+                    Some(TimestampAuth::ClientCert { cert_pem, key_pem }) => {
+                        if url.scheme() != "https" {
+                            return Err(Reason::HttpsRequired);
+                        }
+                        own = self.http.with_certificate(cert_pem, key_pem)?;
+                        (&own, None)
+                    }
+                };
                 let nonce = rfc3161::new_nonce()?;
                 let body = rfc3161::request(sha256, &nonce)?;
-                let data = self
-                    .post(Request {
+                let data = post(
+                    http,
+                    Request {
                         url,
                         body: Some(("application/timestamp-query", body)),
                         accept: "application/timestamp-reply",
+                        basic,
                         limit: rfc3161::MAX_RESPONSE,
-                    })
-                    .await?;
+                    },
+                )
+                .await?;
                 let v = rfc3161::verify(&data, sha256, Some(&nonce), service.ca_pem.as_deref())?;
                 Ok(Proof {
                     service_id: service.id.clone(),
@@ -152,14 +188,17 @@ impl Client {
                     detail: format!("random numbers: {e}"),
                 })?;
                 let (build, submitted) = ots::blind(sha256, nonce);
-                let answer = self
-                    .post(Request {
+                let answer = post(
+                    &self.http,
+                    Request {
                         url: join(&url, "digest"),
                         body: Some(("application/octet-stream", submitted.to_vec())),
                         accept: OTS_ACCEPT,
+                        basic: None,
                         limit: ots::MAX_CALENDAR_ANSWER,
-                    })
-                    .await?;
+                    },
+                )
+                .await?;
                 let file = build(Node::parse(&answer)?);
                 let useful = file
                     .attestations()?
@@ -289,6 +328,7 @@ impl Client {
             url: join(&url, &path),
             body: None,
             accept: OTS_ACCEPT,
+            basic: None,
             limit: ots::MAX_CALENDAR_ANSWER,
         };
         let Answer::Ok(answer) = self.http.send(request).await? else {
@@ -300,13 +340,13 @@ impl Client {
         more.collect(commitment, &mut found)?;
         Ok((!bitcoin_attestations(&found).is_empty()).then_some(more))
     }
+}
 
-    async fn post(&self, request: Request<'_>) -> Result<Vec<u8>> {
-        let host = request.url.host_str().unwrap_or_default().to_owned();
-        match self.http.send(request).await? {
-            Answer::Ok(b) => Ok(b),
-            Answer::NotFound => Err(Reason::HttpStatus { host, status: 404 }),
-        }
+async fn post(http: &Http, request: Request<'_>) -> Result<Vec<u8>> {
+    let host = request.url.host_str().unwrap_or_default().to_owned();
+    match http.send(request).await? {
+        Answer::Ok(b) => Ok(b),
+        Answer::NotFound => Err(Reason::HttpStatus { host, status: 404 }),
     }
 }
 

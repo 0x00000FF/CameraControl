@@ -121,6 +121,8 @@ codes! {
     DUPLICATE_ID 0 "duplicate_id" ["id"] "The id {id} is used twice.";
     INVALID_URL 0 "invalid_url" [] "Must be an http or https address without credentials.";
     INVALID_CERTIFICATE 0 "invalid_certificate" [] "Not a PEM certificate.";
+    INVALID_PRIVATE_KEY 0 "invalid_private_key" [] "Not an unencrypted PEM private key, or not the key of this certificate.";
+    HTTPS_REQUIRED 0 "https_required" [] "A client certificate needs an https address.";
     // Subcommands for the installer.
     INVALID_CONFIG 0 "invalid_config" ["detail"] "The configuration file is not usable: {detail}";
     DATABASE_NEWER 409 "database_newer" [] "The database was written by a newer version of this program.";

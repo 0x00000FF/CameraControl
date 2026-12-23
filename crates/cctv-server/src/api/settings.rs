@@ -3,12 +3,13 @@ use crate::{
     App,
     auth::{Recent, User},
     error::{ApiError, ApiResult, Body, Fields, Problem, codes},
+    login,
     run::supervisor::affected,
-    util::{Params, tidy},
+    util::Params,
     validate,
 };
 use axum::{Json, extract::State};
-use cctv_core::config::{Config, Settings, TimestampService, system_timezone};
+use cctv_core::config::{Config, Settings, system_timezone};
 use cctv_store::NewAudit;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,7 +23,7 @@ use std::{
 pub async fn show(State(app): State<App>, _: User) -> Json<Value> {
     let now = app.settings.load();
     Json(json!({
-        "settings": tidy(&now.0),
+        "settings": login::shown(&now.0),
         "version": now.1,
         "system_timezone": system_timezone().name(),
         "missing": missing(&now.0),
@@ -45,10 +46,12 @@ pub async fn update(
     q: Params,
     Body(b): Body<Change>,
 ) -> ApiResult<Json<Value>> {
-    let new: Settings = serde_path_to_error::deserialize(b.settings).map_err(|e| {
-        let path = e.path().to_string().replace('[', ".").replace(']', "");
-        field(&path, Problem::detail(codes::INVALID_VALUE, e.inner()))
-    })?;
+    let current = app.settings.load_full();
+    // Before stored secrets are filled in.
+    if b.version != current.1 {
+        return Err(codes::VERSION_CONFLICT.into());
+    }
+    let new = login::read_settings(b.settings, &current.0).map_err(ApiError::fields)?;
     let force = q.flag("force");
     // On its own, so that a browser that leaves does not stop it halfway.
     let work = tokio::spawn(apply(app, u, b.version, new, force));
@@ -127,7 +130,9 @@ async fn apply(
                 if what.vision {
                     restarted.push("vision");
                 }
-                return Ok(json!({"settings": tidy(&new), "version": v, "restarted": restarted}));
+                return Ok(
+                    json!({"settings": login::shown(&new), "version": v, "restarted": restarted}),
+                );
             }
             Err(e) => failed = Some(e.into()),
         }
@@ -281,13 +286,21 @@ pub async fn timestamp_presets(_: User) -> Json<Value> {
 pub async fn timestamp_test(
     State(app): State<App>,
     u: User,
-    Body(s): Body<TimestampService>,
+    Body(b): Body<Value>,
 ) -> ApiResult<Json<Value>> {
-    let bad = validate::service(&s).into_values().next();
+    let url = b["url"].as_str().unwrap_or_default().to_owned();
+    let s = login::read_service(b, &app.settings.load().0);
+    let s = s.and_then(|s| {
+        let bad = validate::service(&s);
+        if bad.is_empty() { Ok(s) } else { Err(bad) }
+    });
     let began = Instant::now();
-    let result = match bad {
-        Some(p) => Err(p),
-        None => {
+    let result = match s {
+        Err(bad) => Err(bad
+            .into_values()
+            .next()
+            .unwrap_or(Problem::new(codes::INVALID_VALUE))),
+        Ok(s) => {
             let work = tokio::time::timeout(
                 Duration::from_secs(25),
                 app.attest.stamp(&s, &crate::util::random()),
@@ -305,7 +318,7 @@ pub async fn timestamp_test(
     app.audit(
         &u,
         "timestamp_test",
-        json!({"url": s.url, "ok": result.is_ok()}).to_string(),
+        json!({"url": url, "ok": result.is_ok()}).to_string(),
     )
     .await;
     let time = result
