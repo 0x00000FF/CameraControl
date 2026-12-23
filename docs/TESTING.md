@@ -115,6 +115,27 @@ Since then the log withholds a name when faces that do not fit it look like each
 
 Two people on one track are rare in these clips, so passages of two people from the tuning part were also joined to one track, about 4,000 at a time, and the rules simulated on them. A stranger ended up under the other's name in 8.4 % before and 4.4 % with the rule (another draw: 7.2 and 3.4 %). About half of what remains shows no usable face of the second person, which no rule about faces can notice.
 
+A first look at a real door showed what ChokePoint does not: one person became three visitors, because the lights had just been switched on, the face was blurred by walking, and such faces resemble nobody. Face quality now measures detail relative to contrast and counts washed-out and black faces as poor, a new visitor needs a face of quality 0.8, and a track is joined across a sudden change of light by its place alone. ChokePoint in full at 10/s:
+
+| In the log | Tuning, before | Now | Held out, before | Now |
+|---|---|---|---|---|
+| Registered person named | 448 of 450 | 449 of 450 | 477 of 480 | 474 of 480 |
+| Wrong name | 0 of 450 | 0 of 450 | 0 of 480 | 0 of 480 |
+| Stranger named | 0 of 450 | 0 of 450 | 0 of 521 | 0 of 521 |
+| Visitor keeps the number | 148 of 150 | 150 of 150 | 173 of 174 | 171 of 174 |
+| Face too poor for a new visitor | 0 of 600 | 54 of 600 | 0 of 681 | 52 of 680 |
+
+On MEVA's tuning part the change moved single entries both ways: split 37 to 38 of 218, logged twice 18 to 19, wrong directions 7 to 9 of 205, merged 40 both times.
+
+| Copies of four tuning clips | Median likeness to the same person elsewhere | Median quality, before | Now |
+|---|---|---|---|
+| Unchanged (all 24 clips) | 0.79 | 0.70 | 0.75 |
+| Overexposed 1.7 times | 0.78 | 0.74 | 0.73 |
+| Overexposed 2.6 times | 0.68 | 0.77 | 0.57 |
+| Darkened to a fifth | 0.72 | 0.53 | 0.61 |
+| Motion blur, light | 0.35 | 0.54 | 0.43 |
+| Motion blur, strong | 0.14 | 0.57 | 0.42 |
+
 The live view needs 0.10 more similarity than the log. The live rules were simulated on every face seen in the same clips:
 
 | Live, held-out part | 10/s | 15/s | 30/s |
