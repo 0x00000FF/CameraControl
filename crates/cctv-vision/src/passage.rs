@@ -436,7 +436,8 @@ impl Person {
         let vote = (self.faces.consensus()).map_or(Ok(None), |c| identify(&c, gallery, threshold));
         self.mixed = vote == Err(SecondPerson);
         self.identity = vote.unwrap_or_default();
-        self.live.follow(self.identity, threshold);
+        let newest = (self.identity).map_or(0.0, |(p, _)| self.faces.newest_like(p, gallery));
+        self.live.follow(self.identity, newest, threshold);
     }
 
     /// This lost person was found again as `newer`. `part` is the one of the
