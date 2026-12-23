@@ -92,7 +92,7 @@ export const ko = {
   passage_updated: '출입 기록을 고쳤습니다',
   passage_detail: '출입 상세',
   scene_at: '{time} 화면',
-  no_face: '얼굴 없음',
+  no_face: '미확인',
   time: '시각',
   ended: '종료',
   similarity: '유사도',

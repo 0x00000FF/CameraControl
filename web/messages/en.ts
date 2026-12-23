@@ -93,7 +93,7 @@ export const en: Record<MessageKey, string> = {
   passage_updated: 'Entry updated',
   passage_detail: 'Entry details',
   scene_at: 'Scene at {time}',
-  no_face: 'No face',
+  no_face: 'Unidentified',
   time: 'Time',
   ended: 'End',
   similarity: 'Similarity',

@@ -54,7 +54,7 @@ Changes need recent authentication (403 `reauth_required`) and are audited with 
 
 ## Passages (출입 기록)
 `Passage` = `{id, started_at, ended_at, direction:"in"|"out"|"unknown", person:{id,name|null,temp_no|null,registered,labels:[Label]}|null, similarity|null, face_quality|null, face_url|null, snapshot_url, note}`. `person` null means nobody could be told: no face was seen (`face_quality` null too), it was too poor to make a new visitor (below 0.8), or two people were taken for one.
-- `GET /api/passages?from&to&person_id&label_id&q&direction&kind=registered|unregistered|noface&limit=50&cursor` (`person_id` and `label_id` repeat, OR within each, AND between; `q` matches name, label and note) → `{items, next_cursor|null}` newest first
+- `GET /api/passages?from&to&person_id&label_id&q&direction&kind=registered|unregistered|noface (`noface`: every passage without a person, whatever the reason)&limit=50&cursor` (`person_id` and `label_id` repeat, OR within each, AND between; `q` matches name, label and note) → `{items, next_cursor|null}` newest first
 - `GET /api/passages/{id}`; `PATCH` `{person_id?, direction?, note?, learn?}` (correction; `learn:true` also adds this face to a registered person); `DELETE`
 - `GET /api/passages.csv` same filters plus `lang=ko|en|ja` for headers and values, UTF-8 with BOM
 - `GET /api/passages/{id}/face.jpg`, `/snapshot.jpg`

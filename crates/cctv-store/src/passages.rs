@@ -344,7 +344,7 @@ impl Store {
                 q.push(" AND NOT pe.registered");
             }
             Some(PassageKind::NoFace) => {
-                q.push(" AND p.person_id IS NULL AND p.face_quality IS NULL");
+                q.push(" AND p.person_id IS NULL");
             }
             None => {}
         }

@@ -93,7 +93,7 @@ export const ja: Record<MessageKey, string> = {
   passage_updated: '入退室記録を修正しました',
   passage_detail: '入退室の詳細',
   scene_at: '{time} の画面',
-  no_face: '顔なし',
+  no_face: '未確認',
   time: '時刻',
   ended: '終了',
   similarity: '類似度',

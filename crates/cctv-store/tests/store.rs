@@ -360,7 +360,17 @@ async fn no_visitor_is_made_beside_a_registered_person() {
         kind: Some(PassageKind::NoFace),
         ..Default::default()
     };
-    assert!(r.store.passages(&f, 10).await.unwrap().is_empty());
+    // Both open passages are listed as unidentified, faces or not.
+    let mut open: Vec<i64> = r
+        .store
+        .passages(&f, 10)
+        .await
+        .unwrap()
+        .iter()
+        .map(|x| x.id)
+        .collect();
+    open.sort();
+    assert_eq!(open, [lead.id, p.id]);
     let q = r.pass(now, None, Some(between(0.58, 0.60))).await;
     let fix = PassagePatch {
         person_id: Some(Some(b.id)),
