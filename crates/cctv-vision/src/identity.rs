@@ -77,15 +77,6 @@ impl Observations {
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
-    /// How much the latest face is like this person's closest entry.
-    pub fn newest_like(&self, person: i64, gallery: &[GalleryEntry]) -> f32 {
-        let newest = self.items.iter().max_by(|a, b| a.at.total_cmp(&b.at));
-        let theirs = gallery.iter().filter(|g| g.person_id == person);
-        newest.map_or(0.0, |o| {
-            theirs.fold(0.0, |best, g| best.max(dot(&o.embedding, &g.embedding)))
-        })
-    }
-
     pub fn best_quality(&self) -> f32 {
         self.items.iter().map(|o| o.quality).fold(0.0, f32::max)
     }
@@ -173,18 +164,51 @@ pub struct LiveName {
     first: Option<i64>,
     /// Two tracks shown as different people turned out to be one.
     disputed: bool,
+    /// Since when somebody else may be on the track: the name is hidden until
+    /// a face seen after that supports it.
+    doubt: Option<f64>,
+}
+
+/// The latest face of a track.
+#[derive(Debug, Clone, Copy)]
+pub struct Latest {
+    /// How much it is like the person voted for.
+    pub like: f32,
+    pub at: f64,
+    /// Whether it is clear enough to speak against a name.
+    pub speaks: bool,
 }
 
 impl LiveName {
     pub fn shown(&self) -> Option<(i64, f32)> {
-        self.shown
+        self.shown.filter(|_| self.doubt.is_none())
+    }
+
+    /// Somebody else may have come onto the track.
+    pub fn doubt(&mut self, now: f64) {
+        self.doubt = Some(now);
+    }
+
+    pub fn doubted(&self) -> bool {
+        self.doubt.is_some()
     }
 
     /// Follows the vote: a name needs more to appear than to stay, and goes
-    /// when the faces no longer agree on it. `newest` is how much the latest
-    /// face alone is like the person voted for: one that would do if it were
-    /// the first must not wait because poorer ones came before it.
-    pub fn follow(&mut self, vote: Option<(i64, f32)>, newest: f32, threshold: f32) {
+    /// when the faces no longer agree on it. The latest face alone may be
+    /// enough for it to appear, as it would be if it were the first.
+    pub fn follow(&mut self, vote: Option<(i64, f32)>, latest: Option<Latest>, threshold: f32) {
+        if let Some(l) = latest {
+            if self
+                .doubt
+                .is_some_and(|since| l.at >= since && l.like >= threshold)
+            {
+                self.doubt = None;
+            }
+            if l.speaks && l.like < FITS_NAME {
+                self.doubt = Some(l.at);
+            }
+        }
+        let newest = latest.map_or(0.0, |l| l.like);
         self.shown = vote.filter(|&(person, similarity)| {
             !self.disputed
                 && self.first.is_none_or(|f| f == person)
@@ -197,6 +221,7 @@ impl LiveName {
         self.disputed |=
             newer.disputed || matches!((self.first, newer.first), (Some(a), Some(b)) if a != b);
         self.first = self.first.or(newer.first);
+        self.doubt = newer.doubt;
         self.shown = self.shown.or(newer.shown).filter(|_| !self.disputed);
     }
 
@@ -397,45 +422,77 @@ mod tests {
         assert_eq!(who(&two, &g), None, "the next frame is no second opinion");
     }
 
+    fn seen(like: f32, at: f64) -> Option<Latest> {
+        let speaks = true;
+        Some(Latest { like, at, speaks })
+    }
+
     #[test]
     fn a_live_name_is_strict_and_never_swapped() {
         let mut n = LiveName::default();
-        n.follow(Some((1, 0.56)), 0.0, 0.5);
+        n.follow(Some((1, 0.56)), None, 0.5);
         assert_eq!(n.shown(), None, "enough for the log only");
-        n.follow(Some((1, 0.61)), 0.0, 0.5);
-        n.follow(Some((1, 0.52)), 0.0, 0.5);
+        n.follow(Some((1, 0.61)), None, 0.5);
+        n.follow(Some((1, 0.52)), None, 0.5);
         assert_eq!(n.shown(), Some((1, 0.52)), "no flicker");
-        n.follow(Some((2, 0.9)), 0.0, 0.5);
+        n.follow(Some((2, 0.9)), None, 0.5);
         assert_eq!(n.shown(), None);
-        n.follow(Some((2, 0.9)), 0.0, 0.5);
+        n.follow(Some((2, 0.9)), None, 0.5);
         assert_eq!(n.shown(), None, "withdrawn, not swapped");
-        n.follow(Some((1, 0.55)), 0.0, 0.5);
+        n.follow(Some((1, 0.55)), None, 0.5);
         assert_eq!(n.shown(), None, "has to be earned again");
-        n.follow(Some((1, 0.7)), 0.0, 0.5);
+        n.follow(Some((1, 0.7)), None, 0.5);
         assert_eq!(n.shown(), Some((1, 0.7)));
-        n.follow(None, 0.0, 0.5);
+        n.follow(None, None, 0.5);
         assert_eq!(n.shown(), None);
 
         let mut other = LiveName::default();
-        other.follow(Some((2, 0.8)), 0.0, 0.5);
+        other.follow(Some((2, 0.8)), None, 0.5);
         n.absorb(other);
-        n.follow(Some((1, 0.9)), 0.0, 0.5);
+        n.follow(Some((1, 0.9)), None, 0.5);
         assert_eq!(n.shown(), None, "one track said 1, the other 2");
         n.forget_removed(&[entry(2, face(0, 0.0, 2))]);
-        n.follow(Some((2, 0.9)), 0.0, 0.5);
+        n.follow(Some((2, 0.9)), None, 0.5);
         assert_eq!(n.shown(), Some((2, 0.9)), "1 was merged into 2");
+    }
+
+    #[test]
+    fn a_live_name_is_hidden_until_a_new_face_supports_it() {
+        let vote = Some((1, 0.8));
+        let mut n = LiveName::default();
+        n.follow(vote, seen(0.8, 1.0), 0.5);
+        n.doubt(4.0);
+        assert_eq!(n.shown(), None, "came back after a while");
+        n.follow(vote, seen(0.8, 1.0), 0.5);
+        assert_eq!(n.shown(), None, "that face is from before");
+        n.follow(vote, seen(0.45, 4.0), 0.5);
+        assert_eq!(n.shown(), None, "not like them enough");
+        n.follow(vote, seen(0.6, 4.1), 0.5);
+        assert_eq!(n.shown(), vote);
+
+        n.follow(vote, seen(0.2, 4.2), 0.5);
+        assert_eq!(n.shown(), None, "a clear face of somebody else");
+        n.follow(vote, seen(0.7, 4.3), 0.5);
+        assert_eq!(n.shown(), vote);
+        let blur = Latest {
+            like: 0.2,
+            at: 4.4,
+            speaks: false,
+        };
+        n.follow(vote, Some(blur), 0.5);
+        assert_eq!(n.shown(), vote, "a poor face says nothing");
     }
 
     #[test]
     fn a_clear_face_after_poor_ones_shows_the_name() {
         let mut n = LiveName::default();
-        n.follow(Some((1, 0.55)), 0.58, 0.5);
+        n.follow(Some((1, 0.55)), seen(0.58, 1.0), 0.5);
         assert_eq!(n.shown(), None, "neither is enough");
-        n.follow(None, 0.7, 0.5);
+        n.follow(None, seen(0.7, 1.0), 0.5);
         assert_eq!(n.shown(), None, "the faces together have a say");
-        n.follow(Some((1, 0.55)), 0.62, 0.5);
+        n.follow(Some((1, 0.55)), seen(0.62, 1.0), 0.5);
         assert_eq!(n.shown(), Some((1, 0.55)));
-        n.follow(Some((1, 0.55)), 0.4, 0.5);
+        n.follow(Some((1, 0.55)), seen(0.4, 1.1), 0.5);
         assert_eq!(n.shown(), Some((1, 0.55)), "stays while the vote does");
     }
 

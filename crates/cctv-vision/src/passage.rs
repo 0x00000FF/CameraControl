@@ -1,11 +1,11 @@
 //! What is known about one tracked person, and the passage it becomes.
-use cctv_core::{Direction, FaceSample, Frame, GalleryEntry, Passage};
+use cctv_core::{Direction, Embedding, FaceSample, Frame, GalleryEntry, Passage};
 use chrono::{DateTime, Utc};
 use std::sync::Arc;
 
 use crate::{
     geom::Rect,
-    identity::{LiveName, Observation, Observations, SecondPerson, dot, identify},
+    identity::{Latest, LiveName, Observation, Observations, SecondPerson, dot, identify},
     image::Bgr,
     tracker::Appearance,
 };
@@ -30,6 +30,9 @@ const MAX_STEPS: usize = 6000;
 const KEPT_ENDS: usize = 500;
 /// Somebody lost for so long may still be one passage.
 const LOST_SECONDS: f64 = 1.0;
+/// Somebody missed for longer may be somebody else when the track goes on, so
+/// their name is not shown before their face is seen again.
+const AWAY_SECONDS: f64 = 0.3;
 /// Likeness of clothes to count as one passage. On MEVA, 95 % of bodies are
 /// this much like themselves a moment later, and under 5 % of others are.
 const SAME_BODY: f32 = 0.95;
@@ -87,6 +90,8 @@ fn vote(inside: &[bool], ends: usize) -> Direction {
 pub struct Step {
     /// Seconds on the pipeline's clock.
     pub now: f64,
+    /// When the pipeline looked before that, whoever it saw.
+    pub last_look: f64,
     pub at: DateTime<Utc>,
     pub rect: Rect,
     pub score: f32,
@@ -121,6 +126,9 @@ pub struct Person {
     /// What the log would say now.
     pub identity: Option<(i64, f32)>,
     pub live: LiveName,
+    /// The latest face, whether or not it agrees with the others: what it
+    /// looks like, its quality and when it was seen.
+    latest: Option<(Embedding, f32, f64)>,
     /// The faces are of two people, so the log must not say one of them.
     pub mixed: bool,
     snapshot: Snapshot,
@@ -145,6 +153,7 @@ impl Person {
             embedded_at: f64::NEG_INFINITY,
             identity: None,
             live: LiveName::default(),
+            latest: None,
             mixed: false,
             snapshot: Snapshot {
                 now,
@@ -210,6 +219,12 @@ impl Person {
     }
 
     pub fn observe(&mut self, frame: &Arc<Frame>, step: Step) {
+        // Looks are far apart while nothing moves, which hides nobody.
+        let away = (self.trail.last())
+            .is_some_and(|s| s.now < step.last_look && step.now - s.now > AWAY_SECONDS);
+        if away && !self.faces.is_empty() {
+            self.live.doubt(step.now);
+        }
         if self.trail.len() >= MAX_STEPS {
             // Somebody stands here for long: thin out the middle, because the
             // ends decide the direction.
@@ -375,6 +390,7 @@ impl Person {
         newer.embedded_at = self.embedded_at;
         newer.looks = self.looks.as_ref().map(|l| (l.1.clone(), l.1.clone()));
         newer.face_now = self.face_now.take();
+        newer.latest = self.latest.take();
         if self.snapshot.now >= cut {
             let theirs = |s: &Snapshot| s.now < cut;
             if let Some(mine) = self.earlier.take().filter(theirs) {
@@ -410,6 +426,7 @@ impl Person {
     /// but agree with each other belong to somebody else; then the result is
     /// the time since when that may be so.
     pub fn add_face(&mut self, face: Observation, now: f64) -> Option<f64> {
+        self.latest = Some((face.embedding, face.quality, now));
         let agrees = self
             .faces
             .consensus()
@@ -436,8 +453,17 @@ impl Person {
         let vote = (self.faces.consensus()).map_or(Ok(None), |c| identify(&c, gallery, threshold));
         self.mixed = vote == Err(SecondPerson);
         self.identity = vote.unwrap_or_default();
-        let newest = (self.identity).map_or(0.0, |(p, _)| self.faces.newest_like(p, gallery));
-        self.live.follow(self.identity, newest, threshold);
+        let latest = (self.latest.as_ref())
+            .zip(self.identity)
+            .map(|((e, quality, at), (p, _))| {
+                let theirs = gallery.iter().filter(|g| g.person_id == p);
+                Latest {
+                    like: theirs.map(|g| dot(e, &g.embedding)).fold(0.0, f32::max),
+                    at: *at,
+                    speaks: *quality >= SPEAKS,
+                }
+            });
+        self.live.follow(self.identity, latest, threshold);
     }
 
     /// This lost person was found again as `newer`. `part` is the one of the
@@ -446,6 +472,7 @@ impl Person {
         self.trail.extend(newer.trail);
         self.faces.absorb(newer.faces);
         self.live.absorb(newer.live);
+        self.latest = newer.latest;
         self.looks = match (self.looks.take(), newer.looks) {
             (Some((first, _)), Some((_, last))) => Some((first, last)),
             (mine, theirs) => mine.or(theirs),
@@ -605,6 +632,7 @@ mod tests {
     fn step(i: u32, rect: Rect, score: f32, moving: bool) -> Step {
         Step {
             now: f64::from(i) * 0.1,
+            last_look: f64::from(i) * 0.1 - 0.1,
             at: Utc::now(),
             rect,
             score,
@@ -723,6 +751,49 @@ mod tests {
     }
 
     #[test]
+    fn a_name_is_hidden_after_an_absence_but_not_while_looks_are_rare() {
+        let mut e = [0.0; cctv_core::EMBEDDING_DIM];
+        e[0] = 1.0;
+        let known = [GalleryEntry {
+            person_id: 1,
+            embedding: e,
+        }];
+        let face = |at| Observation {
+            embedding: e,
+            quality: 0.8,
+            at,
+            crop: Bgr::new(1, 1),
+            aligned: Bgr::new(1, 1),
+        };
+        let f = frame();
+        let mut p = Person::new(&f, 0.0);
+        let seen = |p: &mut Person, now: f64, last_look: f64| {
+            let rect = Rect::new(0.0, 0.0, 10.0, 30.0);
+            let step = step(0, rect, 0.9, false);
+            p.observe(
+                &f,
+                Step {
+                    now,
+                    last_look,
+                    ..step
+                },
+            );
+            p.live.shown().is_some()
+        };
+        seen(&mut p, 1.0, 0.9);
+        p.add_face(face(1.0), 1.0);
+        p.identify(&known, 0.5);
+        assert!(seen(&mut p, 1.5, 1.0), "two looks a second");
+        assert!(seen(&mut p, 1.7, 1.6), "missed once");
+        assert!(!seen(&mut p, 2.4, 2.3), "gone for a while");
+        p.identify(&known, 0.5);
+        assert!(p.live.shown().is_none(), "no new face yet");
+        p.add_face(face(2.5), 2.5);
+        p.identify(&known, 0.5);
+        assert!(p.live.shown().is_some());
+    }
+
+    #[test]
     fn passage_of_a_faceless_person_has_a_snapshot() {
         let f = frame();
         let mut p = Person::new(&f, 0.0);
@@ -747,6 +818,7 @@ mod tests {
                 let now = from + f64::from(i) * 0.1;
                 p.trail.push(Step {
                     now,
+                    last_look: now - 0.1,
                     at: frame.captured_at,
                     rect: Rect::new(x, 100.0, 200.0, 600.0),
                     score: 0.9,

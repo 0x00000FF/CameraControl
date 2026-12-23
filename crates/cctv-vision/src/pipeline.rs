@@ -184,6 +184,7 @@ pub struct Pipeline {
     regions_known: bool,
     pending: Option<Seen>,
     announced: bool,
+    looked_at: f64,
     detecting: Backoff,
     finding: Backoff,
     embedding: Backoff,
@@ -213,6 +214,7 @@ impl Pipeline {
             regions_known: false,
             pending: None,
             announced: false,
+            looked_at: 0.0,
             detecting: Backoff::new("person detection"),
             finding: Backoff::new("face detection"),
             embedding: Backoff::new("face embedding"),
@@ -294,6 +296,7 @@ impl Pipeline {
         let light_changed = self.light.changed(frame, now);
         let door = self.door.map(|d| Rect::from_norm(d, fw, fh));
         let ids = self.tracker.update(&dets, now);
+        let last_look = std::mem::replace(&mut self.looked_at, now);
         let mut seen = vec![];
         for (d, id) in dets.iter().zip(&ids) {
             let Some(id) = *id else { continue };
@@ -303,6 +306,7 @@ impl Pipeline {
                 .or_insert_with(|| Person::new(frame, now));
             let step = Step {
                 now,
+                last_look,
                 at: frame.captured_at,
                 rect: d.rect,
                 score: d.score,
@@ -415,7 +419,7 @@ impl Pipeline {
             // Often enough to notice somebody else taking over the track.
             let wait = match person.faces.len() {
                 0..MAX_OBSERVATIONS if person.live.shown().is_none() => 0.0,
-                _ if person.odd_now => 0.05,
+                _ if person.odd_now || person.live.doubted() => 0.05,
                 0..3 => 0.1,
                 _ => 0.15,
             };
