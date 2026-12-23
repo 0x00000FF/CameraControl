@@ -271,7 +271,7 @@ impl Default for Vision {
     fn default() -> Self {
         Self {
             enabled: true,
-            fps: 10,
+            fps: 15,
             threads: 4,
             match_threshold: 0.50,
             min_face_px: 48,
